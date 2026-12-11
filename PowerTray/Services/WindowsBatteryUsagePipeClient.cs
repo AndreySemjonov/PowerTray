@@ -94,7 +94,6 @@ public sealed class WindowsBatteryUsagePipeClient
 
         using var responseTimeout = new CancellationTokenSource(WindowsBatteryUsageIpc.ResponseTimeout);
         await WriteMessageAsync(pipe, request, responseTimeout.Token);
-        pipe.WaitForPipeDrain();
 
         return await ReadMessageAsync<T>(pipe, responseTimeout.Token);
     }

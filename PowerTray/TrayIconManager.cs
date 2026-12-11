@@ -176,7 +176,7 @@ public sealed class TrayIconManager : IDisposable
     {
         var contextMenu = new ContextMenuStrip();
         contextMenu.Items.Add("Open Dashboard", null, (_, _) => ShowDashboard());
-        _backgroundRecordingMenuItem = new ToolStripMenuItem("Background recording")
+        _backgroundRecordingMenuItem = new ToolStripMenuItem("Background readings")
         {
             Checked = _viewModel.IsBackgroundRecordingEnabled
         };
@@ -231,6 +231,7 @@ public sealed class TrayIconManager : IDisposable
         }
 
         if (e.PropertyName is nameof(MainViewModel.Battery)
+            or nameof(MainViewModel.IsMonitoringPaused)
             or nameof(MainViewModel.BatteryPowerWatts)
             or nameof(MainViewModel.CpuTemperatureCelsius)
             or nameof(MainViewModel.PowerModeText)
@@ -302,6 +303,11 @@ public sealed class TrayIconManager : IDisposable
 
     private string BuildTrayTooltip(TrayState state)
     {
+        if (_viewModel.IsMonitoringPaused)
+        {
+            return $"{AppDisplayName} | Readings paused | Open dashboard for live readings";
+        }
+
         string watts = _viewModel.BatteryPowerWatts is { } batteryWatts ? $"{batteryWatts:N1}W" : "--W";
         string temp = _viewModel.CpuTemperatureCelsius is { } cpuTemp ? $"{cpuTemp:N0}C" : "--C";
         return $"{AppDisplayName} { _viewModel.BatteryPercentText } {state.Label} | {watts} | CPU {temp} | {_viewModel.PowerModeText}";

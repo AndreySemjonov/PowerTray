@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          # SDK 10 builds the .slnx; the 8 runtime runs the net8.0 check programs.
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: dotnet build PowerTray.slnx -c Release
+      - run: dotnet run --project tests/PowerTray.ThermalChecks -c Release --no-build
+      # DimmerChecks needs a real display, so it is not run here.
+      - run: dotnet run --project tests/PowerTray.MonitoringChecks -c Release --no-build

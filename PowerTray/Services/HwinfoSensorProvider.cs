@@ -11,8 +11,6 @@ public sealed class HwinfoSensorProvider : ISensorProvider
 {
     private const string MappingName = @"Global\HWiNFO_SENS_SM2";
     private const string MutexName = @"Global\HWiNFO_SM2_MUTEX";
-    private static DateTimeOffset _lastDiagnosticLog = DateTimeOffset.MinValue;
-    private static DateTimeOffset _lastUnavailableLog = DateTimeOffset.MinValue;
 
     public string Name => "HWiNFO";
 
@@ -278,13 +276,6 @@ public sealed class HwinfoSensorProvider : ISensorProvider
             return;
         }
 
-        DateTimeOffset now = DateTimeOffset.Now;
-        if (now - _lastDiagnosticLog < TimeSpan.FromMinutes(1))
-        {
-            return;
-        }
-
-        _lastDiagnosticLog = now;
         IEnumerable<string> priority = diagnostics.Where(d =>
             d.Contains("battery", StringComparison.OrdinalIgnoreCase) ||
             d.Contains("charge", StringComparison.OrdinalIgnoreCase) ||
@@ -292,19 +283,16 @@ public sealed class HwinfoSensorProvider : ISensorProvider
             d.Contains("power", StringComparison.OrdinalIgnoreCase) ||
             d.Contains(" W", StringComparison.OrdinalIgnoreCase));
         string sample = string.Join(Environment.NewLine, priority.Concat(diagnostics).Distinct().Take(140));
-        LogService.FeatureInfoAny([LogFeature.BatteryWatts, LogFeature.CpuGpuUsage], $"HWiNFO detected but some expected sensors were not matched. CPU temp={cpuTemp?.ToString("N1") ?? "none"}, CPU power={cpuPower?.ToString("N1") ?? "none"}, battery power={batteryPower?.ToString("N1") ?? "none"}, fans={fanCount}.{Environment.NewLine}{sample}");
+        string status = $"CPU temp={cpuTemp?.ToString("N1") ?? "none"}, CPU power={cpuPower?.ToString("N1") ?? "none"}, battery power={batteryPower?.ToString("N1") ?? "none"}, fans={fanCount}";
+        LogService.FeatureInfoOnChange([LogFeature.BatteryWatts, LogFeature.CpuGpuUsage], "hwinfo-diagnostics", status,
+            $"HWiNFO detected but some expected sensors were not matched. {status}.{Environment.NewLine}{sample}");
     }
 
     private static SensorReadings Unavailable(string status, bool log = false)
     {
         if (log)
         {
-            DateTimeOffset now = DateTimeOffset.Now;
-            if (now - _lastUnavailableLog >= TimeSpan.FromMinutes(1))
-            {
-                _lastUnavailableLog = now;
-                LogService.FeatureInfoAny([LogFeature.BatteryWatts, LogFeature.CpuGpuUsage], status);
-            }
+            LogService.FeatureInfoOnChange([LogFeature.BatteryWatts, LogFeature.CpuGpuUsage], "hwinfo-unavailable", status, status);
         }
 
         return new SensorReadings { IsAvailable = false, Status = status };

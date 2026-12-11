@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -14,13 +15,15 @@ public sealed class BatteryUsageService
     private const double SleepDrainMaximumPercent = 3;
     private const double SleepDrainMaximumPercentPerHour = 2;
     private static readonly TimeSpan BucketSize = TimeSpan.FromMinutes(15);
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(5);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly string _historyPath = Path.Combine(LogService.AppDataRoot, "battery-usage-history.json");
     private BatteryUsageState _state = new();
     private bool _loaded;
     private DateTimeOffset _lastSave = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastRecordTime;
+    private bool _recordingPaused;
     private readonly object _sync = new();
 
     public BatteryUsageSnapshot Record(BatteryStatus battery, DateTime selectedDate, WindowsPowerMode? powerMode)
@@ -48,6 +51,26 @@ public sealed class BatteryUsageService
         {
             EnsureLoaded();
             return BuildSnapshot(selectedDate.Date, DateTimeOffset.Now);
+        }
+    }
+
+    public void PauseRecording()
+    {
+        lock (_sync)
+        {
+            _lastRecordTime = null;
+            _recordingPaused = true;
+        }
+    }
+
+    public void Flush()
+    {
+        lock (_sync)
+        {
+            if (_loaded)
+            {
+                SaveIfNeeded(DateTimeOffset.Now, force: true);
+            }
         }
     }
 
@@ -116,13 +139,15 @@ public sealed class BatteryUsageService
             BatteryWatts = battery.ChargeRateWatts,
             IsPowerSave = battery.IsPowerSave,
             IsCritical = battery.IsCritical,
-            PowerMode = powerMode
+            PowerMode = powerMode,
+            FollowsMonitoringPause = _recordingPaused
         };
 
         BatteryUsageSample? last = _state.Samples.LastOrDefault();
         if (last is not null && now - last.Timestamp < TimeSpan.FromSeconds(10))
         {
             sample.Timestamp = last.Timestamp;
+            sample.FollowsMonitoringPause |= last.FollowsMonitoringPause;
             _state.Samples[^1] = sample;
         }
         else
@@ -130,6 +155,7 @@ public sealed class BatteryUsageService
             _state.Samples.Add(sample);
         }
 
+        _recordingPaused = false;
         DateTimeOffset cutoff = now.AddDays(-RetentionDays);
         _state.Samples.RemoveAll(s => s.Timestamp < cutoff);
     }
@@ -278,6 +304,11 @@ public sealed class BatteryUsageService
         }
 
         int percent = InterpolateBatteryPercent(before, after, bucketStart + BucketSize / 2);
+        if (after.FollowsMonitoringPause)
+        {
+            return (BatteryUsageBucketKind.Missing, percent);
+        }
+
         double delta = after.BatteryPercent - before.BatteryPercent;
         if (delta >= ChargeInferenceMinimumPercent)
         {
@@ -381,7 +412,7 @@ public sealed class BatteryUsageService
 
     private void SaveIfNeeded(DateTimeOffset now, bool force)
     {
-        if (!force && now - _lastSave < TimeSpan.FromSeconds(30))
+        if (!force && now - _lastSave < SaveInterval)
         {
             return;
         }
@@ -389,7 +420,7 @@ public sealed class BatteryUsageService
         try
         {
             Directory.CreateDirectory(LogService.AppDataRoot);
-            File.WriteAllText(_historyPath, JsonSerializer.Serialize(_state, JsonOptions));
+            SettingsService.WriteAllTextAtomic(_historyPath, JsonSerializer.Serialize(_state, JsonOptions));
             _lastSave = now;
         }
         catch (Exception ex)
@@ -652,7 +683,9 @@ public sealed class BatteryUsageService
         public bool IsPowerSave { get; set; }
         public bool IsCritical { get; set; }
         public WindowsPowerMode? PowerMode { get; set; }
+        public bool FollowsMonitoringPause { get; set; }
 
+        [JsonIgnore]
         public bool IsCharging => BatteryWatts is > 0.5;
     }
 }

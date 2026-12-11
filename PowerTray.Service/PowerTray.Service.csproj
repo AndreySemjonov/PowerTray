@@ -7,9 +7,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>PowerTray.Service</AssemblyName>
     <RootNamespace>PowerTray.Service</RootNamespace>
-    <Version>0.9.3</Version>
-    <AssemblyVersion>0.9.3.0</AssemblyVersion>
-    <FileVersion>0.9.3.0</FileVersion>
     <UseAppHost>false</UseAppHost>
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
@@ -26,6 +23,8 @@
     <Compile Include="..\PowerTray\Models\WindowsBatteryUsageSnapshot.cs" Link="Shared\Models\WindowsBatteryUsageSnapshot.cs" />
     <Compile Include="..\PowerTray\Services\IWindowsBatteryUsageService.cs" Link="Shared\Services\IWindowsBatteryUsageService.cs" />
     <Compile Include="..\PowerTray\Services\LogService.cs" Link="Shared\Services\LogService.cs" />
+    <Compile Include="..\PowerTray\Services\DellThermalCompatibility.cs" Link="Shared\Services\DellThermalCompatibility.cs" />
+    <Compile Include="..\PowerTray\Services\CctkCommand.cs" Link="Shared\Services\CctkCommand.cs" />
     <Compile Include="..\PowerTray\Services\WindowsBatteryUsageIpc.cs" Link="Shared\Services\WindowsBatteryUsageIpc.cs" />
     <Compile Include="..\PowerTray\Services\WindowsBatteryUsageService.cs" Link="Shared\Services\WindowsBatteryUsageService.cs" />
   </ItemGroup>

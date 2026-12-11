@@ -6,6 +6,7 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; }
     public bool StartMinimized { get; set; } = true;
     public int SensorSampleIntervalSeconds { get; set; } = 2;
+    public bool EnableBackgroundReadings { get; set; }
     public bool EnableHwinfoIntegration { get; set; } = true;
     public bool EnableHwinfoAutoRestart { get; set; } = true;
     public bool EnableHwinfoPersonalRecoveryScript { get; set; }

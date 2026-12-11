@@ -2,4 +2,6 @@
   <Project Path="PowerTray.Service/PowerTray.Service.csproj" />
   <Project Path="PowerTray/PowerTray.csproj" />
   <Project Path="tests/PowerTray.DimmerChecks/PowerTray.DimmerChecks.csproj" />
+  <Project Path="tests/PowerTray.ThermalChecks/PowerTray.ThermalChecks.csproj" />
+  <Project Path="tests/PowerTray.MonitoringChecks/PowerTray.MonitoringChecks.csproj" />
 </Solution>

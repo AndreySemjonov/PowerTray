@@ -246,6 +246,9 @@
                                 <UniformGrid Grid.Row="1" Columns="1" Margin="0,8,0,0">
                                     <CheckBox Content="Start with Windows" IsChecked="{Binding StartWithWindows}" />
                                     <CheckBox Content="Start minimized to tray" IsChecked="{Binding StartMinimized}" />
+                                    <CheckBox Content="Enable background readings"
+                                              IsChecked="{Binding EnableBackgroundReadings}"
+                                              ToolTip="Off pauses battery, sensor and process readings while hidden. Live readings resume when you open the dashboard." />
                                     <CheckBox Content="Enable HWiNFO shared-memory sensors" IsChecked="{Binding EnableHwinfoIntegration}" />
                                     <CheckBox Content="Auto-restart HWiNFO if shared memory disappears" IsChecked="{Binding EnableHwinfoAutoRestart}" />
                                     <CheckBox Content="Run personal HWiNFO recovery script" IsChecked="{Binding EnableHwinfoPersonalRecoveryScript}" />

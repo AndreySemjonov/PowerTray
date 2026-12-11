@@ -57,6 +57,17 @@ public sealed class ProcessStatsService
         _previousSample = DateTimeOffset.Now;
     }
 
+    public void Suspend()
+    {
+        foreach (PerformanceCounter counter in _gpuCounters.Values)
+        {
+            counter.Dispose();
+        }
+
+        _gpuCounters.Clear();
+        ResetProcessSampling();
+    }
+
     public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> CpuDriverHistory, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery)
     {
         EnsureEnergyStateLoaded();
@@ -389,7 +400,7 @@ public sealed class ProcessStatsService
         try
         {
             Directory.CreateDirectory(LogService.AppDataRoot);
-            File.WriteAllText(EnergyHistoryPath, JsonSerializer.Serialize(_energyState, JsonOptions));
+            SettingsService.WriteAllTextAtomic(EnergyHistoryPath, JsonSerializer.Serialize(_energyState, JsonOptions));
             _lastEnergySave = now;
         }
         catch (Exception ex)

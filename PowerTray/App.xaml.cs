@@ -27,6 +27,12 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        if (e.Args.FirstOrDefault() == "--apply-charge-range")
+        {
+            Shutdown(await CctkService.RunElevatedChargeRangeChildAsync(e.Args));
+            return;
+        }
+
         bool forceMinimized = e.Args.Contains("--minimized", StringComparer.OrdinalIgnoreCase);
         if (!TryAcquireSingleInstance())
         {
@@ -101,6 +107,7 @@ public partial class App : System.Windows.Application
     {
         _showDashboardWaitHandle?.Unregister(null);
         _showDashboardEvent?.Dispose();
+        _mainViewModel?.Stop();
         _trayIconManager?.Dispose();
         _screenDimmerService?.Dispose();
         _windowsThemeAutomationService?.Dispose();

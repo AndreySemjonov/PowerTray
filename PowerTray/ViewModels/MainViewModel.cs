@@ -4,23 +4,22 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using PowerTray.Models;
 using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-public sealed class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
     private const double DashboardBaseHeight = 342;
     private const double DashboardThermalSectionHeight = 50;
     private const double DashboardGraphSectionHeight = 220;
     private const double DashboardLowerSectionHeight = 308;
     private const double DashboardFullHeight = DashboardBaseHeight + DashboardGraphSectionHeight + DashboardLowerSectionHeight;
-    private static readonly TimeSpan HiddenRefreshInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ProcessRefreshInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DiagnosticProcessRefreshInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan WindowsBatteryUsageRefreshInterval = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan RefreshTimingLogInterval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan DellThermalStartupRetryDelay = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CpuDriverHistoryWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan CpuDriverRecentWindow = TimeSpan.FromMinutes(2);
@@ -46,12 +45,12 @@ public sealed class MainViewModel : ObservableObject
     private readonly List<CpuDriverSample> _cpuDriverSamples = [];
     private readonly List<DateTimeOffset> _cpuDriverSampleTimes = [];
     private bool _isRefreshing;
+    private bool _started;
     private bool _isSyncingDellThermalForPowerSource;
     private bool _isApplyingWifiProfile;
     private bool _isRefreshingWindowsBatteryUsage;
     private DateTimeOffset _lastProcessRefresh = DateTimeOffset.MinValue;
     private DateTimeOffset _lastWindowsBatteryUsageRefresh = DateTimeOffset.MinValue;
-    private DateTimeOffset _lastRefreshTimingLog = DateTimeOffset.MinValue;
     private bool? _lastObservedPowerSourcePluggedIn;
     private bool _isUsageDetailsVisible;
     private bool _isBatteryUsageDetailsVisible;
@@ -116,6 +115,7 @@ public sealed class MainViewModel : ObservableObject
         _windowsBatteryUsageService = windowsBatteryUsageService;
         _screenDimmerService = screenDimmerService;
         _windowsThemeAutomationService = windowsThemeAutomationService;
+        _isBackgroundRecordingEnabled = settingsService.Current.EnableBackgroundReadings;
         _screenDimmerService.StateChanged += (_, _) => NotifyScreenDimmerChanged();
         _windowsThemeAutomationService.StateChanged += (_, _) => NotifyWindowsThemeToggleChanged();
         _windowsThemeAutomationService.WifiProfileApplied += WindowsThemeAutomationService_WifiProfileApplied;
@@ -241,6 +241,7 @@ public sealed class MainViewModel : ObservableObject
             }
 
             ConfigureTimer();
+            OnPropertyChanged(nameof(IsMonitoringPaused));
             OnPropertyChanged(nameof(DetailSamplingText));
             if (!value)
             {
@@ -282,6 +283,7 @@ public sealed class MainViewModel : ObservableObject
             }
 
             ConfigureTimer();
+            OnPropertyChanged(nameof(IsMonitoringPaused));
             OnPropertyChanged(nameof(BackgroundRecordingButtonText));
             OnPropertyChanged(nameof(BackgroundRecordingButtonToolTip));
             OnPropertyChanged(nameof(BackgroundRecordingStatusText));
@@ -290,6 +292,7 @@ public sealed class MainViewModel : ObservableObject
             if (value)
             {
                 _processStatsService.ResetProcessSampling();
+                _lastProcessRefresh = DateTimeOffset.MinValue;
                 _ = RefreshAsync();
             }
             else if (!IsDashboardVisible)
@@ -329,37 +332,6 @@ public sealed class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(PowerModeButtonToolTip));
                 OnPropertyChanged(nameof(FooterStatusText));
                 NotifyBatteryWattsDetailMetricsChanged();
-            }
-        }
-    }
-
-    public string DellChargeSetting
-    {
-        get => _dellChargeSetting;
-        private set
-        {
-            if (SetProperty(ref _dellChargeSetting, value))
-            {
-                OnPropertyChanged(nameof(FriendlyChargeMode));
-                OnPropertyChanged(nameof(ModeChipText));
-            }
-        }
-    }
-
-    public string DellThermalSetting
-    {
-        get => _dellThermalSetting;
-        private set
-        {
-            if (SetProperty(ref _dellThermalSetting, value))
-            {
-                OnPropertyChanged(nameof(DellThermalProfileText));
-                OnPropertyChanged(nameof(ThermalModeText));
-                OnPropertyChanged(nameof(DellThermalProfileToolTip));
-                OnPropertyChanged(nameof(OptimizedThermalProfileMenuText));
-                OnPropertyChanged(nameof(CoolThermalProfileMenuText));
-                OnPropertyChanged(nameof(QuietThermalProfileMenuText));
-                OnPropertyChanged(nameof(UltraPerformanceThermalProfileMenuText));
             }
         }
     }
@@ -852,7 +824,7 @@ public sealed class MainViewModel : ObservableObject
     public string PerformancePowerModeMenuText => FormatPowerModeMenuText(WindowsPowerMode.BestPerformance);
     public string HealthBatteryPresetMenuText => $"Battery Health: Custom {_settingsService.Current.HealthStart}-{_settingsService.Current.HealthStop}";
     public string BalancedBatteryPresetMenuText => $"Balanced: Custom {_settingsService.Current.BalancedStart}-{_settingsService.Current.BalancedStop}";
-    public string DellThermalProfileText => FormatDellThermalProfile(DellThermalSetting);
+    public string DellThermalProfileText => DellThermalRules.FormatReadback(DellThermalSetting);
     public string DellThermalProfileToolTip => DellThermalSetting;
     public string OptimizedThermalProfileMenuText => FormatDellThermalProfileMenuText(DellThermalProfile.Optimized);
     public string CoolThermalProfileMenuText => FormatDellThermalProfileMenuText(DellThermalProfile.Cool);
@@ -1021,14 +993,23 @@ public sealed class MainViewModel : ObservableObject
         : "No per-process GPU usage detected.";
     public string BackgroundRecordingButtonText => IsBackgroundRecordingEnabled ? "\u25CF" : "\u25CB";
     public string BackgroundRecordingButtonToolTip => IsBackgroundRecordingEnabled
-        ? $"Background recording on ({DetailSamplingText} sampling while hidden)"
-        : "Background recording off";
-    public string BackgroundRecordingStatusText => IsBackgroundRecordingEnabled ? "Background recording on" : "Background recording off";
+        ? $"Background readings on ({DetailSamplingText} sampling while hidden). Click to pause when closed."
+        : "Background readings off. Battery, sensor and process collection pauses when the dashboard closes.";
+    public string BackgroundRecordingStatusText => IsBackgroundRecordingEnabled ? "Background readings on" : "Background readings off";
+    public bool IsMonitoringPaused => !IsDashboardVisible && !IsBackgroundRecordingEnabled;
     public string MemoryText => $"{Memory.UsedText} / {Memory.TotalText} ({Memory.UsedPercent:N0}%)";
     public bool IsAdministrator => CctkService.IsAdministrator();
 
     public void Start(bool allowStartupElevation)
     {
+        if (_started)
+        {
+            return;
+        }
+
+        _started = true;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        RefreshPowerControls();
         if (IsDellChargeModeAvailable)
         {
             _ = RefreshDellChargeAsync(allowElevation: allowStartupElevation);
@@ -1036,7 +1017,54 @@ public sealed class MainViewModel : ObservableObject
         }
 
         _ = RefreshAsync();
-        _timer.Start();
+        ConfigureTimer();
+    }
+
+    public void Stop()
+    {
+        _started = false;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        ConfigureTimer();
+        _batteryUsageService.Flush();
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend)
+        {
+            // History is saved every few minutes; a laptop that dies asleep would lose the rest.
+            _batteryUsageService.Flush();
+            return;
+        }
+
+        if (e.Mode is not (PowerModes.StatusChange or PowerModes.Resume))
+        {
+            return;
+        }
+
+        _timer.Dispatcher.BeginInvoke(() =>
+        {
+            if (!_started)
+            {
+                return;
+            }
+
+            RefreshPowerControls();
+        });
+    }
+
+    private void RefreshPowerControls()
+    {
+        // Charger notifications must keep automation working even while telemetry is paused.
+        BatteryStatus status = _batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth, includeTelemetry: false);
+        if (IsMonitoringPaused)
+        {
+            Battery = status;
+        }
+
+        WindowsPowerMode? mode = ReadWindowsPowerMode(status.IsPluggedIn);
+        CurrentWindowsPowerMode = mode;
+        SyncDellThermalForPowerSourceChangeIfNeeded(status.IsPluggedIn, mode);
     }
 
     private void ShowBatteryWattsDetails()
@@ -1077,7 +1105,13 @@ public sealed class MainViewModel : ObservableObject
         };
     }
 
-    private void ToggleBackgroundRecording() => IsBackgroundRecordingEnabled = !IsBackgroundRecordingEnabled;
+    private void ToggleBackgroundRecording()
+    {
+        _settingsService.Current.EnableBackgroundReadings = !IsBackgroundRecordingEnabled;
+        _settingsService.Save(_settingsService.Current);
+        IsBackgroundRecordingEnabled = _settingsService.Current.EnableBackgroundReadings;
+        StatusMessage = BackgroundRecordingStatusText;
+    }
 
     private void ShowUsageDetails()
     {
@@ -1088,6 +1122,7 @@ public sealed class MainViewModel : ObservableObject
 
     public void ReloadSettings()
     {
+        IsBackgroundRecordingEnabled = _settingsService.Current.EnableBackgroundReadings;
         ConfigureTimer();
         StatusMessage = "Settings saved.";
         NotifyDashboardWindowBehaviorChanged();
@@ -1130,95 +1165,27 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public Task RefreshDellChargeAsync() => RefreshDellChargeAsync(allowElevation: true);
-
-    private async Task RefreshDellChargeAsync(bool allowElevation)
-    {
-        if (!IsDellChargeModeAvailable)
-        {
-            DellChargeSetting = "Unavailable";
-            StatusMessage = "Dell Command | Configure is not configured.";
-            return;
-        }
-
-        CommandResult result = await _cctkService.ShowCurrentAsync(allowElevation);
-        DellChargeSetting = result.Success ? CleanCctkOutput(result.StandardOutput) : "Unavailable";
-        StatusMessage = IsAdministratorRequired(result) && !allowElevation
-            ? "Dell charge readback requires administrator approval."
-            : result.Message;
-    }
-
-    public Task RefreshDellThermalAsync() => RefreshDellThermalAsync(retryOnFailure: false, allowElevation: true, useCachedOnFailure: false);
-
-    private async Task RefreshDellThermalAsync(bool retryOnFailure, bool allowElevation, bool useCachedOnFailure)
-    {
-        if (!IsDellChargeModeAvailable || _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Off)
-        {
-            DellThermalSetting = "Unavailable";
-            return;
-        }
-
-        CommandResult result = await _cctkService.ShowThermalManagementAsync(allowElevation);
-        if (result.Success)
-        {
-            SetDellThermalSetting(CleanCctkOutput(result.StandardOutput), cache: true);
-            StatusMessage = result.Message;
-            return;
-        }
-
-        if (IsAdministratorRequired(result) && !allowElevation)
-        {
-            ApplyDellThermalReadFailure(result, allowElevation, useCachedOnFailure);
-            StatusMessage = useCachedOnFailure && !string.IsNullOrWhiteSpace(_settingsService.Current.LastDellThermalSetting)
-                ? "Dell thermal readback requires administrator approval. Showing last known value."
-                : "Dell thermal readback requires administrator approval.";
-            return;
-        }
-
-        if (!retryOnFailure)
-        {
-            ApplyDellThermalReadFailure(result, allowElevation, useCachedOnFailure);
-            StatusMessage = result.Message;
-            return;
-        }
-
-        StatusMessage = $"{result.Message} Retrying Dell thermal read...";
-        LogService.Info($"Initial Dell thermal query failed after startup. Retrying. {result.Message}");
-
-        for (int attempt = 1; attempt < DellThermalStartupRetryAttempts; attempt++)
-        {
-            await Task.Delay(DellThermalStartupRetryDelay);
-            if (!IsDellChargeModeAvailable || _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Off)
-            {
-                return;
-            }
-
-            result = await _cctkService.ShowThermalManagementAsync(allowElevation);
-            if (result.Success)
-            {
-                SetDellThermalSetting(CleanCctkOutput(result.StandardOutput), cache: true);
-                StatusMessage = result.Message;
-                return;
-            }
-
-            StatusMessage = $"{result.Message} Retrying Dell thermal read...";
-        }
-
-        ApplyDellThermalReadFailure(result, allowElevation, useCachedOnFailure);
-        StatusMessage = result.Message;
-    }
-
     private void ConfigureTimer()
     {
-        bool wasEnabled = _timer.IsEnabled;
         _timer.Stop();
         _timer.Interval = GetRefreshTimerInterval();
         _timer.Tick -= OnTimerTick;
         _timer.Tick += OnTimerTick;
-        if (wasEnabled)
+        if (_started && !IsMonitoringPaused)
         {
             _timer.Start();
         }
+        else if (!_isRefreshing)
+        {
+            SuspendMonitoring();
+        }
+    }
+
+    private void SuspendMonitoring()
+    {
+        _sensorService.Suspend();
+        _processStatsService.Suspend();
+        _batteryUsageService.PauseRecording();
     }
 
     private async void OnTimerTick(object? sender, EventArgs e) => await RefreshAsync();
@@ -1226,18 +1193,12 @@ public sealed class MainViewModel : ObservableObject
     private TimeSpan GetRefreshTimerInterval() =>
         IsDetailedDiagnosticsActive
             ? DiagnosticProcessRefreshInterval
-            : IsDashboardVisible || IsBackgroundRecordingEnabled
-                ? TimeSpan.FromSeconds(Math.Clamp(_settingsService.Current.SensorSampleIntervalSeconds, 1, 60))
-                : MaxTimeSpan(
-                    HiddenRefreshInterval,
-                    TimeSpan.FromSeconds(Math.Clamp(_settingsService.Current.SensorSampleIntervalSeconds, 1, 60)));
+            : TimeSpan.FromSeconds(Math.Clamp(_settingsService.Current.SensorSampleIntervalSeconds, 1, 60));
 
     private TimeSpan GetProcessRefreshInterval() =>
         IsDetailedDiagnosticsActive ? DiagnosticProcessRefreshInterval : ProcessRefreshInterval;
 
     private bool IsDetailedDiagnosticsActive => IsDashboardVisible && (IsUsageDetailsVisible || IsBatteryWattsDetailsVisible);
-
-    private static TimeSpan MaxTimeSpan(TimeSpan left, TimeSpan right) => left >= right ? left : right;
 
     private static string? GetFreshTopCpuProcessName(ProcessStatsSnapshot? processStats) =>
         processStats?.TopCpu.FirstOrDefault(process => process.CpuPercent > 0.05)?.Name;
@@ -1370,47 +1331,6 @@ public sealed class MainViewModel : ObservableObject
         return ticks.Where(predicate).Sum(tick => tick.CpuPercent) / sampleTickCount;
     }
 
-    private async Task ApplyBatteryPresetAsync(object? parameter)
-    {
-        if (!IsDellChargeModeAvailable)
-        {
-            DellChargeSetting = "Unavailable";
-            StatusMessage = "Dell Command | Configure is not configured.";
-            return;
-        }
-
-        if (parameter is not BatteryPreset preset)
-        {
-            if (parameter is string value && Enum.TryParse(value, out BatteryPreset parsed))
-            {
-                preset = parsed;
-            }
-            else
-            {
-                return;
-            }
-        }
-
-        StatusMessage = "Applying Dell battery setting...";
-
-        CommandResult result = await _cctkService.ApplyPresetAsync(preset);
-        StatusMessage = result.Message;
-        if (result.Success)
-        {
-            DellChargeSetting = FormatPresetChargeSetting(preset);
-            CommandResult refresh = await _cctkService.ShowCurrentAsync(allowElevation: true);
-            if (refresh.Success)
-            {
-                DellChargeSetting = CleanCctkOutput(refresh.StandardOutput);
-                StatusMessage = refresh.Message;
-            }
-            else
-            {
-                StatusMessage = $"{result.Message} Readback unavailable.";
-            }
-        }
-    }
-
     private async Task ApplyWindowsPowerModeAsync(object? parameter, bool saveWifiRule = true)
     {
         if (parameter is not WindowsPowerMode mode)
@@ -1448,270 +1368,9 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task ApplyDellThermalProfileAsync(object? parameter, bool saveWifiRule = true)
-    {
-        if (!IsDellChargeModeAvailable)
-        {
-            DellThermalSetting = "Unavailable";
-            StatusMessage = "Dell Command | Configure is not configured.";
-            return;
-        }
-
-        if (parameter is not DellThermalProfile profile)
-        {
-            if (parameter is string value && Enum.TryParse(value, out DellThermalProfile parsed))
-            {
-                profile = parsed;
-            }
-            else
-            {
-                return;
-            }
-        }
-
-        StatusMessage = $"Applying Dell thermal profile: {ToDellThermalDisplayName(profile)}...";
-
-        CommandResult result = await _cctkService.ApplyThermalProfileAsync(profile);
-        StatusMessage = result.Success
-            ? $"Dell thermal profile set to {ToDellThermalDisplayName(profile)}."
-            : result.Message;
-
-        if (result.Success)
-        {
-            SaveManualDellThermalProfileForCurrentPowerSource(profile);
-            SetDellThermalSetting($"ThermalManagement={ToDellThermalDisplayName(profile)}", cache: true);
-            CommandResult refresh = await _cctkService.ShowThermalManagementAsync(allowElevation: true);
-            if (refresh.Success)
-            {
-                SetDellThermalSetting(CleanCctkOutput(refresh.StandardOutput), cache: true);
-            }
-
-            if (saveWifiRule &&
-                _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork &&
-                _windowsThemeAutomationService.SaveCurrentWifiDellThermalRule(profile, Battery.IsPluggedIn))
-            {
-                StatusMessage = $"{StatusMessage} Saved for {_windowsThemeAutomationService.CurrentWifiSsid} ({PowerModeTargetText}).";
-            }
-        }
-    }
-
-    private void WindowsThemeAutomationService_WifiProfileApplied(object? sender, WifiProfileAppliedEventArgs e)
-    {
-        _ = ApplyWifiProfileAsync(e);
-    }
-
-    private async Task ApplyWifiProfileAsync(WifiProfileAppliedEventArgs e)
-    {
-        if (_isApplyingWifiProfile)
-        {
-            return;
-        }
-
-        _isApplyingWifiProfile = true;
-        try
-        {
-            BatteryStatus battery = await Task.Run(() => _batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth));
-            Battery = battery;
-            BatteryPowerWatts = battery.ChargeRateWatts;
-
-            bool pluggedIn = battery.IsPluggedIn;
-            WindowsPowerMode? powerMode = ReadWindowsPowerMode(pluggedIn);
-            CurrentWindowsPowerMode = powerMode;
-            WindowsPowerMode? profilePowerMode = pluggedIn
-                ? e.Rule.PluggedInPowerMode
-                : e.Rule.BatteryPowerMode;
-            if (profilePowerMode is { } mode)
-            {
-                await ApplyWindowsPowerModeAsync(mode, saveWifiRule: false);
-                powerMode = mode;
-            }
-
-            WifiDellThermalAction dellThermalAction = pluggedIn
-                ? e.Rule.PluggedInDellThermalAction
-                : e.Rule.BatteryDellThermalAction;
-            if (dellThermalAction != WifiDellThermalAction.DoNotChange)
-            {
-                await ApplyWifiDellThermalActionAsync(dellThermalAction, powerMode, e.Ssid);
-            }
-        }
-        catch (Exception ex)
-        {
-            LogService.Error(ex, "Failed to apply Wi-Fi profile.");
-            StatusMessage = $"Wi-Fi profile sync failed: {ex.Message}";
-        }
-        finally
-        {
-            _isApplyingWifiProfile = false;
-        }
-    }
-
-    private async Task ApplyWifiDellThermalActionAsync(WifiDellThermalAction action, WindowsPowerMode? powerMode, string ssid)
-    {
-        if (!IsDellChargeModeAvailable)
-        {
-            DellThermalSetting = "Unavailable";
-            StatusMessage = $"Wi-Fi profile {ssid}: Dell Command | Configure is not configured.";
-            return;
-        }
-
-        DellThermalProfile? profile = action == WifiDellThermalAction.SyncWithPowerPlan
-            ? powerMode is { } mode
-                ? GetDellThermalProfileForWindowsPowerMode(_settingsService.Current, mode)
-                : null
-            : ToDellThermalProfile(action);
-        if (profile is not { } targetProfile)
-        {
-            StatusMessage = $"Wi-Fi profile {ssid}: Windows power mode is unavailable for Dell thermal sync.";
-            return;
-        }
-
-        CommandResult result = await _cctkService.ApplyThermalProfileAsync(targetProfile, allowElevation: false);
-        string profileName = ToDellThermalDisplayName(targetProfile);
-        if (result.Success)
-        {
-            SetDellThermalSetting($"ThermalManagement={profileName}", cache: true);
-            StatusMessage = $"Wi-Fi profile {ssid}: Dell thermal {profileName}.";
-        }
-        else
-        {
-            StatusMessage = $"Wi-Fi profile {ssid}: Dell thermal sync failed: {result.Message}";
-        }
-    }
-
-    private async Task SyncDellThermalProfileIfNeededAsync(WindowsPowerMode mode, bool allowElevation = true)
-    {
-        AppSettings settings = _settingsService.Current;
-        if (settings.DellThermalControlMode != DellThermalControlMode.SyncWithWindowsPowerPlan || !IsDellChargeModeAvailable)
-        {
-            return;
-        }
-
-        DellThermalProfile profile = GetDellThermalProfileForWindowsPowerMode(settings, mode);
-
-        CommandResult result = await _cctkService.ApplyThermalProfileAsync(profile, allowElevation);
-        if (result.Success)
-        {
-            SetDellThermalSetting($"ThermalManagement={ToDellThermalDisplayName(profile)}", cache: true);
-            StatusMessage = $"{StatusMessage} Dell thermal: {ToDellThermalDisplayName(profile)}.";
-        }
-        else
-        {
-            StatusMessage = $"{StatusMessage} Dell thermal sync failed: {result.Message}";
-        }
-    }
-
-    private void SyncDellThermalForPowerSourceChangeIfNeeded(bool pluggedIn, WindowsPowerMode? mode)
-    {
-        bool? previousPluggedIn = _lastObservedPowerSourcePluggedIn;
-        _lastObservedPowerSourcePluggedIn = pluggedIn;
-        bool shouldApplyInitialManualProfile = previousPluggedIn is null &&
-            _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Manual;
-
-        if (!shouldApplyInitialManualProfile && (previousPluggedIn is null || previousPluggedIn == pluggedIn))
-        {
-            return;
-        }
-
-        if (previousPluggedIn is not null && previousPluggedIn != pluggedIn)
-        {
-            _windowsThemeAutomationService.ApplySettings();
-        }
-
-        _ = SyncDellThermalForPowerSourceChangeAsync(pluggedIn, mode);
-    }
-
-    private async Task SyncDellThermalForPowerSourceChangeAsync(bool pluggedIn, WindowsPowerMode? mode)
-    {
-        if (_isSyncingDellThermalForPowerSource)
-        {
-            return;
-        }
-
-        _isSyncingDellThermalForPowerSource = true;
-        try
-        {
-            string source = pluggedIn ? "plugged in" : "on battery";
-            StatusMessage = $"Power source changed to {source}. Syncing Dell thermal profile...";
-            await ApplyDellThermalProfileForPowerSourceAsync(pluggedIn, mode, allowElevation: false);
-        }
-        catch (Exception ex)
-        {
-            LogService.Error(ex, "Failed to sync Dell thermal profile after power source change.");
-            StatusMessage = $"Dell thermal sync failed: {ex.Message}";
-        }
-        finally
-        {
-            _isSyncingDellThermalForPowerSource = false;
-        }
-    }
-
-    private async Task ApplyDellThermalProfileForPowerSourceAsync(bool pluggedIn, WindowsPowerMode? mode, bool allowElevation)
-    {
-        AppSettings settings = _settingsService.Current;
-        if (!IsDellChargeModeAvailable || settings.DellThermalControlMode == DellThermalControlMode.Off)
-        {
-            return;
-        }
-
-        DellThermalProfile? profile = settings.DellThermalControlMode switch
-        {
-            DellThermalControlMode.Manual => pluggedIn
-                ? settings.ManualPluggedInThermalProfile
-                : settings.ManualBatteryThermalProfile,
-            DellThermalControlMode.SyncWithWindowsPowerPlan when mode is { } windowsMode =>
-                GetDellThermalProfileForWindowsPowerMode(settings, windowsMode),
-            _ => null
-        };
-
-        if (profile is not { } targetProfile)
-        {
-            return;
-        }
-
-        CommandResult result = await _cctkService.ApplyThermalProfileAsync(targetProfile, allowElevation);
-        string profileName = ToDellThermalDisplayName(targetProfile);
-        if (result.Success)
-        {
-            SetDellThermalSetting($"ThermalManagement={profileName}", cache: true);
-            StatusMessage = $"{StatusMessage} Dell thermal: {profileName}.";
-        }
-        else
-        {
-            StatusMessage = $"{StatusMessage} Dell thermal sync failed: {result.Message}";
-        }
-    }
-
-    private void SaveManualDellThermalProfileForCurrentPowerSource(DellThermalProfile profile)
-    {
-        AppSettings settings = _settingsService.Current;
-        if (settings.DellThermalControlMode != DellThermalControlMode.Manual)
-        {
-            return;
-        }
-
-        if (Battery.IsPluggedIn)
-        {
-            settings.ManualPluggedInThermalProfile = profile;
-        }
-        else
-        {
-            settings.ManualBatteryThermalProfile = profile;
-        }
-
-        _settingsService.Save(settings);
-    }
-
-    private static DellThermalProfile GetDellThermalProfileForWindowsPowerMode(AppSettings settings, WindowsPowerMode mode) => mode switch
-    {
-        WindowsPowerMode.BestPowerEfficiency => settings.PowerEfficiencyThermalProfile,
-        WindowsPowerMode.Balanced => settings.BalancedThermalProfile,
-        WindowsPowerMode.BestPerformance => settings.PerformanceThermalProfile,
-        _ => settings.BalancedThermalProfile
-    };
-
     private async Task RefreshAsync()
     {
-        if (_isRefreshing)
+        if (_isRefreshing || !_started || IsMonitoringPaused)
         {
             return;
         }
@@ -1722,12 +1381,6 @@ public sealed class MainViewModel : ObservableObject
             DateTime selectedDate = SelectedBatteryUsageDate;
             DateTimeOffset now = DateTimeOffset.Now;
             bool dashboardVisible = IsDashboardVisible;
-            if (!dashboardVisible && !IsBackgroundRecordingEnabled)
-            {
-                await RefreshHiddenBatteryTrackingAsync(now);
-                return;
-            }
-
             bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled;
             bool trackBatteryUsage = ShowBatteryUsageSection;
             TimeSpan processRefreshInterval = GetProcessRefreshInterval();
@@ -1797,6 +1450,11 @@ public sealed class MainViewModel : ObservableObject
                         batteryUsageMs,
                         shouldRefreshProcesses));
             });
+
+            if (!_started || IsMonitoringPaused)
+            {
+                return;
+            }
 
             Stopwatch uiWatch = Stopwatch.StartNew();
             SensorReadings sensors = snapshot.Sensors;
@@ -1885,33 +1543,10 @@ public sealed class MainViewModel : ObservableObject
         finally
         {
             _isRefreshing = false;
-        }
-    }
-
-    private async Task RefreshHiddenBatteryTrackingAsync(DateTimeOffset timestamp)
-    {
-        DateTime selectedDate = DateTime.Today;
-        bool trackBatteryUsage = ShowBatteryUsageSection;
-        BatteryHealthInfo cachedHealth = Battery.BatteryHealth;
-        HiddenBatteryTrackingSnapshot snapshot = await Task.Run(() =>
-        {
-            BatteryStatus battery = _batteryService.GetStatus(cachedBatteryHealth: cachedHealth);
-            WindowsPowerMode? powerMode = ReadWindowsPowerMode(battery.IsPluggedIn);
-            BatteryUsageSnapshot? usage = trackBatteryUsage
-                ? _batteryUsageService.Record(battery, selectedDate, powerMode)
-                : null;
-
-            return new HiddenBatteryTrackingSnapshot(battery, powerMode, usage);
-        });
-
-        Battery = snapshot.Battery;
-        BatteryPowerWatts = snapshot.Battery.ChargeRateWatts;
-        CurrentWindowsPowerMode = snapshot.PowerMode;
-        AddBatteryAverageSample(timestamp, snapshot.Battery.ChargeRateWatts);
-        SyncDellThermalForPowerSourceChangeIfNeeded(snapshot.Battery.IsPluggedIn, snapshot.PowerMode);
-        if (snapshot.BatteryUsage is not null && SelectedBatteryUsageDate == selectedDate)
-        {
-            BatteryUsage = snapshot.BatteryUsage;
+            if (!_started || IsMonitoringPaused)
+            {
+                SuspendMonitoring();
+            }
         }
     }
 
@@ -2036,14 +1671,11 @@ public sealed class MainViewModel : ObservableObject
 
     private void LogRefreshTiming(RefreshTiming timing, double uiMs, bool dashboardVisible)
     {
-        DateTimeOffset now = DateTimeOffset.Now;
-        bool isSlow = timing.TotalMs >= SlowRefreshThresholdMs || uiMs >= SlowUiRefreshThresholdMs;
-        if (!isSlow && now - _lastRefreshTimingLog < RefreshTimingLogInterval)
+        if (timing.TotalMs < SlowRefreshThresholdMs && uiMs < SlowUiRefreshThresholdMs)
         {
             return;
         }
 
-        _lastRefreshTimingLog = now;
         LogService.FeatureInfoAny(
             [LogFeature.BatteryWatts, LogFeature.CpuGpuUsage, LogFeature.BatteryUsage],
             $"Refresh timing visible={dashboardVisible} total={timing.TotalMs:N0}ms sensor={timing.SensorMs:N0}ms battery={timing.BatteryStatusMs:N0}ms process={timing.ProcessMs:N0}ms powerMode={timing.PowerModeMs:N0}ms usageRecord={timing.BatteryUsageMs:N0}ms ui={uiMs:N0}ms processSampled={timing.ProcessSampled} deferredGraphs={_deferredGraphRefresh} samples={_samples.Count:N0}");
@@ -2293,45 +1925,9 @@ public sealed class MainViewModel : ObservableObject
         return true;
     }
 
-    private static string CleanCctkOutput(string output)
-    {
-        string cleaned = output.Trim();
-        return string.IsNullOrWhiteSpace(cleaned) ? "No output from cctk.exe" : cleaned;
-    }
-
-    private void SetDellThermalSetting(string value, bool cache)
-    {
-        DellThermalSetting = value;
-        if (!cache || IsUnknownOrUnavailable(value) || value.Equals("Admin required", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        _settingsService.Current.LastDellThermalSetting = value;
-        _settingsService.Save(_settingsService.Current);
-    }
-
-    private void ApplyDellThermalReadFailure(CommandResult result, bool allowElevation, bool useCachedOnFailure)
-    {
-        if (useCachedOnFailure && !string.IsNullOrWhiteSpace(_settingsService.Current.LastDellThermalSetting))
-        {
-            DellThermalSetting = _settingsService.Current.LastDellThermalSetting;
-            return;
-        }
-
-        DellThermalSetting = IsAdministratorRequired(result) && !allowElevation
-            ? "Admin required"
-            : "Unavailable";
-    }
-
     private static bool IsUnknownOrUnavailable(string value) =>
         value.Equals("Unknown", StringComparison.OrdinalIgnoreCase) ||
         value.Equals("Unavailable", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsAdministratorRequired(CommandResult result) =>
-        result.ExitCode == 95 ||
-        result.Message.Contains("admin/root", StringComparison.OrdinalIgnoreCase) ||
-        result.Message.Contains("administrator", StringComparison.OrdinalIgnoreCase);
 
     private static string FormatGraphSummary(IEnumerable<double?> values, string format, string unit)
     {
@@ -2793,20 +2389,6 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(GpuSamplesDetailText));
     }
 
-    private void NotifyDellThermalSettingsChanged()
-    {
-        OnPropertyChanged(nameof(IsDellThermalControlVisible));
-        OnPropertyChanged(nameof(IsDellThermalManualVisible));
-        OnPropertyChanged(nameof(IsDellThermalSyncVisible));
-        OnPropertyChanged(nameof(DellThermalProfileText));
-        OnPropertyChanged(nameof(DellThermalProfileToolTip));
-        OnPropertyChanged(nameof(OptimizedThermalProfileMenuText));
-        OnPropertyChanged(nameof(CoolThermalProfileMenuText));
-        OnPropertyChanged(nameof(QuietThermalProfileMenuText));
-        OnPropertyChanged(nameof(UltraPerformanceThermalProfileMenuText));
-        NotifyDashboardWindowSizeChanged();
-    }
-
     private void NotifyDashboardWindowBehaviorChanged()
     {
         OnPropertyChanged(nameof(DashboardWindowBehavior));
@@ -2918,47 +2500,6 @@ public sealed class MainViewModel : ObservableObject
             : $"{parts[2]} | {parts[3]}";
     }
 
-    private string FormatFriendlyChargeMode(string raw)
-    {
-        if (TryParseCustomChargeRange(raw, out int start, out int stop))
-        {
-            string range = $"{start}-{stop}";
-            if (start == _settingsService.Current.HealthStart && stop == _settingsService.Current.HealthStop)
-            {
-                return $"Mode: Battery Health ({range})";
-            }
-
-            if (start == _settingsService.Current.BalancedStart && stop == _settingsService.Current.BalancedStop)
-            {
-                return $"Mode: Balanced ({range})";
-            }
-
-            return $"Mode: Dell custom ({range})";
-        }
-
-        if (raw.Contains("Standard", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Mode: Standard";
-        }
-
-        if (raw.Contains("PrimAcUse", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Mode: Primarily AC Use";
-        }
-
-        if (raw.Contains("Adaptive", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Mode: Adaptive";
-        }
-
-        if (raw.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) || raw.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Mode: Unavailable";
-        }
-
-        return "Mode: Dell custom";
-    }
-
     private static bool TryParseCustomChargeRange(string raw, out int start, out int stop)
     {
         start = 0;
@@ -2982,77 +2523,11 @@ public sealed class MainViewModel : ObservableObject
             int.TryParse(parts[1], out stop);
     }
 
-    private string FormatPresetChargeSetting(BatteryPreset preset) => preset switch
-    {
-        BatteryPreset.Health => $"Custom:{_settingsService.Current.HealthStart}-{_settingsService.Current.HealthStop}",
-        BatteryPreset.Balanced => $"Custom:{_settingsService.Current.BalancedStart}-{_settingsService.Current.BalancedStop}",
-        BatteryPreset.Standard => "Standard",
-        BatteryPreset.PrimarilyAcUse => "PrimAcUse",
-        BatteryPreset.Adaptive => "Adaptive",
-        _ => "Unknown"
-    };
-
     private string FormatPowerModeMenuText(WindowsPowerMode mode)
     {
         string prefix = CurrentWindowsPowerMode == mode ? "✓ " : string.Empty;
         return prefix + WindowsPowerModeService.ToDisplayName(mode);
     }
-
-    private string FormatDellThermalProfileMenuText(DellThermalProfile profile)
-    {
-        string displayName = ToDellThermalDisplayName(profile);
-        string prefix = DellThermalProfileText.Equals(displayName, StringComparison.OrdinalIgnoreCase) ? "✓ " : string.Empty;
-        return prefix + displayName;
-    }
-
-    private static string FormatDellThermalProfile(string raw)
-    {
-        if (raw.Contains("UltraPerformance", StringComparison.OrdinalIgnoreCase) ||
-            raw.Contains("Ultra Performance", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Ultra Performance";
-        }
-
-        if (raw.Contains("Optimized", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Optimized";
-        }
-
-        if (raw.Contains("Cool", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Cool";
-        }
-
-        if (raw.Contains("Quiet", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Quiet";
-        }
-
-        if (raw.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) || raw.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
-        {
-            return raw;
-        }
-
-        return string.IsNullOrWhiteSpace(raw) ? "Unknown" : raw;
-    }
-
-    private static string ToDellThermalDisplayName(DellThermalProfile profile) => profile switch
-    {
-        DellThermalProfile.Optimized => "Optimized",
-        DellThermalProfile.Cool => "Cool",
-        DellThermalProfile.Quiet => "Quiet",
-        DellThermalProfile.UltraPerformance => "Ultra Performance",
-        _ => "Unknown"
-    };
-
-    private static DellThermalProfile? ToDellThermalProfile(WifiDellThermalAction action) => action switch
-    {
-        WifiDellThermalAction.Optimized => DellThermalProfile.Optimized,
-        WifiDellThermalAction.Cool => DellThermalProfile.Cool,
-        WifiDellThermalAction.Quiet => DellThermalProfile.Quiet,
-        WifiDellThermalAction.UltraPerformance => DellThermalProfile.UltraPerformance,
-        _ => null
-    };
 
     private static string FormatCapacity(int? milliWattHours)
     {
@@ -3092,11 +2567,6 @@ public sealed class MainViewModel : ObservableObject
     private sealed record CpuDriverSample(DateTimeOffset Timestamp, string Name, double CpuPercent);
 
     private sealed record BatteryAverageSample(DateTimeOffset Timestamp, double? BatteryPowerWatts);
-
-    private sealed record HiddenBatteryTrackingSnapshot(
-        BatteryStatus Battery,
-        WindowsPowerMode? PowerMode,
-        BatteryUsageSnapshot? BatteryUsage);
 
     private sealed record CpuDriverTickKey(DateTimeOffset Timestamp, string Name);
 

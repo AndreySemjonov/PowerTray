@@ -8,7 +8,6 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
     private readonly object _lock = new();
     private Computer? _computer;
     private bool _openFailed;
-    private static DateTimeOffset _lastDiagnosticLog = DateTimeOffset.MinValue;
 
     public string Name => "LibreHardwareMonitor";
 
@@ -237,15 +236,9 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
 
     private static void LogDiagnosticsIfNeeded(string reason, IReadOnlyList<string> diagnostics)
     {
-        DateTimeOffset now = DateTimeOffset.Now;
-        if (now - _lastDiagnosticLog < TimeSpan.FromMinutes(1))
-        {
-            return;
-        }
-
-        _lastDiagnosticLog = now;
         string sample = string.Join(Environment.NewLine, diagnostics.Take(140));
-        LogService.FeatureInfoAny([LogFeature.BatteryWatts, LogFeature.CpuGpuUsage], $"LibreHardwareMonitor diagnostics: {reason}.{Environment.NewLine}{sample}");
+        LogService.FeatureInfoOnChange([LogFeature.BatteryWatts, LogFeature.CpuGpuUsage], "lhm-diagnostics", reason,
+            $"LibreHardwareMonitor diagnostics: {reason}.{Environment.NewLine}{sample}");
     }
 
     private static string Format(double? value) => value?.ToString("N1") ?? "none";

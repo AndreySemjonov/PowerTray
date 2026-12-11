@@ -55,6 +55,8 @@ public sealed class SensorService
         return MergeRecentCpuSensors(hwinfoReadings ?? _windowsProvider.Read());
     }
 
+    public void Suspend() => (_libreHardwareMonitorProvider as IDisposable)?.Dispose();
+
     private static SensorReadings MergeStatus(SensorReadings readings, SensorReadings? primaryReadings)
     {
         if (primaryReadings is null ||
@@ -180,7 +182,7 @@ public sealed class SensorService
         try
         {
             Directory.CreateDirectory(LogService.AppDataRoot);
-            File.WriteAllText(GetCachePath(), JsonSerializer.Serialize(new CachedCpuSensors
+            SettingsService.WriteAllTextAtomic(GetCachePath(), JsonSerializer.Serialize(new CachedCpuSensors
             {
                 UpdatedAt = _lastCpuSensorUpdate,
                 CpuTemperatureCelsius = _lastCpuTemperatureCelsius,

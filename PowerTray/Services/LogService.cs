@@ -12,7 +12,10 @@ public enum LogFeature
 public static class LogService
 {
     private const string AppDataFolderName = "PowerTray";
+    private const long MaxLogBytes = 5 * 1024 * 1024;
     private static readonly object FeatureSync = new();
+    private static readonly object WriteSync = new();
+    private static readonly Dictionary<string, (string Key, DateTimeOffset At)> LastStatusBySlot = [];
     private static readonly Dictionary<LogFeature, bool> FeatureLoggingEnabled = new()
     {
         [LogFeature.BatteryWatts] = true,
@@ -51,6 +54,27 @@ public static class LogService
         {
             Info(message);
         }
+    }
+
+    // Repeating status (sensor diagnostics): log once, then only when it changes or an hour has passed.
+    // Numbers are ignored when comparing, so changing readings do not count as a change.
+    public static bool FeatureInfoOnChange(IReadOnlyCollection<LogFeature> features, string slot, string status, string message)
+    {
+        string key = System.Text.RegularExpressions.Regex.Replace(status, @"-?\d[\d.,]*", "#");
+        DateTimeOffset now = DateTimeOffset.Now;
+        lock (FeatureSync)
+        {
+            if (LastStatusBySlot.TryGetValue(slot, out (string Key, DateTimeOffset At) last) &&
+                last.Key == key && now - last.At < TimeSpan.FromHours(1))
+            {
+                return false;
+            }
+
+            LastStatusBySlot[slot] = (key, now);
+        }
+
+        FeatureInfoAny(features, message);
+        return true;
     }
 
     public static void Error(Exception exception, string message) =>
@@ -94,8 +118,17 @@ public static class LogService
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-            File.AppendAllText(LogPath, $"{DateTimeOffset.Now:O} [{level}] {message}{Environment.NewLine}");
+            lock (WriteSync)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+                // Keep at most two files: app.log and the previous app.log.1.
+                if (new FileInfo(LogPath) is { Exists: true, Length: > MaxLogBytes })
+                {
+                    File.Move(LogPath, LogPath + ".1", overwrite: true);
+                }
+
+                File.AppendAllText(LogPath, $"{DateTimeOffset.Now:O} [{level}] {message}{Environment.NewLine}");
+            }
         }
         catch
         {

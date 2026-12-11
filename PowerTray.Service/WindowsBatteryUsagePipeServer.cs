@@ -1,5 +1,4 @@
 using System.IO.Pipes;
-using System.Diagnostics;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
@@ -12,6 +11,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly WindowsBatteryUsageService _batteryUsageService = new();
+    private static readonly TimeSpan RequestReadTimeout = TimeSpan.FromSeconds(10);
     private readonly List<Task> _clientTasks = [];
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -71,31 +71,23 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
         {
             try
             {
-                WindowsBatteryUsageRequest? request = await ReadMessageAsync<WindowsBatteryUsageRequest>(pipe, cancellationToken);
-                if (request?.RequestType == WindowsBatteryUsageIpc.CctkReadbackRequestType)
+                // A client that connects but never sends must not hold one of the few pipe instances.
+                using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                readTimeout.CancelAfter(RequestReadTimeout);
+                WindowsBatteryUsageRequest? request = await ReadMessageAsync<WindowsBatteryUsageRequest>(pipe, readTimeout.Token);
+                object response = request?.RequestType switch
                 {
-                    CommandResult result = await GetCctkReadbackAsync(request);
-                    await WriteMessageAsync(pipe, result, cancellationToken);
-                    pipe.WaitForPipeDrain();
-                    return;
-                }
+                    WindowsBatteryUsageIpc.CctkReadbackRequestType => await GetCctkReadbackAsync(request),
+                    WindowsBatteryUsageIpc.CctkWriteRequestType => await ApplyCctkWriteAsync(request),
+                    _ when request?.RangeStart is { } start && request.RangeEnd is { } end => _batteryUsageService.GetSnapshot(start, end),
+                    _ => _batteryUsageService.GetSnapshot()
+                };
 
-                if (request?.RequestType == WindowsBatteryUsageIpc.CctkWriteRequestType)
-                {
-                    CommandResult result = await ApplyCctkWriteAsync(request);
-                    await WriteMessageAsync(pipe, result, cancellationToken);
-                    pipe.WaitForPipeDrain();
-                    return;
-                }
-
-                WindowsBatteryUsageSnapshot snapshot = request?.RangeStart is { } start && request.RangeEnd is { } end
-                    ? _batteryUsageService.GetSnapshot(start, end)
-                    : _batteryUsageService.GetSnapshot();
-
-                await WriteMessageAsync(pipe, snapshot, cancellationToken);
+                await WriteMessageAsync(pipe, response, cancellationToken);
+                // Keep the connection until the client has read the whole reply; disposing earlier can drop it.
                 pipe.WaitForPipeDrain();
             }
-            catch (Exception ex) when (ex is IOException or JsonException)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 LogService.Error(ex, "PowerTray battery impact client request failed.");
             }
@@ -131,7 +123,8 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
         PipeSecurity security = new();
         SecurityIdentifier system = new(WellKnownSidType.LocalSystemSid, null);
         SecurityIdentifier admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);
-        SecurityIdentifier users = new(WellKnownSidType.AuthenticatedUserSid, null);
+        // Interactive only: services and network logons cannot reach SYSTEM-run cctk writes.
+        SecurityIdentifier users = new(WellKnownSidType.InteractiveSid, null);
         security.AddAccessRule(new PipeAccessRule(system, PipeAccessRights.FullControl, AccessControlType.Allow));
         security.AddAccessRule(new PipeAccessRule(admins, PipeAccessRights.FullControl, AccessControlType.Allow));
         security.AddAccessRule(new PipeAccessRule(users, PipeAccessRights.ReadWrite, AccessControlType.Allow));
@@ -149,251 +142,54 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
 
     private static async Task<CommandResult> GetCctkReadbackAsync(WindowsBatteryUsageRequest request)
     {
-        if (!IsValidCctkPath(request.CctkPath))
+        if (!CctkCommand.IsTrustedHelperPath(request.CctkPath))
         {
-            string message = "Dell Command | Configure cctk.exe was not found.";
-            return new CommandResult { Success = false, ExitCode = -1, Message = message, StandardError = message };
+            return CctkNotFound();
         }
 
         return request.CctkReadback switch
         {
-            var value when value.Equals(WindowsBatteryUsageIpc.PrimaryBatteryChargeReadback, StringComparison.OrdinalIgnoreCase)
-                => await RunCctkAsync(request.CctkPath, "--PrimaryBattChargeCfg"),
-            var value when value.Equals(WindowsBatteryUsageIpc.ThermalManagementReadback, StringComparison.OrdinalIgnoreCase)
-                => await ReadThermalManagementAsync(request.CctkPath),
+            WindowsBatteryUsageIpc.PrimaryBatteryChargeReadback => await CctkCommand.RunAsync(request.CctkPath, "--PrimaryBattChargeCfg"),
+            WindowsBatteryUsageIpc.ThermalManagementReadback => await ReadThermalManagementAsync(request.CctkPath),
             _ => new CommandResult { Success = false, ExitCode = -1, Message = "Unsupported CCTK readback request." }
         };
     }
 
     private static async Task<CommandResult> ReadThermalManagementAsync(string cctkPath)
     {
-        CommandResult result = await RunCctkAsync(cctkPath, "--thermalmanagement");
-        if (result.Success)
-        {
-            return result;
-        }
-
-        if (!RequiresThermalExportReadback(result))
-        {
-            return result;
-        }
-
-        string exportPath = Path.Combine(Path.GetTempPath(), "PowerTray", $"{Guid.NewGuid():N}.ini");
-        Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
-        try
-        {
-            result = await RunCctkAsync(cctkPath, $"-o {Quote(exportPath)}");
-            if (!result.Success)
-            {
-                return result;
-            }
-
-            string? thermalValue = ReadIniValue(exportPath, WindowsBatteryUsageIpc.ThermalManagementReadback);
-            if (string.IsNullOrWhiteSpace(thermalValue))
-            {
-                return new CommandResult
-                {
-                    Success = false,
-                    ExitCode = -1,
-                    Message = "Dell thermal setting was not found in the CCTK export."
-                };
-            }
-
-            string output = $"{WindowsBatteryUsageIpc.ThermalManagementReadback}={thermalValue.Trim()}";
-            return new CommandResult
-            {
-                Success = true,
-                ExitCode = 0,
-                StandardOutput = output,
-                Message = output
-            };
-        }
-        finally
-        {
-            try
-            {
-                if (File.Exists(exportPath))
-                {
-                    File.Delete(exportPath);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogService.Error(ex, "Failed to delete temporary service CCTK export.");
-            }
-        }
+        CommandResult result = await CctkCommand.RunAsync(cctkPath, "--thermalmanagement");
+        return result.Success || !CctkCommand.RequiresThermalExportReadback(result)
+            ? result
+            : await CctkCommand.ReadThermalFromExportAsync(argument => CctkCommand.RunAsync(cctkPath, argument));
     }
 
     private static async Task<CommandResult> ApplyCctkWriteAsync(WindowsBatteryUsageRequest request)
     {
-        if (!IsValidCctkPath(request.CctkPath))
+        if (!CctkCommand.IsTrustedHelperPath(request.CctkPath))
         {
-            string message = "Dell Command | Configure cctk.exe was not found.";
-            return new CommandResult { Success = false, ExitCode = -1, Message = message, StandardError = message };
+            return CctkNotFound();
         }
 
-        string? argument = request.CctkWriteAction switch
-        {
-            var value when value.Equals(WindowsBatteryUsageIpc.ThermalOptimizedWrite, StringComparison.OrdinalIgnoreCase)
-                => "--thermalmanagement=optimized",
-            var value when value.Equals(WindowsBatteryUsageIpc.ThermalCoolWrite, StringComparison.OrdinalIgnoreCase)
-                => "--thermalmanagement=cool",
-            var value when value.Equals(WindowsBatteryUsageIpc.ThermalQuietWrite, StringComparison.OrdinalIgnoreCase)
-                => "--thermalmanagement=quiet",
-            var value when value.Equals(WindowsBatteryUsageIpc.ThermalUltraPerformanceWrite, StringComparison.OrdinalIgnoreCase)
-                => "--thermalmanagement=ultraperformance",
-            var value when value.Equals(WindowsBatteryUsageIpc.ChargeStandardWrite, StringComparison.OrdinalIgnoreCase)
-                => "--PrimaryBattChargeCfg=Standard",
-            var value when value.Equals(WindowsBatteryUsageIpc.ChargePrimarilyAcUseWrite, StringComparison.OrdinalIgnoreCase)
-                => "--PrimaryBattChargeCfg=PrimAcUse",
-            var value when value.Equals(WindowsBatteryUsageIpc.ChargeAdaptiveWrite, StringComparison.OrdinalIgnoreCase)
-                => "--PrimaryBattChargeCfg=Adaptive",
-            var value when value.Equals(WindowsBatteryUsageIpc.ChargeCustomWrite, StringComparison.OrdinalIgnoreCase)
-                => BuildCustomChargeArgument(request.CctkChargeStart, request.CctkChargeStop),
-            _ => null
-        };
-
-        if (string.IsNullOrWhiteSpace(argument))
+        string? argument = CctkCommand.BuildHelperWriteArgument(request.CctkWriteAction, request.CctkChargeStart, request.CctkChargeStop);
+        if (argument is null)
         {
             return new CommandResult { Success = false, ExitCode = -1, Message = "Unsupported CCTK write request." };
         }
 
-        if (request.CctkWriteAction.Equals(WindowsBatteryUsageIpc.ChargeCustomWrite, StringComparison.OrdinalIgnoreCase))
+        CommandResult direct = await CctkCommand.RunAsync(request.CctkPath, CctkCommand.AppendSetupPassword(argument, request.CctkSetupPassword));
+        if (direct.Success || request.CctkWriteAction != WindowsBatteryUsageIpc.ChargeCustomWrite)
         {
-            CommandResult direct = await RunCctkAsync(request.CctkPath, AppendSetupPassword(argument, request.CctkSetupPassword));
-            if (direct.Success)
-            {
-                return direct;
-            }
-
-            string fallback = $"--PrimaryBattChargeCfg=Custom --CustomChargeStart={request.CctkChargeStart} --CustomChargeStop={request.CctkChargeStop}";
-            CommandResult fallbackResult = await RunCctkAsync(request.CctkPath, AppendSetupPassword(fallback, request.CctkSetupPassword));
-            return fallbackResult.Success ? fallbackResult : direct;
+            return direct;
         }
 
-        return await RunCctkAsync(request.CctkPath, AppendSetupPassword(argument, request.CctkSetupPassword));
+        string fallback = $"--PrimaryBattChargeCfg=Custom --CustomChargeStart={request.CctkChargeStart} --CustomChargeStop={request.CctkChargeStop}";
+        CommandResult fallbackResult = await CctkCommand.RunAsync(request.CctkPath, CctkCommand.AppendSetupPassword(fallback, request.CctkSetupPassword));
+        return fallbackResult.Success ? fallbackResult : direct;
     }
 
-    private static async Task<CommandResult> RunCctkAsync(string cctkPath, string argument)
+    private static CommandResult CctkNotFound()
     {
-        try
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = cctkPath,
-                Arguments = argument,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start cctk.exe.");
-            string stdout = await process.StandardOutput.ReadToEndAsync();
-            string stderr = await process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-
-            stdout = RedactSetupPassword(stdout);
-            stderr = RedactSetupPassword(stderr);
-            string message = string.IsNullOrWhiteSpace(stderr) ? stdout.Trim() : stderr.Trim();
-            if (string.IsNullOrWhiteSpace(message))
-            {
-                message = process.ExitCode == 0 ? "Command completed." : $"Command failed with exit code {process.ExitCode}.";
-            }
-
-            var result = new CommandResult
-            {
-                Success = process.ExitCode == 0,
-                ExitCode = process.ExitCode,
-                StandardOutput = stdout,
-                StandardError = stderr,
-                Message = message
-            };
-            LogService.Info($"helper cctk {RedactSetupPassword(argument)} -> exit {result.ExitCode}. stdout: {RedactSetupPassword(stdout.Trim())} stderr: {RedactSetupPassword(stderr.Trim())}");
-            return result;
-        }
-        catch (Exception ex)
-        {
-            LogService.Error(ex, "Failed to run helper cctk.exe.");
-            return new CommandResult { Success = false, ExitCode = -1, Message = ex.Message, StandardError = ex.ToString() };
-        }
+        string message = "Dell Command | Configure cctk.exe was not found.";
+        return new CommandResult { Success = false, ExitCode = -1, Message = message, StandardError = message };
     }
-
-    private static bool IsValidCctkPath(string path)
-    {
-        if (!File.Exists(path) || !Path.GetFileName(path).Equals("cctk.exe", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        string fullPath = Path.GetFullPath(path);
-        string[] allowedPaths =
-        [
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Dell\Command Configure\X86_64\cctk.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Dell\Command Configure\X86_64\cctk.exe")
-        ];
-
-        return allowedPaths
-            .Where(candidate => !string.IsNullOrWhiteSpace(candidate))
-            .Select(Path.GetFullPath)
-            .Any(candidate => candidate.Equals(fullPath, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static bool RequiresThermalExportReadback(CommandResult result) =>
-        result.ExitCode == 65 &&
-        result.Message.Contains("ThermalManagement", StringComparison.OrdinalIgnoreCase) &&
-        result.Message.Contains("requires an argument", StringComparison.OrdinalIgnoreCase);
-
-    private static string? BuildCustomChargeArgument(int start, int stop)
-    {
-        if (start < 50 || start > 95 || stop < 55 || stop > 100 || stop - start < 5)
-        {
-            return null;
-        }
-
-        return $"--PrimaryBattChargeCfg=Custom:{start}-{stop}";
-    }
-
-    private static string AppendSetupPassword(string argument, string setupPassword) =>
-        string.IsNullOrEmpty(setupPassword)
-            ? argument
-            : $"{argument} --ValSetupPwd={Quote(setupPassword)}";
-
-    private static string RedactSetupPassword(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return text;
-        }
-
-        return System.Text.RegularExpressions.Regex.Replace(text, "--ValSetupPwd(?:=|\\s+)\"?[^\"]+\"?", "--ValSetupPwd=<redacted>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-    }
-
-    private static string? ReadIniValue(string path, string key)
-    {
-        foreach (string line in File.ReadLines(path))
-        {
-            string trimmed = line.Trim();
-            if (trimmed.Length == 0 || trimmed.StartsWith(';') || trimmed.StartsWith('['))
-            {
-                continue;
-            }
-
-            int separator = trimmed.IndexOf('=');
-            if (separator <= 0)
-            {
-                continue;
-            }
-
-            string name = trimmed[..separator].Trim();
-            if (name.Equals(key, StringComparison.OrdinalIgnoreCase))
-            {
-                return trimmed[(separator + 1)..].Trim();
-            }
-        }
-
-        return null;
-    }
-
-    private static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 }

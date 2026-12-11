@@ -1,5 +1,7 @@
 #define AppName "PowerTray"
-#define AppVersion "0.9.3"
+#ifndef AppVersion
+  #error AppVersion is not set. Build the installer with build-installer.ps1, which reads it from Directory.Build.props.
+#endif
 #define Publisher "PowerTray"
 #define AppExe "PowerTray.exe"
 #define ServiceName "PowerTrayBatteryImpact"

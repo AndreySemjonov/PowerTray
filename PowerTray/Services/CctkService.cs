@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using System.Security.Principal;
 using System.Text.Json;
 using PowerTray.Models;
@@ -13,9 +12,9 @@ public sealed class CctkService
 {
     private const string QueryArgument = "--PrimaryBattChargeCfg";
     private const string ThermalQueryArgument = "--thermalmanagement";
-    private const string ThermalExportName = "ThermalManagement";
     private readonly SettingsService _settingsService;
     private readonly WindowsBatteryUsagePipeClient _helperClient = new();
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
 
     public CctkService(SettingsService settingsService)
     {
@@ -86,7 +85,7 @@ public sealed class CctkService
             }
         }
 
-        if (RequiresThermalExportReadback(result))
+        if (CctkCommand.RequiresThermalExportReadback(result))
         {
             CommandResult exportResult = await ReadThermalManagementFromExportAsync(allowElevation);
             if (exportResult.Success || !allowElevation || IsAdministrator())
@@ -101,12 +100,32 @@ public sealed class CctkService
         }
 
         CommandResult elevatedResult = await ExecuteAsync(ThermalQueryArgument, requiresAdmin: true);
-        return RequiresThermalExportReadback(elevatedResult)
+        return CctkCommand.RequiresThermalExportReadback(elevatedResult)
             ? await ReadThermalManagementFromExportAsync(allowElevation: true)
             : elevatedResult;
     }
 
-    public async Task<CommandResult> ApplyThermalProfileAsync(DellThermalProfile profile, bool allowElevation = true)
+    // Manual picks, power-source, power-plan and Wi-Fi rules can fire together: BIOS writes run one at a time, in arrival order.
+    public Task<CommandResult> ApplyThermalProfileAsync(DellThermalProfile profile, bool allowElevation = true) =>
+        RunExclusiveAsync(() => ApplyThermalProfileCoreAsync(profile, allowElevation));
+
+    public Task<CommandResult> ApplyPresetAsync(BatteryPreset preset) =>
+        RunExclusiveAsync(() => ApplyPresetCoreAsync(preset));
+
+    private async Task<CommandResult> RunExclusiveAsync(Func<Task<CommandResult>> write)
+    {
+        await _writeLock.WaitAsync();
+        try
+        {
+            return await write();
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private async Task<CommandResult> ApplyThermalProfileCoreAsync(DellThermalProfile profile, bool allowElevation)
     {
         if (!IsAdministrator())
         {
@@ -131,7 +150,7 @@ public sealed class CctkService
         return await ExecuteAsync(argument, requiresAdmin: true);
     }
 
-    public async Task<CommandResult> ApplyPresetAsync(BatteryPreset preset)
+    private async Task<CommandResult> ApplyPresetCoreAsync(BatteryPreset preset)
     {
         AppSettings settings = _settingsService.Current;
         if (preset == BatteryPreset.Health)
@@ -178,54 +197,10 @@ public sealed class CctkService
             return await ExecuteElevatedViaSelfAsync(cctkPath, argument);
         }
 
-        return await RunCctkAsync(cctkPath, BuildArgumentWithSetupPassword(argument, _settingsService.Current, requiresAdmin));
+        return await CctkCommand.RunAsync(cctkPath, BuildArgumentWithSetupPassword(argument, _settingsService.Current, requiresAdmin));
     }
 
-    public static async Task<CommandResult> RunCctkAsync(string cctkPath, string argument)
-    {
-        try
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = cctkPath,
-                Arguments = argument,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start cctk.exe.");
-            string stdout = await process.StandardOutput.ReadToEndAsync();
-            string stderr = await process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-
-            stdout = RedactSetupPassword(stdout);
-            stderr = RedactSetupPassword(stderr);
-            string message = string.IsNullOrWhiteSpace(stderr) ? stdout.Trim() : stderr.Trim();
-            if (string.IsNullOrWhiteSpace(message))
-            {
-                message = process.ExitCode == 0 ? "Command completed." : $"Command failed with exit code {process.ExitCode}.";
-            }
-
-            var result = new CommandResult
-            {
-                Success = process.ExitCode == 0,
-                ExitCode = process.ExitCode,
-                StandardOutput = stdout,
-                StandardError = stderr,
-                Message = BuildFriendlyMessage(process.ExitCode, message)
-            };
-            LogService.Info($"cctk {RedactSetupPassword(argument)} -> exit {result.ExitCode}. stdout: {stdout.Trim()} stderr: {stderr.Trim()}");
-            return result;
-        }
-        catch (Exception ex)
-        {
-            LogService.Error(ex, "Failed to run cctk.exe.");
-            return new CommandResult { Success = false, ExitCode = -1, Message = ex.Message, StandardError = ex.ToString() };
-        }
-    }
-
+    // Elevated child: --run-cctk <cctkPath> <argument> <outputPath>
     public static async Task<int> RunElevatedCommandChildAsync(string[] args)
     {
         if (args.Length < 4)
@@ -233,19 +208,37 @@ public sealed class CctkService
             return -2;
         }
 
-        string cctkPath = args[1];
-        string argument = args[2];
-        string outputPath = args[3];
+        AppSettings settings = new SettingsService().Load();
+        CommandResult result = await CctkCommand.RunAsync(args[1], BuildArgumentWithSetupPassword(args[2], settings, includeSetupPassword: true));
+        return await WriteChildResultAsync(args[3], result);
+    }
+
+    // Elevated child: --apply-charge-range <start> <stop> <label> <outputPath>
+    // Applies, verifies and falls back in one elevated process, so the user sees one UAC prompt.
+    public static async Task<int> RunElevatedChargeRangeChildAsync(string[] args)
+    {
+        if (args.Length < 5 || !int.TryParse(args[1], out int start) || !int.TryParse(args[2], out int stop))
+        {
+            return -2;
+        }
+
         var settingsService = new SettingsService();
-        AppSettings settings = settingsService.Load();
-        settings.CctkPath = cctkPath;
-        CommandResult result = await RunCctkAsync(cctkPath, BuildArgumentWithSetupPassword(argument, settings, includeSetupPassword: true));
+        settingsService.Load();
+        CommandResult result = await new CctkService(settingsService).ApplyCustomPresetAsync(start, stop, args[3]);
+        return await WriteChildResultAsync(args[4], result);
+    }
+
+    private static async Task<int> WriteChildResultAsync(string outputPath, CommandResult result)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         await File.WriteAllTextAsync(outputPath, JsonSerializer.Serialize(result));
         return result.ExitCode;
     }
 
-    private static async Task<CommandResult> ExecuteElevatedViaSelfAsync(string cctkPath, string argument)
+    private static Task<CommandResult> ExecuteElevatedViaSelfAsync(string cctkPath, string argument) =>
+        RunElevatedChildAsync($"--run-cctk {CctkCommand.Quote(cctkPath)} {CctkCommand.Quote(argument)}", argument);
+
+    private static async Task<CommandResult> RunElevatedChildAsync(string childArguments, string logLabel)
     {
         (string fileName, string prefixArguments) = GetSelfLaunchInfo();
         if (string.IsNullOrWhiteSpace(fileName))
@@ -254,7 +247,7 @@ public sealed class CctkService
         }
 
         string outputPath = Path.Combine(Path.GetTempPath(), "PowerTray", $"{Guid.NewGuid():N}.json");
-        string elevatedArgs = $"{prefixArguments} --run-cctk {Quote(cctkPath)} {Quote(argument)} {Quote(outputPath)}".Trim();
+        string elevatedArgs = $"{prefixArguments} {childArguments} {CctkCommand.Quote(outputPath)}".Trim();
 
         try
         {
@@ -276,7 +269,7 @@ public sealed class CctkService
                 File.Delete(outputPath);
                 CommandResult result = JsonSerializer.Deserialize<CommandResult>(json) ??
                        new CommandResult { Success = false, ExitCode = process.ExitCode, Message = "Elevated command returned no readable result." };
-                LogService.Info($"elevated cctk {RedactSetupPassword(argument)} -> exit {result.ExitCode}. stdout: {RedactSetupPassword(result.StandardOutput.Trim())} stderr: {RedactSetupPassword(result.StandardError.Trim())}");
+                LogService.Info($"elevated cctk {CctkCommand.RedactSetupPassword(logLabel)} -> exit {result.ExitCode}. stdout: {CctkCommand.RedactSetupPassword(result.StandardOutput.Trim())} stderr: {CctkCommand.RedactSetupPassword(result.StandardError.Trim())}");
                 return result;
             }
 
@@ -300,93 +293,13 @@ public sealed class CctkService
         }
     }
 
-    private static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
+    private static string BuildArgumentWithSetupPassword(string argument, AppSettings settings, bool includeSetupPassword) =>
+        includeSetupPassword && settings.UseBiosSetupPassword
+            ? CctkCommand.AppendSetupPassword(argument, SecretProtectionService.Unprotect(settings.EncryptedBiosSetupPassword))
+            : argument;
 
-    private static string BuildArgumentWithSetupPassword(string argument, AppSettings settings, bool includeSetupPassword)
-    {
-        if (!includeSetupPassword || !settings.UseBiosSetupPassword)
-        {
-            return argument;
-        }
-
-        string? password = SecretProtectionService.Unprotect(settings.EncryptedBiosSetupPassword);
-        if (string.IsNullOrEmpty(password))
-        {
-            return argument;
-        }
-
-        return $"{argument} --ValSetupPwd={Quote(password)}";
-    }
-
-    private static string BuildFriendlyMessage(int exitCode, string message)
-    {
-        if (exitCode == 65 && message.Contains("Setup Password is required", StringComparison.OrdinalIgnoreCase))
-        {
-            return "BIOS setup password is required. Open Settings and save your BIOS setup password for Dell commands.";
-        }
-
-        return message;
-    }
-
-    private async Task<CommandResult> ReadThermalManagementFromExportAsync(bool allowElevation)
-    {
-        string exportDirectory = Path.Combine(Path.GetTempPath(), "PowerTray");
-        Directory.CreateDirectory(exportDirectory);
-        string exportPath = Path.Combine(exportDirectory, $"{Guid.NewGuid():N}.ini");
-
-        try
-        {
-            CommandResult result = await ExecuteAsync($"-o {Quote(exportPath)}", requiresAdmin: allowElevation);
-            if (!result.Success)
-            {
-                return result;
-            }
-
-            if (!File.Exists(exportPath))
-            {
-                return new CommandResult
-                {
-                    Success = false,
-                    ExitCode = -1,
-                    Message = "Dell thermal readback export did not create an INI file."
-                };
-            }
-
-            string? thermalValue = ReadIniValue(exportPath, ThermalExportName);
-            if (string.IsNullOrWhiteSpace(thermalValue))
-            {
-                return new CommandResult
-                {
-                    Success = false,
-                    ExitCode = -1,
-                    Message = "Dell thermal setting was not found in the CCTK export."
-                };
-            }
-
-            string output = $"{ThermalExportName}={thermalValue.Trim()}";
-            return new CommandResult
-            {
-                Success = true,
-                ExitCode = 0,
-                StandardOutput = output,
-                Message = output
-            };
-        }
-        finally
-        {
-            try
-            {
-                if (File.Exists(exportPath))
-                {
-                    File.Delete(exportPath);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogService.Error(ex, "Failed to delete temporary CCTK export.");
-            }
-        }
-    }
+    private Task<CommandResult> ReadThermalManagementFromExportAsync(bool allowElevation) =>
+        CctkCommand.ReadThermalFromExportAsync(argument => ExecuteAsync(argument, requiresAdmin: allowElevation));
 
     private async Task<CommandResult?> TryReadViaHelperAsync(string readback)
     {
@@ -417,50 +330,9 @@ public sealed class CctkService
         return result;
     }
 
-    private static bool RequiresThermalExportReadback(CommandResult result) =>
-        result.ExitCode == 65 &&
-        result.Message.Contains("ThermalManagement", StringComparison.OrdinalIgnoreCase) &&
-        result.Message.Contains("requires an argument", StringComparison.OrdinalIgnoreCase);
-
     private static bool RequiresAdministrator(CommandResult result) =>
         result.ExitCode == 95 ||
         result.Message.Contains("admin/root", StringComparison.OrdinalIgnoreCase);
-
-    private static string? ReadIniValue(string path, string key)
-    {
-        foreach (string line in File.ReadLines(path))
-        {
-            string trimmed = line.Trim();
-            if (trimmed.Length == 0 || trimmed.StartsWith(';') || trimmed.StartsWith('['))
-            {
-                continue;
-            }
-
-            int separator = trimmed.IndexOf('=');
-            if (separator <= 0)
-            {
-                continue;
-            }
-
-            string name = trimmed[..separator].Trim();
-            if (name.Equals(key, StringComparison.OrdinalIgnoreCase))
-            {
-                return trimmed[(separator + 1)..].Trim();
-            }
-        }
-
-        return null;
-    }
-
-    private static string RedactSetupPassword(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return text;
-        }
-
-        return Regex.Replace(text, "--ValSetupPwd(?:=|\\s+)\"?[^\"]+\"?", "--ValSetupPwd=<redacted>", RegexOptions.IgnoreCase);
-    }
 
     private static string ToCctkThermalValue(DellThermalProfile profile) => profile switch
     {
@@ -501,7 +373,7 @@ public sealed class CctkService
 
     private async Task<CommandResult> ApplyCustomPresetAsync(int start, int stop, string label)
     {
-        if (start < 50 || start > 95 || stop < 55 || stop > 100 || stop - start < 5)
+        if (!CctkCommand.IsValidCustomRange(start, stop))
         {
             return new CommandResult
             {
@@ -528,6 +400,9 @@ public sealed class CctkService
                     }
                     : helperResult;
             }
+
+            // Without admin rights this process cannot verify, so a second UAC prompt would follow for the fallback.
+            return await RunElevatedChildAsync($"--apply-charge-range {start} {stop} {CctkCommand.Quote(label)}", $"charge range {expected}");
         }
 
         string directArgument = $"--PrimaryBattChargeCfg={expected}";
@@ -546,7 +421,7 @@ public sealed class CctkService
         }
 
         CommandResult? verification = null;
-        if (direct.Success && IsAdministrator())
+        if (direct.Success)
         {
             verification = await QueryCustomChargeAsync();
             if (IsCustomVerified(CombineOutput(verification), start, stop))
@@ -580,7 +455,7 @@ public sealed class CctkService
         }
 
         CommandResult? fallbackVerification = null;
-        if (fallback.Success && IsAdministrator())
+        if (fallback.Success)
         {
             fallbackVerification = await QueryCustomChargeAsync();
             if (IsCustomVerified(CombineOutput(fallbackVerification), start, stop))
@@ -643,7 +518,7 @@ public sealed class CctkService
 
         if (Path.GetFileName(processPath).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(assemblyPath))
         {
-            return (processPath, Quote(assemblyPath));
+            return (processPath, CctkCommand.Quote(assemblyPath));
         }
 
         return (processPath, string.Empty);

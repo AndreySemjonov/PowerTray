@@ -23,6 +23,11 @@ Default `cctk.exe` paths checked automatically:
 
 If neither path exists, open Settings and browse to `cctk.exe`.
 
+Dell thermal profile names vary by model. For the Ultra Performance selection,
+PowerTray tries `UltraPerformance` and, if Dell reports that value as unsupported,
+retries with `Performance`. Both readback names appear as Ultra Performance in
+the dashboard.
+
 ## Install
 
 Use the installer from the release page. The installer requests administrator access because it registers the optional PowerTray battery-impact helper service.
@@ -52,13 +57,13 @@ dotnet PowerTray.dll
 
 ## Admin Behavior
 
-The app does not require administrator rights for the dashboard, settings, reading current status, power-plan switching, or normal battery history. Dell BIOS battery mode changes require elevation because they are applied through Dell Command | Configure.
+The app does not require administrator rights for the dashboard, settings, reading current status, power-plan switching, or normal battery history. Dell BIOS battery and thermal mode changes need administrator rights because they are applied through Dell Command | Configure.
 
-When you manually select a battery preset, the app checks whether it is already elevated. If it is not, it launches only the needed helper command through UAC, captures the elevated `cctk.exe` result through a temp JSON handoff, and shows the command result in the dashboard status area.
+When the helper service is installed, it applies these Dell changes for the tray app without a UAC prompt. It accepts only a fixed list of charge and thermal modes and runs only `cctk.exe` from Dell's install folder. Any user signed in at this PC can use it to change those modes; services and network logons cannot. Without the helper service, PowerTray launches only the needed command through UAC, captures the elevated `cctk.exe` result through a temp JSON handoff, and shows the command result in the dashboard status area.
 
 Windows battery impact data also needs elevated access. The installer registers a local helper service named `PowerTrayBatteryImpact` for this, so the tray UI can stay unelevated. If the helper service is not installed or not running, PowerTray shows a message in the battery impact panel instead of silently failing.
 
-The app does not repeatedly write BIOS settings. It writes only when you manually choose a battery mode.
+The app does not repeatedly write BIOS settings. It writes the battery charge mode only when you choose one. It writes the thermal profile when you choose one, or when a thermal rule you turned on (power source, power plan, or Wi-Fi) calls for a change.
 
 ## Uninstall
 
@@ -103,6 +108,26 @@ Click a battery usage block to open the detailed battery usage view. The selecte
 <img src="assets/Battery_usage_details.png" alt="Battery usage details" width="560">
 
 ## Advanced Sensors
+
+### Background readings
+
+Right-click the tray icon and toggle **Background readings**, or use the circle
+button in the dashboard title bar. The same option is available in Settings.
+The choice is saved across restarts and defaults to off.
+
+With background readings off, closing the dashboard stops scheduled battery,
+sensor, process, and history collection and releases the built-in hardware sensor
+connection and GPU counters. A reading already in progress may finish. Opening
+the dashboard resumes live readings. Charger-change notifications still keep
+power-profile automation working. The tray tooltip shows **Readings paused**
+while collection is stopped.
+
+Turn it on to collect readings and history while the dashboard is closed. To
+compare battery drain, use the same workload and brightness for several minutes
+with it on and off. HWiNFO is a separate application: if it is running, pausing
+PowerTray does not stop its own sensor polling.
+
+### Sensor sources
 
 The dashboard tries advanced sensors in this order:
 

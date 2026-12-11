@@ -13,6 +13,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _startWithWindows;
     private bool _startMinimized;
     private int _sensorSampleIntervalSeconds;
+    private bool _enableBackgroundReadings;
     private bool _enableHwinfoIntegration;
     private bool _enableHwinfoAutoRestart;
     private bool _enableHwinfoPersonalRecoveryScript;
@@ -48,6 +49,7 @@ public sealed class SettingsViewModel : ObservableObject
         _startWithWindows = startupService.IsEnabled();
         _startMinimized = settings.StartMinimized;
         _sensorSampleIntervalSeconds = settings.SensorSampleIntervalSeconds;
+        _enableBackgroundReadings = settings.EnableBackgroundReadings;
         _enableHwinfoIntegration = settings.EnableHwinfoIntegration;
         _enableHwinfoAutoRestart = settings.EnableHwinfoAutoRestart;
         _enableHwinfoPersonalRecoveryScript = settings.EnableHwinfoPersonalRecoveryScript;
@@ -201,6 +203,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _performanceThermalProfile;
         set => SetProperty(ref _performanceThermalProfile, value);
+    }
+
+    public bool EnableBackgroundReadings
+    {
+        get => _enableBackgroundReadings;
+        set => SetProperty(ref _enableBackgroundReadings, value);
     }
 
     public DellThermalProfile ManualPluggedInThermalProfile
@@ -368,6 +376,7 @@ public sealed class SettingsViewModel : ObservableObject
             StartWithWindows = StartWithWindows,
             StartMinimized = StartMinimized,
             SensorSampleIntervalSeconds = Math.Clamp(SensorSampleIntervalSeconds, 1, 60),
+            EnableBackgroundReadings = EnableBackgroundReadings,
             EnableHwinfoIntegration = EnableHwinfoIntegration,
             EnableHwinfoAutoRestart = EnableHwinfoAutoRestart,
             EnableHwinfoPersonalRecoveryScript = EnableHwinfoPersonalRecoveryScript,

@@ -3,7 +3,6 @@ using System.Globalization;
 using System.IO;
 using System.Security.Principal;
 using System.Text;
-using System.Xml.Linq;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -231,11 +230,10 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
         string folder = Path.Combine(Path.GetTempPath(), "PowerTray");
         Directory.CreateDirectory(folder);
         string outputPath = Path.Combine(folder, $"srum-{Guid.NewGuid():N}.csv");
-        string xmlOutputPath = Path.Combine(folder, $"srum-{Guid.NewGuid():N}.xml");
 
         try
         {
-            CommandResult result = RunPowerCfg(outputPath, xml: false);
+            CommandResult result = RunPowerCfg(outputPath);
             if (!result.Success || !File.Exists(outputPath))
             {
                 string message = IsAdministrator()
@@ -255,18 +253,17 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
         finally
         {
             TryDelete(outputPath);
-            TryDelete(xmlOutputPath);
         }
     }
 
-    private static CommandResult RunPowerCfg(string outputPath, bool xml)
+    private static CommandResult RunPowerCfg(string outputPath)
     {
         try
         {
             var startInfo = new ProcessStartInfo
             {
                 FileName = "powercfg.exe",
-                Arguments = $"/srumutil /output \"{outputPath}\" {(xml ? "/xml" : "/csv")}",
+                Arguments = $"/srumutil /output \"{outputPath}\" /csv",
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -421,75 +418,10 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
             string status = dataRows == 0
                 ? $"Windows SRUM export did not contain parsable app energy rows ({lastHeaderSummary})."
                 : $"Windows SRUM export had {dataRows} app row(s), but no positive app energy values.";
-            return new SrumRecordParseResult([], status, ShouldTryXmlFallback: true);
+            return new SrumRecordParseResult([], status);
         }
 
-        return new SrumRecordParseResult(records, $"Parsed {records.Count} Windows SRUM energy row(s).", ShouldTryXmlFallback: false);
-    }
-
-    private static SrumRecordParseResult ParseXmlRecords(string xml)
-    {
-        try
-        {
-            var document = XDocument.Parse(xml);
-            var records = new List<SrumUsageRecord>();
-            int appRows = 0;
-
-            foreach (XElement element in document.Descendants())
-            {
-                Dictionary<string, string> fields = GetDirectFields(element);
-                if (!TryGetField(fields, out string appId, "appid", "application", "processname", "imagename"))
-                {
-                    continue;
-                }
-
-                appRows++;
-                if (IsInvalidAppId(appId))
-                {
-                    continue;
-                }
-
-                string appName = FriendlyName(appId);
-                double energy = AdjustComparableEnergy(appId, SumEnergyFields(fields), SumSpecificEnergyFields(fields, "networkenergyconsumption", "networkenergy"));
-                if (string.IsNullOrWhiteSpace(appName) || energy <= 0)
-                {
-                    continue;
-                }
-
-                DateTimeOffset? timestamp = TryGetField(fields, out string timestampText, "timestamp", "time", "datetime", "endtime", "starttime")
-                    && TryParseTimestamp(timestampText, out DateTimeOffset parsedTimestamp)
-                        ? parsedTimestamp
-                        : null;
-                TimeSpan duration = TryGetField(fields, out string durationText, "timeinmsec", "durationms", "durationmilliseconds")
-                    && TryParseMetric(durationText, out double durationMilliseconds)
-                        ? TimeSpan.FromMilliseconds(Math.Max(0, durationMilliseconds))
-                        : TimeSpan.Zero;
-                records.Add(new SrumUsageRecord(
-                    appName,
-                    timestamp,
-                    duration,
-                    energy,
-                    SumDurationFields(fields, "foreground", "inuse") / 60d,
-                    SumDurationFields(fields, "background") / 60d,
-                    IsComparableAppId(appId),
-                    RangeScale: 1));
-            }
-
-            if (records.Count == 0)
-            {
-                string status = appRows == 0
-                    ? "Windows SRUM XML export did not contain parsable AppId rows."
-                    : $"Windows SRUM XML export had {appRows} app row(s), but no positive app energy values.";
-                return new SrumRecordParseResult([], status, ShouldTryXmlFallback: false);
-            }
-
-            return new SrumRecordParseResult(records, $"Parsed {records.Count} Windows SRUM XML energy row(s).", ShouldTryXmlFallback: false);
-        }
-        catch (Exception ex)
-        {
-            LogService.FeatureError(LogFeature.BatteryUsage, ex, "Failed to parse Windows SRUM XML.");
-            return new SrumRecordParseResult([], $"Windows SRUM XML parse failed: {ex.Message}", ShouldTryXmlFallback: false);
-        }
+        return new SrumRecordParseResult(records, $"Parsed {records.Count} Windows SRUM energy row(s).");
     }
 
     private static bool LooksLikeHeader(IReadOnlyList<string> fields)
@@ -642,32 +574,6 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
         return total;
     }
 
-    private static double SumEnergyFields(IReadOnlyDictionary<string, string> fields)
-    {
-        string[] preferredFields = ["totalenergyconsumption", "totalenergy"];
-        double preferred = preferredFields
-            .Where(fields.ContainsKey)
-            .Select(key => TryParseMetric(fields[key], out double value) ? value : 0)
-            .Sum();
-        if (preferred > 0)
-        {
-            return preferred;
-        }
-
-        return fields
-            .Where(pair => IsEnergyField(pair.Key))
-            .Select(pair => TryParseMetric(pair.Value, out double value) ? value : 0)
-            .Where(value => value > 0)
-            .Sum();
-    }
-
-    private static double SumSpecificEnergyFields(IReadOnlyDictionary<string, string> fields, params string[] names) =>
-        names
-            .Where(fields.ContainsKey)
-            .Select(key => TryParseMetric(fields[key], out double value) ? value : 0)
-            .Where(value => value > 0)
-            .Sum();
-
     private static double AdjustComparableEnergy(string appId, double totalEnergy, double networkEnergy)
     {
         if (appId.Equals("System", StringComparison.OrdinalIgnoreCase) && networkEnergy > 0)
@@ -677,13 +583,6 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
 
         return totalEnergy;
     }
-
-    private static double SumDurationFields(IReadOnlyDictionary<string, string> fields, params string[] tokens) =>
-        fields
-            .Where(pair => IsDurationField(pair.Key) && tokens.Any(token => pair.Key.Contains(token, StringComparison.OrdinalIgnoreCase)))
-            .Select(pair => TryParseMetric(pair.Value, out double value) ? value : 0)
-            .Where(value => value > 0)
-            .Sum();
 
     private static bool IsEnergyField(string name) =>
         (name.Contains("energy", StringComparison.OrdinalIgnoreCase)
@@ -697,48 +596,6 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
         name.Contains("time", StringComparison.OrdinalIgnoreCase)
         || name.Contains("duration", StringComparison.OrdinalIgnoreCase)
         || name.Contains("seconds", StringComparison.OrdinalIgnoreCase);
-
-    private static Dictionary<string, string> GetDirectFields(XElement element)
-    {
-        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (XAttribute attribute in element.Attributes())
-        {
-            AddField(fields, attribute.Name.LocalName, attribute.Value);
-        }
-
-        foreach (XElement child in element.Elements())
-        {
-            if (!child.HasElements)
-            {
-                AddField(fields, child.Name.LocalName, child.Attribute("Value")?.Value ?? child.Value);
-            }
-        }
-
-        return fields;
-    }
-
-    private static void AddField(Dictionary<string, string> fields, string name, string value)
-    {
-        string normalized = NormalizeColumnName(name);
-        if (!string.IsNullOrWhiteSpace(normalized) && !fields.ContainsKey(normalized))
-        {
-            fields[normalized] = value;
-        }
-    }
-
-    private static bool TryGetField(IReadOnlyDictionary<string, string> fields, out string value, params string[] names)
-    {
-        foreach (string name in names)
-        {
-            if (fields.TryGetValue(name, out value!))
-            {
-                return true;
-            }
-        }
-
-        value = string.Empty;
-        return false;
-    }
 
     private static bool TryParseMetric(string raw, out double value)
     {
@@ -1099,5 +956,5 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
     }
 
     private sealed record SrumRecordLoadResult(IReadOnlyList<SrumUsageRecord> Records, string StatusText);
-    private sealed record SrumRecordParseResult(IReadOnlyList<SrumUsageRecord> Records, string StatusText, bool ShouldTryXmlFallback);
+    private sealed record SrumRecordParseResult(IReadOnlyList<SrumUsageRecord> Records, string StatusText);
 }

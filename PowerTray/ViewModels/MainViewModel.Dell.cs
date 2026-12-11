@@ -1,0 +1,522 @@
+using PowerTray.Models;
+using PowerTray.Services;
+
+namespace PowerTray.ViewModels;
+
+// Dell charge and thermal control: readback, manual picks, and the automation rules
+// (power source, power plan, Wi-Fi) that write the BIOS thermal profile.
+public sealed partial class MainViewModel
+{
+    public string DellChargeSetting
+    {
+        get => _dellChargeSetting;
+        private set
+        {
+            if (SetProperty(ref _dellChargeSetting, value))
+            {
+                OnPropertyChanged(nameof(FriendlyChargeMode));
+                OnPropertyChanged(nameof(ModeChipText));
+            }
+        }
+    }
+
+    public string DellThermalSetting
+    {
+        get => _dellThermalSetting;
+        private set
+        {
+            if (SetProperty(ref _dellThermalSetting, value))
+            {
+                OnPropertyChanged(nameof(DellThermalProfileText));
+                OnPropertyChanged(nameof(ThermalModeText));
+                OnPropertyChanged(nameof(DellThermalProfileToolTip));
+                OnPropertyChanged(nameof(OptimizedThermalProfileMenuText));
+                OnPropertyChanged(nameof(CoolThermalProfileMenuText));
+                OnPropertyChanged(nameof(QuietThermalProfileMenuText));
+                OnPropertyChanged(nameof(UltraPerformanceThermalProfileMenuText));
+            }
+        }
+    }
+
+    public Task RefreshDellChargeAsync() => RefreshDellChargeAsync(allowElevation: true);
+
+    private async Task RefreshDellChargeAsync(bool allowElevation)
+    {
+        if (!IsDellChargeModeAvailable)
+        {
+            DellChargeSetting = "Unavailable";
+            StatusMessage = "Dell Command | Configure is not configured.";
+            return;
+        }
+
+        CommandResult result = await _cctkService.ShowCurrentAsync(allowElevation);
+        DellChargeSetting = result.Success ? CleanCctkOutput(result.StandardOutput) : "Unavailable";
+        StatusMessage = IsAdministratorRequired(result) && !allowElevation
+            ? "Dell charge readback requires administrator approval."
+            : result.Message;
+    }
+
+    public Task RefreshDellThermalAsync() => RefreshDellThermalAsync(retryOnFailure: false, allowElevation: true, useCachedOnFailure: false);
+
+    private async Task RefreshDellThermalAsync(bool retryOnFailure, bool allowElevation, bool useCachedOnFailure)
+    {
+        if (!IsDellChargeModeAvailable || _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Off)
+        {
+            DellThermalSetting = "Unavailable";
+            return;
+        }
+
+        CommandResult result = await _cctkService.ShowThermalManagementAsync(allowElevation);
+        if (result.Success)
+        {
+            SetDellThermalSetting(CleanCctkOutput(result.StandardOutput), cache: true);
+            StatusMessage = result.Message;
+            return;
+        }
+
+        if (IsAdministratorRequired(result) && !allowElevation)
+        {
+            ApplyDellThermalReadFailure(result, allowElevation, useCachedOnFailure);
+            StatusMessage = useCachedOnFailure && !string.IsNullOrWhiteSpace(_settingsService.Current.LastDellThermalSetting)
+                ? "Dell thermal readback requires administrator approval. Showing last known value."
+                : "Dell thermal readback requires administrator approval.";
+            return;
+        }
+
+        if (!retryOnFailure)
+        {
+            ApplyDellThermalReadFailure(result, allowElevation, useCachedOnFailure);
+            StatusMessage = result.Message;
+            return;
+        }
+
+        StatusMessage = $"{result.Message} Retrying Dell thermal read...";
+        LogService.Info($"Initial Dell thermal query failed after startup. Retrying. {result.Message}");
+
+        for (int attempt = 1; attempt < DellThermalStartupRetryAttempts; attempt++)
+        {
+            await Task.Delay(DellThermalStartupRetryDelay);
+            if (!IsDellChargeModeAvailable || _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Off)
+            {
+                return;
+            }
+
+            result = await _cctkService.ShowThermalManagementAsync(allowElevation);
+            if (result.Success)
+            {
+                SetDellThermalSetting(CleanCctkOutput(result.StandardOutput), cache: true);
+                StatusMessage = result.Message;
+                return;
+            }
+
+            StatusMessage = $"{result.Message} Retrying Dell thermal read...";
+        }
+
+        ApplyDellThermalReadFailure(result, allowElevation, useCachedOnFailure);
+        StatusMessage = result.Message;
+    }
+
+    private async Task ApplyBatteryPresetAsync(object? parameter)
+    {
+        if (!IsDellChargeModeAvailable)
+        {
+            DellChargeSetting = "Unavailable";
+            StatusMessage = "Dell Command | Configure is not configured.";
+            return;
+        }
+
+        if (parameter is not BatteryPreset preset)
+        {
+            if (parameter is string value && Enum.TryParse(value, out BatteryPreset parsed))
+            {
+                preset = parsed;
+            }
+            else
+            {
+                return;
+            }
+        }
+
+        StatusMessage = "Applying Dell battery setting...";
+
+        CommandResult result = await _cctkService.ApplyPresetAsync(preset);
+        StatusMessage = result.Message;
+        if (result.Success)
+        {
+            DellChargeSetting = FormatPresetChargeSetting(preset);
+            CommandResult refresh = await _cctkService.ShowCurrentAsync(allowElevation: true);
+            if (refresh.Success)
+            {
+                DellChargeSetting = CleanCctkOutput(refresh.StandardOutput);
+                StatusMessage = refresh.Message;
+            }
+            else
+            {
+                StatusMessage = $"{result.Message} Readback unavailable.";
+            }
+        }
+    }
+
+    private async Task ApplyDellThermalProfileAsync(object? parameter, bool saveWifiRule = true)
+    {
+        if (!IsDellChargeModeAvailable)
+        {
+            DellThermalSetting = "Unavailable";
+            StatusMessage = "Dell Command | Configure is not configured.";
+            return;
+        }
+
+        if (parameter is not DellThermalProfile profile)
+        {
+            if (parameter is string value && Enum.TryParse(value, out DellThermalProfile parsed))
+            {
+                profile = parsed;
+            }
+            else
+            {
+                return;
+            }
+        }
+
+        StatusMessage = $"Applying Dell thermal profile: {DellThermalRules.DisplayName(profile)}...";
+
+        CommandResult result = await _cctkService.ApplyThermalProfileAsync(profile);
+        StatusMessage = result.Success
+            ? $"Dell thermal profile set to {DellThermalRules.DisplayName(profile)}."
+            : result.Message;
+
+        if (result.Success)
+        {
+            SaveManualDellThermalProfileForCurrentPowerSource(profile);
+            SetDellThermalSetting($"ThermalManagement={DellThermalRules.DisplayName(profile)}", cache: true);
+            CommandResult refresh = await _cctkService.ShowThermalManagementAsync(allowElevation: true);
+            if (refresh.Success)
+            {
+                SetDellThermalSetting(CleanCctkOutput(refresh.StandardOutput), cache: true);
+            }
+
+            if (saveWifiRule &&
+                _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork &&
+                _windowsThemeAutomationService.SaveCurrentWifiDellThermalRule(profile, Battery.IsPluggedIn))
+            {
+                StatusMessage = $"{StatusMessage} Saved for {_windowsThemeAutomationService.CurrentWifiSsid} ({PowerModeTargetText}).";
+            }
+        }
+    }
+
+    private void WindowsThemeAutomationService_WifiProfileApplied(object? sender, WifiProfileAppliedEventArgs e)
+    {
+        _ = ApplyWifiProfileAsync(e);
+    }
+
+    private async Task ApplyWifiProfileAsync(WifiProfileAppliedEventArgs e)
+    {
+        if (_isApplyingWifiProfile)
+        {
+            return;
+        }
+
+        _isApplyingWifiProfile = true;
+        try
+        {
+            BatteryStatus battery = await Task.Run(() => _batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth));
+            Battery = battery;
+            BatteryPowerWatts = battery.ChargeRateWatts;
+
+            bool pluggedIn = battery.IsPluggedIn;
+            WindowsPowerMode? powerMode = ReadWindowsPowerMode(pluggedIn);
+            CurrentWindowsPowerMode = powerMode;
+            WindowsPowerMode? profilePowerMode = pluggedIn
+                ? e.Rule.PluggedInPowerMode
+                : e.Rule.BatteryPowerMode;
+            if (profilePowerMode is { } mode)
+            {
+                await ApplyWindowsPowerModeAsync(mode, saveWifiRule: false);
+                powerMode = mode;
+            }
+
+            WifiDellThermalAction dellThermalAction = pluggedIn
+                ? e.Rule.PluggedInDellThermalAction
+                : e.Rule.BatteryDellThermalAction;
+            if (dellThermalAction != WifiDellThermalAction.DoNotChange)
+            {
+                await ApplyWifiDellThermalActionAsync(dellThermalAction, powerMode, e.Ssid);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(ex, "Failed to apply Wi-Fi profile.");
+            StatusMessage = $"Wi-Fi profile sync failed: {ex.Message}";
+        }
+        finally
+        {
+            _isApplyingWifiProfile = false;
+        }
+    }
+
+    private async Task ApplyWifiDellThermalActionAsync(WifiDellThermalAction action, WindowsPowerMode? powerMode, string ssid)
+    {
+        if (!IsDellChargeModeAvailable)
+        {
+            DellThermalSetting = "Unavailable";
+            StatusMessage = $"Wi-Fi profile {ssid}: Dell Command | Configure is not configured.";
+            return;
+        }
+
+        DellThermalProfile? profile = DellThermalRules.ForWifiAction(_settingsService.Current, action, powerMode);
+        if (profile is not { } targetProfile)
+        {
+            StatusMessage = $"Wi-Fi profile {ssid}: Windows power mode is unavailable for Dell thermal sync.";
+            return;
+        }
+
+        CommandResult result = await ApplyThermalRuleAsync(targetProfile, allowElevation: false);
+        string profileName = DellThermalRules.DisplayName(targetProfile);
+        if (result.Success)
+        {
+            SetDellThermalSetting($"ThermalManagement={profileName}", cache: true);
+            StatusMessage = $"Wi-Fi profile {ssid}: Dell thermal {profileName}.";
+        }
+        else
+        {
+            StatusMessage = $"Wi-Fi profile {ssid}: Dell thermal sync failed: {result.Message}";
+        }
+    }
+
+    private async Task SyncDellThermalProfileIfNeededAsync(WindowsPowerMode mode, bool allowElevation = true)
+    {
+        AppSettings settings = _settingsService.Current;
+        if (settings.DellThermalControlMode != DellThermalControlMode.SyncWithWindowsPowerPlan || !IsDellChargeModeAvailable)
+        {
+            return;
+        }
+
+        DellThermalProfile profile = DellThermalRules.ForWindowsPowerMode(settings, mode);
+
+        CommandResult result = await ApplyThermalRuleAsync(profile, allowElevation);
+        if (result.Success)
+        {
+            SetDellThermalSetting($"ThermalManagement={DellThermalRules.DisplayName(profile)}", cache: true);
+            StatusMessage = $"{StatusMessage} Dell thermal: {DellThermalRules.DisplayName(profile)}.";
+        }
+        else
+        {
+            StatusMessage = $"{StatusMessage} Dell thermal sync failed: {result.Message}";
+        }
+    }
+
+    private void SyncDellThermalForPowerSourceChangeIfNeeded(bool pluggedIn, WindowsPowerMode? mode)
+    {
+        bool? previousPluggedIn = _lastObservedPowerSourcePluggedIn;
+        _lastObservedPowerSourcePluggedIn = pluggedIn;
+        bool shouldApplyInitialManualProfile = previousPluggedIn is null &&
+            _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Manual;
+
+        if (!shouldApplyInitialManualProfile && (previousPluggedIn is null || previousPluggedIn == pluggedIn))
+        {
+            return;
+        }
+
+        if (previousPluggedIn is not null && previousPluggedIn != pluggedIn)
+        {
+            _windowsThemeAutomationService.ApplySettings();
+        }
+
+        _ = SyncDellThermalForPowerSourceChangeAsync(pluggedIn, mode);
+    }
+
+    private async Task SyncDellThermalForPowerSourceChangeAsync(bool pluggedIn, WindowsPowerMode? mode)
+    {
+        if (_isSyncingDellThermalForPowerSource)
+        {
+            return;
+        }
+
+        _isSyncingDellThermalForPowerSource = true;
+        try
+        {
+            string source = pluggedIn ? "plugged in" : "on battery";
+            StatusMessage = $"Power source changed to {source}. Syncing Dell thermal profile...";
+            await ApplyDellThermalProfileForPowerSourceAsync(pluggedIn, mode, allowElevation: false);
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(ex, "Failed to sync Dell thermal profile after power source change.");
+            StatusMessage = $"Dell thermal sync failed: {ex.Message}";
+        }
+        finally
+        {
+            _isSyncingDellThermalForPowerSource = false;
+        }
+    }
+
+    private async Task ApplyDellThermalProfileForPowerSourceAsync(bool pluggedIn, WindowsPowerMode? mode, bool allowElevation)
+    {
+        AppSettings settings = _settingsService.Current;
+        if (!IsDellChargeModeAvailable || settings.DellThermalControlMode == DellThermalControlMode.Off)
+        {
+            return;
+        }
+
+        DellThermalProfile? profile = DellThermalRules.ForPowerSource(settings, pluggedIn, mode);
+
+        if (profile is not { } targetProfile)
+        {
+            return;
+        }
+
+        CommandResult result = await ApplyThermalRuleAsync(targetProfile, allowElevation);
+        string profileName = DellThermalRules.DisplayName(targetProfile);
+        if (result.Success)
+        {
+            SetDellThermalSetting($"ThermalManagement={profileName}", cache: true);
+            StatusMessage = $"{StatusMessage} Dell thermal: {profileName}.";
+        }
+        else
+        {
+            StatusMessage = $"{StatusMessage} Dell thermal sync failed: {result.Message}";
+        }
+    }
+
+    // Rules (power source, power plan, Wi-Fi) read first and skip the BIOS write when the profile is already active.
+    // Manual picks always write.
+    private async Task<CommandResult> ApplyThermalRuleAsync(DellThermalProfile profile, bool allowElevation)
+    {
+        CommandResult current = await _cctkService.ShowThermalManagementAsync(allowElevation: false);
+        if (current.Success &&
+            DellThermalRules.FormatReadback(CleanCctkOutput(current.StandardOutput)) == DellThermalRules.DisplayName(profile))
+        {
+            return new CommandResult { Success = true, ExitCode = 0, Message = "Dell thermal profile already set." };
+        }
+
+        return await _cctkService.ApplyThermalProfileAsync(profile, allowElevation);
+    }
+
+    private void SaveManualDellThermalProfileForCurrentPowerSource(DellThermalProfile profile)
+    {
+        AppSettings settings = _settingsService.Current;
+        if (settings.DellThermalControlMode != DellThermalControlMode.Manual)
+        {
+            return;
+        }
+
+        if (Battery.IsPluggedIn)
+        {
+            settings.ManualPluggedInThermalProfile = profile;
+        }
+        else
+        {
+            settings.ManualBatteryThermalProfile = profile;
+        }
+
+        _settingsService.Save(settings);
+    }
+
+    private static string CleanCctkOutput(string output)
+    {
+        string cleaned = output.Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? "No output from cctk.exe" : cleaned;
+    }
+
+    private void SetDellThermalSetting(string value, bool cache)
+    {
+        DellThermalSetting = value;
+        if (!cache || IsUnknownOrUnavailable(value) || value.Equals("Admin required", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _settingsService.Current.LastDellThermalSetting = value;
+        _settingsService.Save(_settingsService.Current);
+    }
+
+    private void ApplyDellThermalReadFailure(CommandResult result, bool allowElevation, bool useCachedOnFailure)
+    {
+        if (useCachedOnFailure && !string.IsNullOrWhiteSpace(_settingsService.Current.LastDellThermalSetting))
+        {
+            DellThermalSetting = _settingsService.Current.LastDellThermalSetting;
+            return;
+        }
+
+        DellThermalSetting = IsAdministratorRequired(result) && !allowElevation
+            ? "Admin required"
+            : "Unavailable";
+    }
+
+    private static bool IsAdministratorRequired(CommandResult result) =>
+        result.ExitCode == 95 ||
+        result.Message.Contains("admin/root", StringComparison.OrdinalIgnoreCase) ||
+        result.Message.Contains("administrator", StringComparison.OrdinalIgnoreCase);
+
+    private void NotifyDellThermalSettingsChanged()
+    {
+        OnPropertyChanged(nameof(IsDellThermalControlVisible));
+        OnPropertyChanged(nameof(IsDellThermalManualVisible));
+        OnPropertyChanged(nameof(IsDellThermalSyncVisible));
+        OnPropertyChanged(nameof(DellThermalProfileText));
+        OnPropertyChanged(nameof(DellThermalProfileToolTip));
+        OnPropertyChanged(nameof(OptimizedThermalProfileMenuText));
+        OnPropertyChanged(nameof(CoolThermalProfileMenuText));
+        OnPropertyChanged(nameof(QuietThermalProfileMenuText));
+        OnPropertyChanged(nameof(UltraPerformanceThermalProfileMenuText));
+        NotifyDashboardWindowSizeChanged();
+    }
+
+    private string FormatFriendlyChargeMode(string raw)
+    {
+        if (TryParseCustomChargeRange(raw, out int start, out int stop))
+        {
+            string range = $"{start}-{stop}";
+            if (start == _settingsService.Current.HealthStart && stop == _settingsService.Current.HealthStop)
+            {
+                return $"Mode: Battery Health ({range})";
+            }
+
+            if (start == _settingsService.Current.BalancedStart && stop == _settingsService.Current.BalancedStop)
+            {
+                return $"Mode: Balanced ({range})";
+            }
+
+            return $"Mode: Dell custom ({range})";
+        }
+
+        if (raw.Contains("Standard", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Mode: Standard";
+        }
+
+        if (raw.Contains("PrimAcUse", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Mode: Primarily AC Use";
+        }
+
+        if (raw.Contains("Adaptive", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Mode: Adaptive";
+        }
+
+        if (raw.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) || raw.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Mode: Unavailable";
+        }
+
+        return "Mode: Dell custom";
+    }
+
+    private string FormatPresetChargeSetting(BatteryPreset preset) => preset switch
+    {
+        BatteryPreset.Health => $"Custom:{_settingsService.Current.HealthStart}-{_settingsService.Current.HealthStop}",
+        BatteryPreset.Balanced => $"Custom:{_settingsService.Current.BalancedStart}-{_settingsService.Current.BalancedStop}",
+        BatteryPreset.Standard => "Standard",
+        BatteryPreset.PrimarilyAcUse => "PrimAcUse",
+        BatteryPreset.Adaptive => "Adaptive",
+        _ => "Unknown"
+    };
+
+    private string FormatDellThermalProfileMenuText(DellThermalProfile profile)
+    {
+        string displayName = DellThermalRules.DisplayName(profile);
+        string prefix = DellThermalProfileText.Equals(displayName, StringComparison.OrdinalIgnoreCase) ? "✓ " : string.Empty;
+        return prefix + displayName;
+    }
+}

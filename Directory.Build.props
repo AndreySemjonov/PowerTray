@@ -1,0 +1,6 @@
+<Project>
+  <!-- The one place for the release version: both projects, and the installer via build-installer.ps1. -->
+  <PropertyGroup>
+    <Version>0.9.4</Version>
+  </PropertyGroup>
+</Project>

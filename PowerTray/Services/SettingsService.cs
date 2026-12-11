@@ -11,7 +11,12 @@ public sealed class SettingsService
         WriteIndented = true
     };
 
-    public string SettingsPath => Path.Combine(LogService.AppDataRoot, "settings.json");
+    public SettingsService(string? settingsPath = null)
+    {
+        SettingsPath = settingsPath ?? Path.Combine(LogService.AppDataRoot, "settings.json");
+    }
+
+    public string SettingsPath { get; }
 
     public AppSettings Current { get; private set; } = new();
 
@@ -19,7 +24,7 @@ public sealed class SettingsService
     {
         try
         {
-            Directory.CreateDirectory(LogService.AppDataRoot);
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
             if (File.Exists(SettingsPath))
             {
                 Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath), JsonOptions) ?? new AppSettings();
@@ -47,19 +52,34 @@ public sealed class SettingsService
     {
         try
         {
-            Directory.CreateDirectory(LogService.AppDataRoot);
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
             settings.SensorSampleIntervalSeconds = Math.Clamp(settings.SensorSampleIntervalSeconds, 1, 60);
             settings.ScreenDimmerLevel = Math.Clamp(settings.ScreenDimmerLevel, 0, 90);
             settings.WindowsThemeWifiRules ??= [];
             Current = settings;
             ApplyFeatureLogging(Current);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(Current, JsonOptions));
+            WriteAllTextAtomic(SettingsPath, JsonSerializer.Serialize(Current, JsonOptions));
         }
         catch (Exception ex)
         {
             LogService.Error(ex, "Failed to save settings.");
             throw;
         }
+    }
+
+    // Write a temp file, flush it to disk, then swap it in: a power cut never leaves a cut-off file.
+    public static void WriteAllTextAtomic(string path, string contents)
+    {
+        string tempPath = path + ".tmp";
+        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(stream))
+        {
+            writer.Write(contents);
+            writer.Flush();
+            stream.Flush(flushToDisk: true);
+        }
+
+        File.Move(tempPath, path, overwrite: true);
     }
 
     private static void ApplyFeatureLogging(AppSettings settings)

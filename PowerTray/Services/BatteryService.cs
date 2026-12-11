@@ -8,7 +8,7 @@ namespace PowerTray.Services;
 
 public sealed class BatteryService
 {
-    public BatteryStatus GetStatus(double? sensorBatteryWatts = null, BatteryHealthInfo? cachedBatteryHealth = null)
+    public BatteryStatus GetStatus(double? sensorBatteryWatts = null, BatteryHealthInfo? cachedBatteryHealth = null, bool includeTelemetry = true)
     {
         if (!GetSystemPowerStatus(out SystemPowerStatus status))
         {
@@ -18,7 +18,7 @@ public sealed class BatteryService
                 IsPluggedIn = false,
                 ChargeRateWatts = sensorBatteryWatts,
                 HealthStatus = "Unavailable",
-                BatteryHealth = cachedBatteryHealth ?? TryGetBatteryHealthInfo()
+                BatteryHealth = cachedBatteryHealth ?? (includeTelemetry ? TryGetBatteryHealthInfo() : new BatteryHealthInfo())
             };
         }
 
@@ -33,14 +33,14 @@ public sealed class BatteryService
             IsPowerSave = IsEnergySaverActive(status),
             IsCritical = (status.BatteryFlag & 4) == 4 || (status.BatteryLifePercent != 255 && status.BatteryLifePercent <= 10),
             EstimatedTimeRemaining = remaining,
-            ChargeRateWatts = sensorBatteryWatts ?? TryGetBatteryPowerWattsFromWmi(),
+            ChargeRateWatts = sensorBatteryWatts ?? (includeTelemetry ? TryGetBatteryPowerWattsFromWmi() : null),
             HealthStatus = status.BatteryFlag switch
             {
                 128 => "No battery",
                 255 => "Unknown",
                 _ => null
             },
-            BatteryHealth = cachedBatteryHealth ?? TryGetBatteryHealthInfo()
+            BatteryHealth = cachedBatteryHealth ?? (includeTelemetry ? TryGetBatteryHealthInfo() : new BatteryHealthInfo())
         };
     }
 
