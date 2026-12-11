@@ -38,6 +38,7 @@ public sealed class SettingsViewModel : ObservableObject
     private AppTheme _theme;
     private bool _enableScreenDimmer;
     private bool _extendBrightnessKeysWithDimmer;
+    private int _drainAlertWatts;
     private string _status = string.Empty;
 
     public SettingsViewModel(SettingsService settingsService, StartupService startupService)
@@ -73,6 +74,7 @@ public sealed class SettingsViewModel : ObservableObject
         _theme = settings.Theme;
         _enableScreenDimmer = settings.EnableScreenDimmer;
         _extendBrightnessKeysWithDimmer = settings.ExtendBrightnessKeysWithDimmer;
+        _drainAlertWatts = settings.DrainAlertWatts;
 
         BrowseCommand = new RelayCommand(Browse);
         BrowseHwinfoRecoveryScriptCommand = new RelayCommand(BrowseHwinfoRecoveryScript);
@@ -303,6 +305,12 @@ public sealed class SettingsViewModel : ObservableObject
 
     public bool CanExtendBrightnessKeysWithDimmer => EnableScreenDimmer;
 
+    public int DrainAlertWatts
+    {
+        get => _drainAlertWatts;
+        set => SetProperty(ref _drainAlertWatts, value);
+    }
+
     public string Status
     {
         get => _status;
@@ -360,6 +368,12 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (DrainAlertWatts is not 0 and (< 3 or > 150))
+        {
+            Status = "Drain alert must be 0 (off) or 3-150 W.";
+            return;
+        }
+
         string encryptedBiosSetupPassword = _settingsService.Current.EncryptedBiosSetupPassword;
         if (!string.IsNullOrEmpty(BiosSetupPassword))
         {
@@ -405,7 +419,9 @@ public sealed class SettingsViewModel : ObservableObject
             LastDellThermalSetting = _settingsService.Current.LastDellThermalSetting,
             EnableScreenDimmer = EnableScreenDimmer,
             ScreenDimmerLevel = _settingsService.Current.ScreenDimmerLevel,
-            ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer
+            ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
+            DrainAlertWatts = DrainAlertWatts,
+            ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode
         };
 
         _settingsService.Save(settings);

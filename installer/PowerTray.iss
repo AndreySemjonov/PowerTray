@@ -47,3 +47,28 @@ Filename: "{app}\{#AppExe}"; Description: "Launch PowerTray"; Flags: nowait post
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "PowerTrayBatteryImpactService"
+
+[Code]
+// PowerTray and its helper service are framework-dependent .NET 8 apps; the Desktop Runtime includes both runtimes they need.
+function IsDesktopRuntime8Installed: Boolean;
+var
+  FindRec: TFindRec;
+begin
+  Result := FindFirst(ExpandConstant('{commonpf64}\dotnet\shared\Microsoft.WindowsDesktop.App\8.*'), FindRec);
+  if Result then
+    FindClose(FindRec);
+end;
+
+function InitializeSetup: Boolean;
+var
+  ErrorCode: Integer;
+begin
+  Result := IsDesktopRuntime8Installed;
+  if Result then
+    Exit;
+
+  if SuppressibleMsgBox('PowerTray needs the .NET 8 Desktop Runtime (x64), which is not installed.' + #13#10#13#10 +
+      'Open the download page now? Install the runtime, then run this setup again.',
+      mbConfirmation, MB_YESNO, IDNO) = IDYES then
+    ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet/8.0', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;

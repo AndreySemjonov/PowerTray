@@ -42,17 +42,24 @@ From the repo root:
 dotnet build .\PowerTray.slnx -c Release
 ```
 
-To publish the app and helper service folders:
-
-```powershell
-dotnet publish .\PowerTray\PowerTray.csproj -c Release -r win-x64 --self-contained false -p:UseAppHost=false
-dotnet publish .\PowerTray.Service\PowerTray.Service.csproj -c Release -r win-x64 --self-contained false -p:UseAppHost=false
-```
-
-The project uses `UseAppHost=false` by default, so CLI builds produce `PowerTray.dll` and `PowerTray.Service.dll`. Run the tray app from the publish folder with:
+The projects use `UseAppHost=false` by default, so CLI builds produce `PowerTray.dll` and `PowerTray.Service.dll`. Run the tray app from the build output with:
 
 ```powershell
 dotnet PowerTray.dll
+```
+
+To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run:
+
+```powershell
+.\installer\build-installer.ps1
+```
+
+It publishes `PowerTray.exe` (with the app icon, precompiled with ReadyToRun for faster startup) and the helper service, then writes `.private\dist\PowerTraySetup.exe`. The version comes from `Directory.Build.props`. The installer stops with a download link if the .NET 8 Desktop Runtime is missing.
+
+The checks in `tests\` are console apps; CI runs ThermalChecks and MonitoringChecks on every push:
+
+```powershell
+dotnet run --project .\tests\PowerTray.ThermalChecks -c Release
 ```
 
 ## Admin Behavior
@@ -80,6 +87,12 @@ User settings and logs are stored under `%AppData%\PowerTray`. You can delete th
 - Adaptive: `Adaptive`
 
 The custom ranges can be changed in Settings.
+
+**Charge to Full Once** (battery menu and tray menu) switches to `Standard` for one charge, then switches back to the mode you had: when the battery reaches 100% on the charger, or when you unplug. Picking any mode by hand cancels it. The switch back runs through the helper service, or through one UAC prompt without it; if it fails, PowerTray says so and leaves the mode for you to pick.
+
+**Drain alert**: set *Drain alert watts* in Settings to get a notification when the battery drains at least that much on average for 5 minutes, with the busiest CPU process named. It needs background readings while the dashboard is closed, and repeats at most every 30 minutes.
+
+**Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. Hover the battery health line on the dashboard to see the monthly trend.
 
 ## Dashboard Layout
 
@@ -155,6 +168,12 @@ Settings:
 
 ```text
 %AppData%\PowerTray\settings.json
+```
+
+Battery wear history:
+
+```text
+%AppData%\PowerTray\battery-health.json
 ```
 
 Logs:

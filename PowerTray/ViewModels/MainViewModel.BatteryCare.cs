@@ -1,0 +1,196 @@
+using System.Windows.Threading;
+using PowerTray.Models;
+using PowerTray.Services;
+
+namespace PowerTray.ViewModels;
+
+// Battery care: one-time full charge, sustained-drain alerts, and the daily battery wear history.
+public sealed partial class MainViewModel
+{
+    private static readonly TimeSpan DrainAlertWindow = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DrainAlertCooldown = TimeSpan.FromMinutes(30);
+    private readonly DispatcherTimer _chargeTopUpTimer = new() { Interval = TimeSpan.FromMinutes(1) };
+    private readonly BatteryHealthHistoryService _batteryHealthHistory = new();
+    private bool _chargeTopUpChargerSeen;
+    private bool _isRestoringChargeTopUp;
+    private DateTimeOffset _lastDrainAlert = DateTimeOffset.MinValue;
+
+    public event EventHandler<string>? NotificationRequested;
+
+    public bool IsChargeTopUpActive => !string.IsNullOrEmpty(_settingsService.Current.ChargeTopUpRestoreMode);
+
+    public string ChargeToFullOnceMenuText => IsChargeTopUpActive ? "✓ Charge to Full Once (active)" : "Charge to Full Once";
+
+    private async Task ChargeToFullOnceAsync()
+    {
+        if (!IsDellChargeModeAvailable)
+        {
+            DellChargeSetting = "Unavailable";
+            StatusMessage = "Dell Command | Configure is not configured.";
+            return;
+        }
+
+        if (IsChargeTopUpActive)
+        {
+            StatusMessage = $"Already charging to full once. {FriendlyChargeMode}.";
+            return;
+        }
+
+        StatusMessage = "Reading current Dell charge mode...";
+        CommandResult current = await _cctkService.ShowCurrentAsync(allowElevation: true);
+        if (!current.Success)
+        {
+            StatusMessage = current.Message;
+            return;
+        }
+
+        string readback = CleanCctkOutput(current.StandardOutput);
+        DellChargeSetting = readback;
+        string? restoreMode = DellChargeRules.RestorableMode(readback);
+        if (restoreMode is null)
+        {
+            StatusMessage = readback.Contains("Standard", StringComparison.OrdinalIgnoreCase)
+                ? "Dell charge mode is already Standard, which charges to full."
+                : "PowerTray can't switch back from this Dell charge mode. Use Charge to Full: Standard instead.";
+            return;
+        }
+
+        // Saved before the write, so a restart in the middle of the charge still switches back.
+        SetChargeTopUpRestoreMode(restoreMode);
+        StatusMessage = "Switching to Standard for one full charge...";
+        CommandResult result = await _cctkService.ApplyPresetAsync(BatteryPreset.Standard);
+        if (!result.Success)
+        {
+            SetChargeTopUpRestoreMode(string.Empty);
+            StatusMessage = result.Message;
+            return;
+        }
+
+        _chargeTopUpChargerSeen = false;
+        DellChargeSetting = "Standard";
+        await RefreshChargeReadbackAfterWriteAsync();
+        StartChargeTopUpWatch();
+        StatusMessage = "Charging to full once. PowerTray switches back when the battery is full or the charger is unplugged.";
+    }
+
+    private void StartChargeTopUpWatch()
+    {
+        _chargeTopUpTimer.Tick -= OnChargeTopUpTimerTick;
+        _chargeTopUpTimer.Tick += OnChargeTopUpTimerTick;
+        _chargeTopUpTimer.Start();
+    }
+
+    private void CancelChargeTopUp()
+    {
+        if (!IsChargeTopUpActive)
+        {
+            return;
+        }
+
+        _chargeTopUpTimer.Stop();
+        SetChargeTopUpRestoreMode(string.Empty);
+    }
+
+    // Runs even while readings are paused: it only needs the cheap Windows power status.
+    private void OnChargeTopUpTimerTick(object? sender, EventArgs e) =>
+        RunChargeTopUpCheck(_batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth, includeTelemetry: false));
+
+    private async void RunChargeTopUpCheck(BatteryStatus status)
+    {
+        try
+        {
+            await CheckChargeTopUpAsync(status);
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(ex, "Failed to check the one-time full charge.");
+        }
+    }
+
+    private async Task CheckChargeTopUpAsync(BatteryStatus status)
+    {
+        if (!IsChargeTopUpActive || _isRestoringChargeTopUp || status.HealthStatus is "Unavailable" or "Unknown" or "No battery")
+        {
+            return;
+        }
+
+        _chargeTopUpChargerSeen |= status.IsPluggedIn;
+        if (!DellChargeRules.IsTopUpDone(status.IsPluggedIn, status.Percentage, _chargeTopUpChargerSeen))
+        {
+            return;
+        }
+
+        _isRestoringChargeTopUp = true;
+        try
+        {
+            string restoreMode = _settingsService.Current.ChargeTopUpRestoreMode;
+            string label = FormatFriendlyChargeMode(restoreMode)["Mode: ".Length..];
+            CommandResult result = DellChargeRules.TryParseCustomRange(restoreMode, out int start, out int stop)
+                ? await _cctkService.ApplyCustomRangeAsync(start, stop, label)
+                : await _cctkService.ApplyPresetAsync(restoreMode == "PrimAcUse" ? BatteryPreset.PrimarilyAcUse : BatteryPreset.Adaptive);
+
+            // One attempt only: without the helper service a retry would raise a UAC prompt every minute.
+            CancelChargeTopUp();
+            string reason = status.IsPluggedIn ? "Battery is full" : "Charger unplugged";
+            if (result.Success)
+            {
+                DellChargeSetting = restoreMode;
+                await RefreshChargeReadbackAfterWriteAsync();
+                Notify($"{reason}. Dell charge mode is back to {label}.");
+            }
+            else
+            {
+                Notify($"{reason}, but switching back to {label} failed: {result.Message} Pick it again from the battery menu.");
+            }
+        }
+        finally
+        {
+            _isRestoringChargeTopUp = false;
+        }
+    }
+
+    private void SetChargeTopUpRestoreMode(string mode)
+    {
+        _settingsService.Current.ChargeTopUpRestoreMode = mode;
+        _settingsService.Save(_settingsService.Current);
+        OnPropertyChanged(nameof(IsChargeTopUpActive));
+        OnPropertyChanged(nameof(ChargeToFullOnceMenuText));
+        OnPropertyChanged(nameof(FriendlyChargeMode));
+        OnPropertyChanged(nameof(ModeChipText));
+    }
+
+    private async Task RefreshChargeReadbackAfterWriteAsync()
+    {
+        // No elevation: a second UAC prompt just to read back is not worth it; the written value is already shown.
+        CommandResult refresh = await _cctkService.ShowCurrentAsync(allowElevation: false);
+        if (refresh.Success)
+        {
+            DellChargeSetting = CleanCctkOutput(refresh.StandardOutput);
+        }
+    }
+
+    private void CheckDrainAlert(bool pluggedIn, DateTimeOffset now)
+    {
+        int thresholdWatts = _settingsService.Current.DrainAlertWatts;
+        if (thresholdWatts <= 0 || pluggedIn || now - _lastDrainAlert < DrainAlertCooldown)
+        {
+            return;
+        }
+
+        string? message = BatteryDrainAlertRules.Check(_samples, now, thresholdWatts, DrainAlertWindow);
+        if (message is null)
+        {
+            return;
+        }
+
+        _lastDrainAlert = now;
+        Notify(message);
+    }
+
+    private void Notify(string message)
+    {
+        LogService.Info(message);
+        StatusMessage = message;
+        NotificationRequested?.Invoke(this, message);
+    }
+}

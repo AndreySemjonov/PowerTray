@@ -112,6 +112,9 @@ public sealed class CctkService
     public Task<CommandResult> ApplyPresetAsync(BatteryPreset preset) =>
         RunExclusiveAsync(() => ApplyPresetCoreAsync(preset));
 
+    public Task<CommandResult> ApplyCustomRangeAsync(int start, int stop, string label) =>
+        RunExclusiveAsync(() => ApplyCustomPresetAsync(start, stop, label));
+
     private async Task<CommandResult> RunExclusiveAsync(Func<Task<CommandResult>> write)
     {
         await _writeLock.WaitAsync();

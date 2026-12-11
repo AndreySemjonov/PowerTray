@@ -39,11 +39,13 @@ New-Item -ItemType Directory -Force $publishRoot | Out-Null
 New-Item -ItemType Directory -Force $appPublish | Out-Null
 New-Item -ItemType Directory -Force $servicePublish | Out-Null
 
+# ReadyToRun compiles ahead of time, so the tray icon appears sooner after sign-in.
 dotnet publish (Join-Path $repoRoot "PowerTray\PowerTray.csproj") `
     -c Release `
     -r win-x64 `
     --self-contained false `
     -p:UseAppHost=true `
+    -p:PublishReadyToRun=true `
     -p:PublishSingleFile=false `
     -p:DebugType=None `
     -p:DebugSymbols=false `
@@ -59,6 +61,7 @@ dotnet publish (Join-Path $repoRoot "PowerTray.Service\PowerTray.Service.csproj"
     -r win-x64 `
     --self-contained false `
     -p:UseAppHost=false `
+    -p:PublishReadyToRun=true `
     -p:DebugType=None `
     -p:DebugSymbols=false `
     -o $servicePublish

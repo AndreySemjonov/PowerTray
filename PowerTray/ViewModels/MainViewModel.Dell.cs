@@ -143,6 +143,8 @@ public sealed partial class MainViewModel
         StatusMessage = result.Message;
         if (result.Success)
         {
+            // A mode picked by hand replaces a pending one-time full charge.
+            CancelChargeTopUp();
             DellChargeSetting = FormatPresetChargeSetting(preset);
             CommandResult refresh = await _cctkService.ShowCurrentAsync(allowElevation: true);
             if (refresh.Success)
@@ -464,7 +466,7 @@ public sealed partial class MainViewModel
 
     private string FormatFriendlyChargeMode(string raw)
     {
-        if (TryParseCustomChargeRange(raw, out int start, out int stop))
+        if (DellChargeRules.TryParseCustomRange(raw, out int start, out int stop))
         {
             string range = $"{start}-{stop}";
             if (start == _settingsService.Current.HealthStart && stop == _settingsService.Current.HealthStop)
@@ -482,7 +484,10 @@ public sealed partial class MainViewModel
 
         if (raw.Contains("Standard", StringComparison.OrdinalIgnoreCase))
         {
-            return "Mode: Standard";
+            string restoreMode = _settingsService.Current.ChargeTopUpRestoreMode;
+            return string.IsNullOrEmpty(restoreMode)
+                ? "Mode: Standard"
+                : $"Mode: Full once, then {FormatFriendlyChargeMode(restoreMode)["Mode: ".Length..]}";
         }
 
         if (raw.Contains("PrimAcUse", StringComparison.OrdinalIgnoreCase))

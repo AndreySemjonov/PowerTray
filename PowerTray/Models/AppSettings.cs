@@ -36,6 +36,8 @@ public sealed class AppSettings
     public bool EnableScreenDimmer { get; set; }
     public double ScreenDimmerLevel { get; set; }
     public bool ExtendBrightnessKeysWithDimmer { get; set; }
+    public int DrainAlertWatts { get; set; }
+    public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
 }
 
 public enum AppTheme

@@ -104,6 +104,47 @@ Expect("repeating status logs the first time", LogService.FeatureInfoOnChange(se
 Expect("same status with new numbers is not logged again", !LogService.FeatureInfoOnChange(sensorFeatures, "check", "CPU temp=-3.0, fans=2", "x"));
 Expect("changed status is logged", LogService.FeatureInfoOnChange(sensorFeatures, "check", "CPU temp=none, fans=2", "x"));
 
+// One-time full charge: what it switches back to, and when.
+Expect("top-up restores a custom range", DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Custom:50-80") == "Custom:50-80");
+Expect("top-up restores Adaptive and Primarily AC", DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Adaptive") == "Adaptive" && DellChargeRules.RestorableMode("PrimaryBattChargeCfg=PrimAcUse") == "PrimAcUse");
+Expect("top-up refuses Standard, Express and bad ranges", DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Standard") is null && DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Express") is null && DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Custom:20-30") is null);
+Expect("top-up waits while charging below 100%", !DellChargeRules.IsTopUpDone(pluggedIn: true, percent: 99, chargerSeen: true));
+Expect("top-up is done at 100% on the charger", DellChargeRules.IsTopUpDone(pluggedIn: true, percent: 100, chargerSeen: true));
+Expect("top-up started on battery waits for the charger", !DellChargeRules.IsTopUpDone(pluggedIn: false, percent: 60, chargerSeen: false));
+Expect("top-up ends when the charger is pulled", DellChargeRules.IsTopUpDone(pluggedIn: false, percent: 85, chargerSeen: true));
+
+// Drain alert: sustained high drain across the whole window only.
+DateTimeOffset alertNow = DateTimeOffset.Now;
+SensorSample[] DrainSamples(double watts, int seconds, int stepSeconds = 10, string? top = "busy.exe") =>
+    Enumerable.Range(0, seconds / stepSeconds + 1)
+        .Select(i => new SensorSample { Timestamp = alertNow.AddSeconds(-seconds + i * stepSeconds), BatteryPowerWatts = -watts, TopCpuProcessName = top })
+        .ToArray();
+TimeSpan alertWindow = TimeSpan.FromMinutes(5);
+string? highDrain = BatteryDrainAlertRules.Check(DrainSamples(20, 330), alertNow, 15, alertWindow);
+Expect("drain alert fires on sustained high drain and names the top process", highDrain is not null && highDrain.Contains("busy.exe"));
+Expect("drain alert stays quiet below the threshold", BatteryDrainAlertRules.Check(DrainSamples(10, 330), alertNow, 15, alertWindow) is null);
+Expect("drain alert needs the whole window", BatteryDrainAlertRules.Check(DrainSamples(20, 120), alertNow, 15, alertWindow) is null);
+Expect("drain alert ignores a gap from sleep", BatteryDrainAlertRules.Check(DrainSamples(20, 330).Where(s => s.Timestamp < alertNow.AddMinutes(-4) || s.Timestamp > alertNow.AddMinutes(-1)).ToArray(), alertNow, 15, alertWindow) is null);
+Expect("drain alert stays quiet while charging", BatteryDrainAlertRules.Check(DrainSamples(-20, 330), alertNow, 15, alertWindow) is null);
+
+// Battery wear history: one reading per day, kept across restarts.
+string healthPath = Path.Combine(Path.GetTempPath(), $"powertray-health-check-{Guid.NewGuid():N}.json");
+try
+{
+    var history = new BatteryHealthHistoryService(healthPath);
+    history.Record(new BatteryHealthInfo { DesignCapacityMilliWattHours = 70000, FullChargeCapacityMilliWattHours = 68600, CycleCount = 10 }, new DateTime(2026, 1, 5));
+    history.Record(new BatteryHealthInfo { DesignCapacityMilliWattHours = 70000, FullChargeCapacityMilliWattHours = 60000, CycleCount = 11 }, new DateTime(2026, 1, 5, 18, 0, 0));
+    history.Record(new BatteryHealthInfo { DesignCapacityMilliWattHours = 70000, FullChargeCapacityMilliWattHours = 66500, CycleCount = 90 }, new DateTime(2026, 3, 1));
+    history.Record(new BatteryHealthInfo(), new DateTime(2026, 3, 2));
+    string trend = new BatteryHealthHistoryService(healthPath).TrendText;
+    Expect("health history keeps one reading per day and survives a restart", trend.Contains("2026-01") && trend.Contains("2026-03") && !trend.Contains("85.7"));
+    Expect("health history shows the change since the first reading", trend.Contains("-3.0 pts") || trend.Contains("-3,0 pts"));
+}
+finally
+{
+    File.Delete(healthPath);
+}
+
 return failures == 0 ? 0 : 1;
 
 void Expect(string name, bool passed)

@@ -29,6 +29,7 @@ public sealed class TrayIconManager : IDisposable
     private ToolStripMenuItem? _backgroundRecordingMenuItem;
     private ToolStripMenuItem? _healthPresetMenuItem;
     private ToolStripMenuItem? _balancedPresetMenuItem;
+    private ToolStripMenuItem? _chargeToFullOnceMenuItem;
     private bool _disposed;
 
     public TrayIconManager(MainViewModel viewModel, Func<SettingsWindow> settingsWindowFactory, Func<DimmerWindow> dimmerWindowFactory, Func<WindowsThemeSettingsWindow> windowsThemeSettingsWindowFactory)
@@ -41,6 +42,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.OpenDimmerRequested += (_, _) => ShowDimmer();
         _viewModel.OpenWindowsThemeSettingsRequested += (_, _) => ShowWindowsThemeSettings();
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+        _viewModel.NotificationRequested += ViewModel_NotificationRequested;
         _appIcon = LoadTrayIcon();
         _notifyIcon = CreateNotifyIcon();
         UpdateTrayStatus();
@@ -167,6 +169,7 @@ public sealed class TrayIconManager : IDisposable
 
         _disposed = true;
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        _viewModel.NotificationRequested -= ViewModel_NotificationRequested;
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
         _appIcon.Dispose();
@@ -188,6 +191,8 @@ public sealed class TrayIconManager : IDisposable
         contextMenu.Items.Add(_healthPresetMenuItem);
         contextMenu.Items.Add(_balancedPresetMenuItem);
         contextMenu.Items.Add("Charge to Full: Standard", null, (_, _) => ApplyPreset(BatteryPreset.Standard));
+        _chargeToFullOnceMenuItem = new ToolStripMenuItem(_viewModel.ChargeToFullOnceMenuText, null, (_, _) => _viewModel.ChargeToFullOnceCommand.Execute(null));
+        contextMenu.Items.Add(_chargeToFullOnceMenuItem);
         contextMenu.Items.Add("Primarily AC Use", null, (_, _) => ApplyPreset(BatteryPreset.PrimarilyAcUse));
         contextMenu.Items.Add("Adaptive", null, (_, _) => ApplyPreset(BatteryPreset.Adaptive));
         contextMenu.Items.Add(new ToolStripSeparator());
@@ -250,9 +255,22 @@ public sealed class TrayIconManager : IDisposable
             _healthPresetMenuItem.Text = _viewModel.HealthBatteryPresetMenuText;
         }
 
+        if (e.PropertyName == nameof(MainViewModel.ChargeToFullOnceMenuText) && _chargeToFullOnceMenuItem is not null)
+        {
+            _chargeToFullOnceMenuItem.Text = _viewModel.ChargeToFullOnceMenuText;
+        }
+
         if (e.PropertyName == nameof(MainViewModel.BalancedBatteryPresetMenuText) && _balancedPresetMenuItem is not null)
         {
             _balancedPresetMenuItem.Text = _viewModel.BalancedBatteryPresetMenuText;
+        }
+    }
+
+    private void ViewModel_NotificationRequested(object? sender, string message)
+    {
+        if (!_disposed)
+        {
+            _notifyIcon.ShowBalloonTip(6000, AppDisplayName, message, ToolTipIcon.Info);
         }
     }
 

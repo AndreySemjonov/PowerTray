@@ -116,6 +116,7 @@
                             <MenuItem Header="{Binding HealthBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Health" />
                             <MenuItem Header="{Binding BalancedBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Balanced" />
                             <MenuItem Header="Charge to Full: Standard" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Standard" />
+                            <MenuItem Header="{Binding ChargeToFullOnceMenuText}" Command="{Binding ChargeToFullOnceCommand}" ToolTip="Charge to 100% once, then switch back to the current mode when full or unplugged." />
                             <MenuItem Header="Primarily AC Use" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="PrimarilyAcUse" />
                             <MenuItem Header="Adaptive" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Adaptive" />
                             <Separator />
@@ -266,6 +267,7 @@
                                     <MenuItem Header="{Binding HealthBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Health" />
                                     <MenuItem Header="{Binding BalancedBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Balanced" />
                                     <MenuItem Header="Charge to Full: Standard" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Standard" />
+                                    <MenuItem Header="{Binding ChargeToFullOnceMenuText}" Command="{Binding ChargeToFullOnceCommand}" ToolTip="Charge to 100% once, then switch back to the current mode when full or unplugged." />
                                     <MenuItem Header="Primarily AC Use" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="PrimarilyAcUse" />
                                     <MenuItem Header="Adaptive" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Adaptive" />
                                     <Separator />
