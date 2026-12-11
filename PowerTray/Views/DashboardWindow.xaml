@@ -153,7 +153,18 @@
                                 <TextBlock Text="Battery" Foreground="{DynamicResource AccentBrush}" FontSize="13" FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding BatteryPercentText}" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0" />
                                 <TextBlock Text="{Binding PowerStateText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" Margin="0,3,0,0" />
-                                <TextBlock Text="{Binding BatteryHealthSummaryText}" Foreground="{DynamicResource TextBrush}" FontSize="11" Margin="0,9,0,0" ToolTip="{Binding BatteryHealthToolTip}" />
+                                <TextBlock Text="{Binding BatteryHealthSummaryText}" Foreground="{DynamicResource TextBrush}" FontSize="11" Margin="0,9,0,0" ToolTipService.ShowDuration="60000">
+                                    <TextBlock.ToolTip>
+                                        <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}" MaxWidth="360">
+                                            <StackPanel Width="330">
+                                                <TextBlock Text="{Binding BatteryHealthToolTip}" />
+                                                <TextBlock Text="Battery health over time" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Margin="0,10,0,2" />
+                                                <controls:BatteryHealthChartControl Points="{Binding BatteryHealthHistoryPoints}" Stroke="{DynamicResource BatteryAccentBrush}" Height="140" />
+                                                <TextBlock Text="{Binding BatteryHealthTrendText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </ToolTip>
+                                    </TextBlock.ToolTip>
+                                </TextBlock>
                             </StackPanel>
                             <controls:BatteryGaugeControl Percentage="{Binding BatteryLevelPercent}" Accent="{DynamicResource AccentBrush}" Width="42" Height="64" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,0,0" />
                         </Grid>

@@ -329,6 +329,8 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(BatteryHealthSummaryText));
                 OnPropertyChanged(nameof(BatteryCapacityText));
                 OnPropertyChanged(nameof(BatteryHealthToolTip));
+                OnPropertyChanged(nameof(BatteryHealthHistoryPoints));
+                OnPropertyChanged(nameof(BatteryHealthTrendText));
                 OnPropertyChanged(nameof(PowerModeTargetText));
                 OnPropertyChanged(nameof(PowerModeButtonToolTip));
                 OnPropertyChanged(nameof(FooterStatusText));
@@ -971,7 +973,10 @@ public sealed partial class MainViewModel : ObservableObject
             : "Capacity unavailable";
 
     public string BatteryHealthToolTip =>
-        $"{Battery.BatteryHealth.Source}\nFull charge: {FormatCapacity(Battery.BatteryHealth.FullChargeCapacityMilliWattHours)}\nDesign: {FormatCapacity(Battery.BatteryHealth.DesignCapacityMilliWattHours)}\n{BatteryCycleText}\n\n{_batteryHealthHistory.TrendText}";
+        $"{Battery.BatteryHealth.Source}\nFull charge: {FormatCapacity(Battery.BatteryHealth.FullChargeCapacityMilliWattHours)}\nDesign: {FormatCapacity(Battery.BatteryHealth.DesignCapacityMilliWattHours)}\n{BatteryCycleText}";
+
+    public IReadOnlyList<BatteryHealthPoint> BatteryHealthHistoryPoints => _batteryHealthHistory.Points;
+    public string BatteryHealthTrendText => _batteryHealthHistory.TrendText;
 
     public string CpuUsageText => $"{CpuUsagePercent:N1}%";
     public string GpuUsageText => GpuUsagePercent is { } value ? $"{value:N0}%" : "--%";

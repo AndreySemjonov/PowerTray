@@ -17,11 +17,25 @@ public sealed class BatteryHealthHistoryService
     private readonly string _path;
     private readonly object _sync = new();
     private List<BatteryHealthPoint>? _points;
+    private IReadOnlyList<BatteryHealthPoint> _snapshot = [];
     private string _trendText = string.Empty;
 
     public BatteryHealthHistoryService(string? path = null)
     {
         _path = path ?? Path.Combine(LogService.AppDataRoot, "battery-health.json");
+    }
+
+    // A new list only when a reading is added, so a chart bound to it redraws only then.
+    public IReadOnlyList<BatteryHealthPoint> Points
+    {
+        get
+        {
+            lock (_sync)
+            {
+                EnsureLoaded();
+                return _snapshot;
+            }
+        }
     }
 
     public string TrendText
@@ -56,7 +70,7 @@ public sealed class BatteryHealthHistoryService
                 health.FullChargeCapacityMilliWattHours.Value,
                 health.DesignCapacityMilliWattHours.Value,
                 health.CycleCount));
-            _trendText = FormatTrend(_points);
+            Refresh();
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -73,23 +87,18 @@ public sealed class BatteryHealthHistoryService
     {
         if (points.Count == 0)
         {
-            return "Health history: no readings yet (one is saved per day).";
+            return "No wear history yet: one reading is saved per day.";
         }
 
-        var lines = new List<string> { "Health history (last reading each month):" };
-        lines.AddRange(points
-            .GroupBy(point => (point.Date.Year, point.Date.Month))
-            .Select(month => month.Last())
-            .TakeLast(6)
-            .Select(point => $"{point.Date:yyyy-MM}: {point.HealthPercent:N1}%" + (point.CycleCount is { } cycles ? $", {cycles:N0} cycles" : string.Empty)));
-
-        if (points.Count > 1)
+        BatteryHealthPoint first = points[0];
+        BatteryHealthPoint last = points[^1];
+        if (points.Count == 1)
         {
-            double change = points[^1].HealthPercent - points[0].HealthPercent;
-            lines.Add($"Change since {points[0].Date:yyyy-MM-dd}: {change:+0.0;-0.0;0.0} pts");
+            return $"First reading {first.Date:yyyy-MM-dd}: {first.HealthPercent:N1}%. The chart fills in as daily readings are saved.";
         }
 
-        return string.Join("\n", lines);
+        double change = last.HealthPercent - first.HealthPercent;
+        return $"{first.HealthPercent:N1}% on {first.Date:yyyy-MM-dd}, {last.HealthPercent:N1}% on {last.Date:yyyy-MM-dd} ({change:+0.0;-0.0;0.0} pts)";
     }
 
     private void EnsureLoaded()
@@ -120,6 +129,12 @@ public sealed class BatteryHealthHistoryService
             }
         }
 
-        _trendText = FormatTrend(_points);
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        _snapshot = _points!.ToArray();
+        _trendText = FormatTrend(_snapshot);
     }
 }

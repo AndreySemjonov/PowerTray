@@ -92,7 +92,7 @@ The custom ranges can be changed in Settings.
 
 **Drain alert**: set *Drain alert watts* in Settings to get a notification when the battery drains at least that much on average for 5 minutes, with the busiest CPU process named. It needs background readings while the dashboard is closed, and repeats at most every 30 minutes.
 
-**Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. Hover the battery health line on the dashboard to see the monthly trend.
+**Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. Hover the battery health line on the dashboard to see a chart of health over time.
 
 ## Dashboard Layout
 
