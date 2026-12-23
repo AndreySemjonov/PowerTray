@@ -108,10 +108,11 @@ Expect("changed status is logged", LogService.FeatureInfoOnChange(sensorFeatures
 Expect("top-up restores a custom range", DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Custom:50-80") == "Custom:50-80");
 Expect("top-up restores Adaptive and Primarily AC", DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Adaptive") == "Adaptive" && DellChargeRules.RestorableMode("PrimaryBattChargeCfg=PrimAcUse") == "PrimAcUse");
 Expect("top-up refuses Standard, Express and bad ranges", DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Standard") is null && DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Express") is null && DellChargeRules.RestorableMode("PrimaryBattChargeCfg=Custom:20-30") is null);
-Expect("top-up waits while charging below 100%", !DellChargeRules.IsTopUpDone(pluggedIn: true, percent: 99, chargerSeen: true));
-Expect("top-up is done at 100% on the charger", DellChargeRules.IsTopUpDone(pluggedIn: true, percent: 100, chargerSeen: true));
-Expect("top-up started on battery waits for the charger", !DellChargeRules.IsTopUpDone(pluggedIn: false, percent: 60, chargerSeen: false));
-Expect("top-up ends when the charger is pulled", DellChargeRules.IsTopUpDone(pluggedIn: false, percent: 85, chargerSeen: true));
+Expect("top-up waits while charging below 100%", !DellChargeRules.IsTopUpDone(pluggedIn: true, percent: 99, chargerSeen: true, TimeSpan.Zero));
+Expect("top-up is done at 100% on the charger", DellChargeRules.IsTopUpDone(pluggedIn: true, percent: 100, chargerSeen: true, TimeSpan.Zero));
+Expect("top-up started on battery waits for the charger", !DellChargeRules.IsTopUpDone(pluggedIn: false, percent: 60, chargerSeen: false, TimeSpan.FromHours(1)));
+Expect("top-up survives a short charger dropout", !DellChargeRules.IsTopUpDone(pluggedIn: false, percent: 85, chargerSeen: true, TimeSpan.FromSeconds(6)));
+Expect("top-up ends when the charger stays unplugged", DellChargeRules.IsTopUpDone(pluggedIn: false, percent: 85, chargerSeen: true, TimeSpan.FromMinutes(1)));
 
 // Drain alert: sustained high drain across the whole window only.
 DateTimeOffset alertNow = DateTimeOffset.Now;
@@ -139,10 +140,52 @@ try
     string trend = new BatteryHealthHistoryService(healthPath).TrendText;
     Expect("health history keeps one reading per day and survives a restart", trend.Contains("2026-01") && trend.Contains("2026-03") && !trend.Contains("85.7"));
     Expect("health history shows the change since the first reading", trend.Contains("-3.0 pts") || trend.Contains("-3,0 pts"));
+
+    var health = new BatteryHealthInfo { DesignCapacityMilliWattHours = 70000, FullChargeCapacityMilliWattHours = 65000 };
+    history.Record(health, DateTime.Today.AddYears(4));
+    history.Record(health, DateTime.Today);
+    IReadOnlyList<BatteryHealthPoint> points = new BatteryHealthHistoryService(healthPath).Points;
+    Expect("health history keeps recording after the clock was once ahead", points.Count == 3 && points[^1].Date == DateTime.Today);
 }
 finally
 {
     File.Delete(healthPath);
+}
+
+// Settings that cannot be read are set aside before the defaults replace them.
+string settingsFolder = Path.Combine(Path.GetTempPath(), $"powertray-settings-check-{Guid.NewGuid():N}");
+string settingsFile = Path.Combine(settingsFolder, "settings.json");
+Directory.CreateDirectory(settingsFolder);
+try
+{
+    File.WriteAllText(settingsFile, "{ \"healthStart\": 55, broken");
+    var unreadable = new SettingsService(settingsFile);
+    unreadable.Load();
+    unreadable.Save(unreadable.Current);
+    Expect("unreadable settings are kept as .bad", File.ReadAllText(settingsFile + ".bad").Contains("broken") && File.ReadAllText(settingsFile).Contains("healthStop"));
+}
+finally
+{
+    Directory.Delete(settingsFolder, recursive: true);
+}
+
+// A hung cctk is stopped; ping stands in for it.
+var hungWatch = System.Diagnostics.Stopwatch.StartNew();
+CommandResult hung = await CctkCommand.RunAsync(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 20 127.0.0.1", TimeSpan.FromSeconds(1));
+Expect("a hung Dell command is stopped", !hung.Success && hung.Message.Contains("did not finish") && hungWatch.Elapsed < TimeSpan.FromSeconds(10));
+
+// A pipe made by a normal program must not receive the BIOS password.
+string fakePipeName = $"powertray-check-{Guid.NewGuid():N}";
+var fakeSecurity = new System.IO.Pipes.PipeSecurity();
+var currentUser = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+fakeSecurity.SetOwner(currentUser);
+fakeSecurity.AddAccessRule(new(currentUser, System.IO.Pipes.PipeAccessRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+using (var fakeServer = System.IO.Pipes.NamedPipeServerStreamAcl.Create(fakePipeName, System.IO.Pipes.PipeDirection.InOut, 1,
+    System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous, 0, 0, fakeSecurity))
+using (var fakeClient = new System.IO.Pipes.NamedPipeClientStream(".", fakePipeName, System.IO.Pipes.PipeDirection.InOut))
+{
+    fakeClient.Connect(2000);
+    Expect("a pipe owned by a normal user is not trusted", !WindowsBatteryUsagePipeClient.IsTrustedServer(fakeClient));
 }
 
 return failures == 0 ? 0 : 1;

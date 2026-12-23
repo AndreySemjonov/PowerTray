@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -12,28 +13,6 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan RangeMatchPadding = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan PowerCfgTimeout = TimeSpan.FromSeconds(30);
-    private static readonly Dictionary<string, string> KnownNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Code"] = "Visual Studio Code",
-        ["Codex"] = "Codex",
-        ["devenv"] = "Visual Studio",
-        ["dotnet"] = ".NET Host",
-        ["dwm"] = "Desktop Window Manager",
-        ["explorer"] = "Windows Explorer",
-        ["EXCEL"] = "Microsoft Excel",
-        ["HWiNFO64"] = "HWiNFO",
-        ["msedge"] = "Microsoft Edge",
-        ["msedgewebview2"] = "Microsoft Edge WebView2",
-        ["MsMpEng"] = "Microsoft Defender",
-        ["MSTeams"] = "Microsoft Teams",
-        ["OneDrive"] = "Microsoft OneDrive",
-        ["OpenAI.Codex"] = "Codex",
-        ["powershell"] = "PowerShell",
-        ["System"] = "System",
-        ["Taskmgr"] = "Task Manager",
-        ["windows.immersivecontrolpanel"] = "Settings",
-        ["Microsoft.ScreenSketch"] = "Snipping Tool"
-    };
     private static readonly HashSet<string> HiddenProcessNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "conhost",
@@ -74,9 +53,9 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
         }
     }
 
-    private void EnsureRecords(DateTimeOffset now, bool force = false)
+    private void EnsureRecords(DateTimeOffset now)
     {
-        if (!force && now - _lastAttempt < CacheDuration)
+        if (now - _lastAttempt < CacheDuration)
         {
             return;
         }
@@ -607,8 +586,7 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
             return true;
         }
 
-        if (double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
-            || double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out value))
+        if (TryParseNumber(text, out value))
         {
             return true;
         }
@@ -620,8 +598,15 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
             return false;
         }
 
-        return double.TryParse(numeric, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
-            || double.TryParse(numeric, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out value);
+        return TryParseNumber(numeric, out value);
+    }
+
+    // "1,234" is a thousands group, but "12,5" is a decimal comma.
+    private static bool TryParseNumber(string text, out double value)
+    {
+        string normalized = Regex.IsMatch(text, @"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$") ? text.Replace(",", "") : text.Replace(',', '.');
+        return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+            || double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out value);
     }
 
     private static bool TryParseTimestamp(string value, out DateTimeOffset timestamp)
@@ -706,7 +691,7 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
             return packageFriendlyName;
         }
 
-        return KnownNames.TryGetValue(name, out string? friendlyName) ? friendlyName : name;
+        return KnownProcessNames.ByName.TryGetValue(name, out string? friendlyName) ? friendlyName : name;
     }
 
     private static bool IsInvalidAppId(string value)
@@ -767,13 +752,13 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
     private static bool TryGetPackageFriendlyName(string value, out string friendlyName)
     {
         string candidate = value.Trim();
-        if (KnownNames.TryGetValue(candidate, out friendlyName!))
+        if (KnownProcessNames.ByName.TryGetValue(candidate, out friendlyName!))
         {
             return true;
         }
 
         string packageName = ExtractPackageName(candidate);
-        if (KnownNames.TryGetValue(packageName, out friendlyName!))
+        if (KnownProcessNames.ByName.TryGetValue(packageName, out friendlyName!))
         {
             return true;
         }

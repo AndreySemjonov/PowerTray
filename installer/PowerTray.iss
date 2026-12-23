@@ -42,7 +42,6 @@ Name: "{autodesktop}\PowerTray"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-service.ps1"" -InstallDir ""{app}"""; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "Launch PowerTray"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
@@ -71,4 +70,19 @@ begin
       'Open the download page now? Install the runtime, then run this setup again.',
       mbConfirmation, MB_YESNO, IDNO) = IDYES then
     ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet/8.0', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;
+
+// Run from code instead of [Run], which ignores the exit code and would hide a failed service install.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ExitCode: Integer;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+
+  if not Exec('powershell.exe', ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\install-service.ps1" -InstallDir "{app}"'),
+      '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then
+    SuppressibleMsgBox('PowerTray is installed, but its helper service could not be set up.' + #13#10#13#10 +
+        'PowerTray still works, but Windows asks for administrator approval for Dell changes. ' +
+        'To try again, restart Windows and run this setup again.', mbError, MB_OK, IDOK);
 end;

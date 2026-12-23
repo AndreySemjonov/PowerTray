@@ -12,6 +12,7 @@ public sealed partial class MainViewModel
     private readonly DispatcherTimer _chargeTopUpTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly BatteryHealthHistoryService _batteryHealthHistory = new();
     private bool _chargeTopUpChargerSeen;
+    private DateTimeOffset? _chargeTopUpUnpluggedSince;
     private bool _isRestoringChargeTopUp;
     private DateTimeOffset _lastDrainAlert = DateTimeOffset.MinValue;
 
@@ -55,6 +56,8 @@ public sealed partial class MainViewModel
             return;
         }
 
+        _chargeTopUpChargerSeen = false;
+        _chargeTopUpUnpluggedSince = null;
         // Saved before the write, so a restart in the middle of the charge still switches back.
         SetChargeTopUpRestoreMode(restoreMode);
         StatusMessage = "Switching to Standard for one full charge...";
@@ -66,7 +69,6 @@ public sealed partial class MainViewModel
             return;
         }
 
-        _chargeTopUpChargerSeen = false;
         DellChargeSetting = "Standard";
         await RefreshChargeReadbackAfterWriteAsync();
         StartChargeTopUpWatch();
@@ -114,8 +116,11 @@ public sealed partial class MainViewModel
             return;
         }
 
+        DateTimeOffset now = DateTimeOffset.Now;
         _chargeTopUpChargerSeen |= status.IsPluggedIn;
-        if (!DellChargeRules.IsTopUpDone(status.IsPluggedIn, status.Percentage, _chargeTopUpChargerSeen))
+        _chargeTopUpUnpluggedSince = status.IsPluggedIn ? null : _chargeTopUpUnpluggedSince ?? now;
+        TimeSpan unpluggedFor = now - (_chargeTopUpUnpluggedSince ?? now);
+        if (!DellChargeRules.IsTopUpDone(status.IsPluggedIn, status.Percentage, _chargeTopUpChargerSeen, unpluggedFor))
         {
             return;
         }

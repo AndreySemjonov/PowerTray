@@ -48,8 +48,10 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _started;
     private bool _isSyncingDellThermalForPowerSource;
     private bool _isApplyingWifiProfile;
+    private WifiProfileAppliedEventArgs? _pendingWifiProfile;
     private bool _isRefreshingWindowsBatteryUsage;
     private DateTimeOffset _lastProcessRefresh = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastBatteryHealthRead = DateTimeOffset.MinValue;
     private DateTimeOffset _lastWindowsBatteryUsageRefresh = DateTimeOffset.MinValue;
     private bool? _lastObservedPowerSourcePluggedIn;
     private bool _isUsageDetailsVisible;
@@ -143,7 +145,7 @@ public sealed partial class MainViewModel : ObservableObject
         OpenSettingsCommand = new RelayCommand(() => OpenSettingsRequested?.Invoke(this, EventArgs.Empty));
         OpenDimmerCommand = new RelayCommand(() => OpenDimmerRequested?.Invoke(this, EventArgs.Empty));
         OpenWindowsThemeSettingsCommand = new RelayCommand(() => OpenWindowsThemeSettingsRequested?.Invoke(this, EventArgs.Empty));
-        ToggleWindowsThemeCommand = new RelayCommand(ToggleWindowsTheme);
+        ToggleWindowsThemeCommand = new RelayCommand(async () => await ToggleWindowsThemeAsync());
         ToggleBackgroundRecordingCommand = new RelayCommand(ToggleBackgroundRecording);
         SetDashboardWindowBehaviorCommand = new RelayCommand(SetDashboardWindowBehavior);
         ShowBatteryWattsDetailsCommand = new RelayCommand(ShowBatteryWattsDetails);
@@ -1239,7 +1241,7 @@ public sealed partial class MainViewModel : ObservableObject
                 : null;
             if (saveWifiRule &&
                 _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork &&
-                _windowsThemeAutomationService.SaveCurrentWifiPowerModeRule(mode, pluggedIn, syncedThermalAction))
+                await _windowsThemeAutomationService.SaveCurrentWifiPowerModeRuleAsync(mode, pluggedIn, syncedThermalAction))
             {
                 StatusMessage = $"{StatusMessage} Saved for {_windowsThemeAutomationService.CurrentWifiSsid} ({PowerModeTargetText}).";
             }
@@ -1268,6 +1270,9 @@ public sealed partial class MainViewModel : ObservableObject
             bool trackBatteryUsage = ShowBatteryUsageSection;
             TimeSpan processRefreshInterval = GetProcessRefreshInterval();
             bool shouldRefreshProcesses = recordActivity && (now - _lastProcessRefresh >= processRefreshInterval || (dashboardVisible && TopCpuProcesses.Count == 0));
+            // Capacity and cycle count change over days and cost three slow WMI queries: hourly is enough once they are known.
+            TimeSpan healthMaxAge = Battery.BatteryHealth.FullChargeCapacityMilliWattHours is > 0 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(1);
+            BatteryHealthInfo? cachedHealth = now - _lastBatteryHealthRead < healthMaxAge ? Battery.BatteryHealth : null;
             RefreshSnapshot snapshot = await Task.Run(() =>
             {
                 Stopwatch totalWatch = Stopwatch.StartNew();
@@ -1276,7 +1281,7 @@ public sealed partial class MainViewModel : ObservableObject
                 double sensorMs = stepWatch.Elapsed.TotalMilliseconds;
 
                 stepWatch.Restart();
-                BatteryStatus battery = _batteryService.GetStatus(sensors.BatteryPowerWatts);
+                BatteryStatus battery = _batteryService.GetStatus(sensors.BatteryPowerWatts, cachedHealth);
                 _batteryHealthHistory.Record(battery.BatteryHealth, DateTime.Today);
                 double batteryStatusMs = stepWatch.Elapsed.TotalMilliseconds;
 
@@ -1343,6 +1348,11 @@ public sealed partial class MainViewModel : ObservableObject
             Stopwatch uiWatch = Stopwatch.StartNew();
             SensorReadings sensors = snapshot.Sensors;
             BatteryStatus battery = snapshot.Battery;
+            if (cachedHealth is null)
+            {
+                _lastBatteryHealthRead = now;
+            }
+
             HwinfoStatus = sensors.Status;
 
             if (recordActivity && snapshot.ProcessStats is { } processStats)
@@ -1757,12 +1767,12 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ScreenDimmerButtonToolTip));
     }
 
-    private void ToggleWindowsTheme()
+    private async Task ToggleWindowsThemeAsync()
     {
         bool nextUseLightMode = !WindowsThemeService.IsLightMode();
         WindowsThemeService.SetLightMode(nextUseLightMode);
         bool savedWifiRule = _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork &&
-            _windowsThemeAutomationService.SaveCurrentWifiThemeRule(nextUseLightMode ? WindowsThemeMode.Light : WindowsThemeMode.Dark);
+            await _windowsThemeAutomationService.SaveCurrentWifiThemeRuleAsync(nextUseLightMode ? WindowsThemeMode.Light : WindowsThemeMode.Dark);
         if (!savedWifiRule)
         {
             _windowsThemeAutomationService.MarkManualOverrideUntilNetworkChanges();

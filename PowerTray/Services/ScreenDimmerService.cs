@@ -184,7 +184,7 @@ public sealed class ScreenDimmerService : IDisposable
 
     private void StartDimmingMaintenanceTimer()
     {
-        MaintainActiveDimming();
+        ReassertOverlayTopmost();
         if (!_topmostTimer.IsEnabled)
         {
             _topmostTimer.Start();
@@ -199,11 +199,6 @@ public sealed class ScreenDimmerService : IDisposable
             return;
         }
 
-        MaintainActiveDimming();
-    }
-
-    private void MaintainActiveDimming()
-    {
         ReassertOverlayTopmost();
     }
 

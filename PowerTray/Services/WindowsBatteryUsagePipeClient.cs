@@ -1,14 +1,12 @@
 using System.IO;
 using System.IO.Pipes;
-using System.Text.Json;
+using System.Security.Principal;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
 
 public sealed class WindowsBatteryUsagePipeClient
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     public async Task<WindowsBatteryUsageSnapshot?> TryGetSnapshotAsync(DateTimeOffset? rangeStart, DateTimeOffset? rangeEnd)
     {
         try
@@ -91,34 +89,20 @@ public sealed class WindowsBatteryUsagePipeClient
         using var pipe = new NamedPipeClientStream(".", WindowsBatteryUsageIpc.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         using var connectTimeout = new CancellationTokenSource(WindowsBatteryUsageIpc.ConnectTimeout);
         await pipe.ConnectAsync(connectTimeout.Token);
-
-        using var responseTimeout = new CancellationTokenSource(WindowsBatteryUsageIpc.ResponseTimeout);
-        await WriteMessageAsync(pipe, request, responseTimeout.Token);
-
-        return await ReadMessageAsync<T>(pipe, responseTimeout.Token);
-    }
-
-    private static async Task WriteMessageAsync<T>(Stream stream, T value, CancellationToken cancellationToken)
-    {
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
-        byte[] length = BitConverter.GetBytes(payload.Length);
-        await stream.WriteAsync(length, cancellationToken);
-        await stream.WriteAsync(payload, cancellationToken);
-        await stream.FlushAsync(cancellationToken);
-    }
-
-    private static async Task<T?> ReadMessageAsync<T>(Stream stream, CancellationToken cancellationToken)
-    {
-        byte[] lengthBuffer = new byte[sizeof(int)];
-        await stream.ReadExactlyAsync(lengthBuffer, cancellationToken);
-        int length = BitConverter.ToInt32(lengthBuffer);
-        if (length <= 0 || length > WindowsBatteryUsageIpc.MaxMessageBytes)
+        if (!IsTrustedServer(pipe))
         {
-            throw new IOException($"Invalid helper response length: {length}.");
+            throw new UnauthorizedAccessException("The helper pipe is not owned by Windows SYSTEM or Administrators.");
         }
 
-        byte[] payload = new byte[length];
-        await stream.ReadExactlyAsync(payload, cancellationToken);
-        return JsonSerializer.Deserialize<T>(payload, JsonOptions);
+        using var responseTimeout = new CancellationTokenSource(WindowsBatteryUsageIpc.ResponseTimeout);
+        await WindowsBatteryUsageIpc.WriteMessageAsync(pipe, request, responseTimeout.Token);
+
+        return await WindowsBatteryUsageIpc.ReadMessageAsync<T>(pipe, responseTimeout.Token);
     }
+
+    // Any local program can create this pipe name while the helper is stopped, and requests can carry the BIOS password.
+    // A pipe made by the SYSTEM service is owned by SYSTEM or Administrators, which a normal program cannot fake.
+    public static bool IsTrustedServer(PipeStream pipe) =>
+        pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner &&
+        (owner.IsWellKnown(WellKnownSidType.LocalSystemSid) || owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
 }

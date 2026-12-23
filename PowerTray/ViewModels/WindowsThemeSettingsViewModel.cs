@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using System.Windows.Input;
 using PowerTray.Models;
 using PowerTray.Services;
@@ -18,6 +19,7 @@ public sealed class WindowsThemeSettingsViewModel : ObservableObject
     private WifiDellThermalAction _newRuleBatteryDellThermalAction = WifiDellThermalAction.DoNotChange;
     private string _currentWifiSsid = string.Empty;
     private string _status = string.Empty;
+    private string _savedState;
 
     public WindowsThemeSettingsViewModel(SettingsService settingsService, WindowsThemeAutomationService automationService)
     {
@@ -29,11 +31,14 @@ public sealed class WindowsThemeSettingsViewModel : ObservableObject
         WifiRules = new ObservableCollection<WindowsThemeWifiRuleViewModel>(
             BuildRuleViewModels());
 
-        RefreshWifiCommand = new RelayCommand(RefreshWifi);
+        _savedState = CaptureState();
+
+        RefreshWifiCommand = new RelayCommand(async () => await RefreshWifiAsync());
         AddCurrentWifiRuleCommand = new RelayCommand(AddCurrentWifiRule, () => !string.IsNullOrWhiteSpace(_currentWifiSsid));
         RemoveRuleCommand = new RelayCommand(RemoveRule);
         SaveCommand = new RelayCommand(Save);
         _automationService.StateChanged += AutomationService_StateChanged;
+        _ = LoadCurrentWifiAsync();
     }
 
     public event EventHandler? Saved;
@@ -152,28 +157,39 @@ public sealed class WindowsThemeSettingsViewModel : ObservableObject
 
     private void AutomationService_StateChanged(object? sender, EventArgs e)
     {
+        CurrentWifiSsid = _automationService.CurrentWifiSsid;
+
+        // Network and charger changes land here too: they must not throw away edits that are not saved yet.
+        if (CaptureState() != _savedState)
+        {
+            return;
+        }
+
         _showWindowsThemeToggle = _settingsService.Current.ShowWindowsThemeToggle;
         _automationMode = _settingsService.Current.WindowsThemeAutomationMode;
-        _currentWifiSsid = _automationService.CurrentWifiSsid;
         WifiRules.Clear();
         foreach (WindowsThemeWifiRuleViewModel rule in BuildRuleViewModels())
         {
             WifiRules.Add(rule);
         }
 
+        _savedState = CaptureState();
         OnPropertyChanged(nameof(ShowWindowsThemeToggle));
         OnPropertyChanged(nameof(AutomationMode));
         OnPropertyChanged(nameof(IsWifiAutomationEnabled));
-        OnPropertyChanged(nameof(CurrentWifiSsid));
-        if (AddCurrentWifiRuleCommand is RelayCommand command)
-        {
-            command.RaiseCanExecuteChanged();
-        }
     }
 
-    private void RefreshWifi()
+    private string CaptureState() => JsonSerializer.Serialize(new { ShowWindowsThemeToggle, AutomationMode, WifiRules });
+
+    private async Task LoadCurrentWifiAsync()
     {
+        await _automationService.RefreshCurrentWifiAsync();
         CurrentWifiSsid = _automationService.CurrentWifiSsid;
+    }
+
+    private async Task RefreshWifiAsync()
+    {
+        await LoadCurrentWifiAsync();
         Status = string.IsNullOrWhiteSpace(_currentWifiSsid)
             ? "No Wi-Fi network detected."
             : $"Current Wi-Fi: {_currentWifiSsid}";
@@ -238,6 +254,7 @@ public sealed class WindowsThemeSettingsViewModel : ObservableObject
             .ToList();
 
         _settingsService.Save(_settingsService.Current);
+        _savedState = CaptureState();
         _automationService.ApplySettings();
         Status = "Saved.";
         Saved?.Invoke(this, EventArgs.Empty);

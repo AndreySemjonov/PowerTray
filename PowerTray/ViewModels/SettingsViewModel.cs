@@ -361,10 +361,9 @@ public sealed class SettingsViewModel : ObservableObject
 
     private void Save()
     {
-        if (HealthStart < 0 || HealthStop > 100 || HealthStart >= HealthStop ||
-            BalancedStart < 0 || BalancedStop > 100 || BalancedStart >= BalancedStop)
+        if (!CctkCommand.IsValidCustomRange(HealthStart, HealthStop) || !CctkCommand.IsValidCustomRange(BalancedStart, BalancedStop))
         {
-            Status = "Preset ranges must be valid percentages with start below stop.";
+            Status = "Preset ranges: start must be 50-95, stop 55-100, and stop at least 5 above start.";
             return;
         }
 

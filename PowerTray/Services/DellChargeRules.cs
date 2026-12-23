@@ -42,7 +42,8 @@ public static class DellChargeRules
         return readback.Contains("Adaptive", StringComparison.OrdinalIgnoreCase) ? "Adaptive" : null;
     }
 
-    // Charging to full is done at 100% on the charger, or when the charger is pulled after it was seen during the top-up.
-    public static bool IsTopUpDone(bool pluggedIn, int percent, bool chargerSeen) =>
-        pluggedIn ? percent >= 100 : chargerSeen;
+    // Charging to full is done at 100% on the charger, or when the charger was seen during the top-up and has stayed
+    // unplugged for a minute. Chargers and docks can drop out for a few seconds.
+    public static bool IsTopUpDone(bool pluggedIn, int percent, bool chargerSeen, TimeSpan unpluggedFor) =>
+        pluggedIn ? percent >= 100 : chargerSeen && unpluggedFor >= TimeSpan.FromMinutes(1);
 }

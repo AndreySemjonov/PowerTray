@@ -27,8 +27,6 @@ public static class WindowsThemeService
         }
     }
 
-    public static void ToggleLightDarkMode() => SetLightMode(!IsLightMode());
-
     public static void SetLightMode(bool useLightMode)
     {
         try

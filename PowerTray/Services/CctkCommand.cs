@@ -9,11 +9,13 @@ namespace PowerTray.Services;
 public static class CctkCommand
 {
     private const string ThermalExportName = "ThermalManagement";
+    // A helper request runs cctk at most twice, so it always answers within WindowsBatteryUsageIpc.ResponseTimeout (45 s).
+    private static readonly TimeSpan RunTimeout = TimeSpan.FromSeconds(20);
 
-    public static Task<CommandResult> RunAsync(string cctkPath, string argument) =>
-        DellThermalCompatibility.ExecuteAsync(argument, value => RunCoreAsync(cctkPath, value));
+    public static Task<CommandResult> RunAsync(string cctkPath, string argument, TimeSpan? timeout = null) =>
+        DellThermalCompatibility.ExecuteAsync(argument, value => RunCoreAsync(cctkPath, value, timeout ?? RunTimeout));
 
-    private static async Task<CommandResult> RunCoreAsync(string cctkPath, string argument)
+    private static async Task<CommandResult> RunCoreAsync(string cctkPath, string argument, TimeSpan timeout)
     {
         try
         {
@@ -29,12 +31,21 @@ public static class CctkCommand
 
             using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start cctk.exe.");
             Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
-            string stderr = await process.StandardError.ReadToEndAsync();
-            string stdout = await stdoutTask;
-            await process.WaitForExitAsync();
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask, process.WaitForExitAsync()).WaitAsync(timeout);
+            }
+            catch (TimeoutException)
+            {
+                process.Kill(entireProcessTree: true);
+                string timeoutMessage = $"Dell command did not finish within {timeout.TotalSeconds:N0} seconds and was stopped.";
+                LogService.Error($"cctk {RedactSetupPassword(argument)}: {timeoutMessage}");
+                return new CommandResult { Success = false, ExitCode = -1, Message = timeoutMessage, StandardError = timeoutMessage };
+            }
 
-            stdout = RedactSetupPassword(stdout);
-            stderr = RedactSetupPassword(stderr);
+            string stdout = RedactSetupPassword(await stdoutTask);
+            string stderr = RedactSetupPassword(await stderrTask);
             string message = string.IsNullOrWhiteSpace(stderr) ? stdout.Trim() : stderr.Trim();
             if (string.IsNullOrWhiteSpace(message))
             {

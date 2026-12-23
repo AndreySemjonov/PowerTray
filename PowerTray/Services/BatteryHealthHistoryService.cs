@@ -60,16 +60,17 @@ public sealed class BatteryHealthHistoryService
         lock (_sync)
         {
             EnsureLoaded();
-            if (_points!.Count > 0 && _points[^1].Date >= today.Date)
+            if (_points!.Any(point => point.Date == today.Date))
             {
                 return;
             }
 
-            _points.Add(new BatteryHealthPoint(
+            _points!.Add(new BatteryHealthPoint(
                 today.Date,
                 health.FullChargeCapacityMilliWattHours.Value,
                 health.DesignCapacityMilliWattHours.Value,
                 health.CycleCount));
+            _points.Sort((left, right) => left.Date.CompareTo(right.Date));
             Refresh();
             try
             {
@@ -134,7 +135,9 @@ public sealed class BatteryHealthHistoryService
 
     private void Refresh()
     {
-        _snapshot = _points!.ToArray();
+        // Readings saved while the clock was wrong stay in the file but not in the chart: deleting "future" dates
+        // would erase real history if the clock is ever set back instead.
+        _snapshot = _points!.Where(point => point.Date <= DateTime.Today).ToArray();
         _trendText = FormatTrend(_snapshot);
     }
 }

@@ -72,14 +72,27 @@ internal static class Program
             SetField(history, "_lastRecordTime", DateTimeOffset.Now.AddMinutes(-5));
             var provider = Field(sensors, "_libreHardwareMonitorProvider")!;
             SetField(provider, "_computer", new LibreHardwareMonitor.Hardware.Computer());
-            var counters = (IDictionary)Field(processes, "_gpuCounters")!;
-            counters.Add("fixture", new System.Diagnostics.PerformanceCounter());
+#pragma warning disable CS0618 // The public way to get one reads live GPU counters, which CI machines may not have.
+            SetField(processes, "_previousGpuSamples", new System.Diagnostics.InstanceDataCollection("fixture"));
+#pragma warning restore CS0618
             SetBusy(false);
             viewModel.IsDashboardVisible = false;
-            Check("pause releases sensor connection and GPU counters", Field(provider, "_computer") is null && counters.Count == 0);
+            Check("pause releases sensor connection and GPU samples", Field(provider, "_computer") is null && Field(processes, "_previousGpuSamples") is null);
             Check("pause clears battery activity baseline", Field(history, "_lastRecordTime") is null);
             Check("deliberate pause is marked as missing data instead of sleep", PausedGapIsMissing());
             Check("disabled preference survives restart", !new SettingsService(settingsPath).Load().EnableBackgroundReadings);
+
+            Check("Windows battery report: names, decimal commas, thousands and invalid rows", BatteryReportIsParsed());
+            var wifi = new WindowsThemeSettingsViewModel(settings, themes);
+            wifi.WifiRules.Add(new WindowsThemeWifiRuleViewModel("unsaved", null, null, null, WifiDellThermalAction.DoNotChange, WifiDellThermalAction.DoNotChange));
+            themes.ApplySettings();
+            Check("a network or charger change keeps unsaved Wi-Fi rules", wifi.WifiRules.Any(rule => rule.Ssid == "unsaved"));
+            wifi.WifiRules.Clear();
+            settings.Current.WindowsThemeWifiRules.Add(new WindowsThemeWifiRule { Ssid = "saved elsewhere" });
+            themes.ApplySettings();
+            Check("without edits the Wi-Fi window follows rules saved elsewhere", wifi.WifiRules.Any(rule => rule.Ssid == "saved elsewhere"));
+            wifi.Detach();
+            settings.Current.WindowsThemeWifiRules.Clear();
 
             // Saving from Settings uses the same live timer configuration.
             SetBusy(true);
@@ -110,6 +123,20 @@ internal static class Program
 
     private static object? Field(object target, string name) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target);
     private static void SetField(object target, string name, object value) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
+
+    private static bool BatteryReportIsParsed()
+    {
+        const string Csv = "AppId;TimeStamp;ForegroundDurationSeconds;TotalEnergyConsumption;TimeInMSec\r\n" +
+            "\\Device\\HarddiskVolume3\\Windows\\explorer.exe;2026-12-01 10:00:00;60;12,5;60000\r\n" +
+            "\"C:\\Apps\\Tool; one.exe\";2026-12-01 10:00:00;0;1,234;60000\r\n" +
+            "Unknown;2026-12-01 10:00:00;0;99;60000\r\n";
+        object result = typeof(WindowsBatteryUsageService).GetMethod("ParseCsvRecords", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [Csv])!;
+        object[] rows = ((IEnumerable)result.GetType().GetProperty("Records")!.GetValue(result)!).Cast<object>().ToArray();
+        T Get<T>(int row, string name) => (T)rows[row].GetType().GetProperty(name)!.GetValue(rows[row])!;
+        return rows.Length == 2 &&
+            Get<string>(0, "Name") == "File Explorer" && Get<double>(0, "EnergyMilliJoules") == 12.5 && Get<double>(0, "ForegroundMinutes") == 1 &&
+            Get<string>(1, "Name") == "Tool; one" && Get<double>(1, "EnergyMilliJoules") == 1234;
+    }
 
     private static bool PausedGapIsMissing()
     {

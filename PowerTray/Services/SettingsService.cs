@@ -11,6 +11,8 @@ public sealed class SettingsService
         WriteIndented = true
     };
 
+    private bool _loadFailed;
+
     public SettingsService(string? settingsPath = null)
     {
         SettingsPath = settingsPath ?? Path.Combine(LogService.AppDataRoot, "settings.json");
@@ -32,8 +34,9 @@ public sealed class SettingsService
         }
         catch (Exception ex)
         {
-            LogService.Error(ex, "Failed to load settings; using defaults.");
+            LogService.Error(ex, $"Failed to load settings from {SettingsPath}; using defaults.");
             Current = new AppSettings();
+            _loadFailed = true;
         }
 
         if (string.IsNullOrWhiteSpace(Current.CctkPath))
@@ -58,6 +61,13 @@ public sealed class SettingsService
             settings.WindowsThemeWifiRules ??= [];
             Current = settings;
             ApplyFeatureLogging(Current);
+            if (_loadFailed && File.Exists(SettingsPath))
+            {
+                // The defaults are about to replace a file that could not be read: keep it. If the copy fails, nothing is overwritten.
+                File.Copy(SettingsPath, SettingsPath + ".bad", overwrite: true);
+            }
+
+            _loadFailed = false;
             WriteAllTextAtomic(SettingsPath, JsonSerializer.Serialize(Current, JsonOptions));
         }
         catch (Exception ex)

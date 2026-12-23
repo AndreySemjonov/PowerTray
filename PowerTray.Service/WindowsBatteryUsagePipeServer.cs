@@ -1,7 +1,6 @@
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using System.Text.Json;
 using PowerTray.Models;
 using PowerTray.Services;
 
@@ -9,7 +8,6 @@ namespace PowerTray.Service;
 
 public sealed class WindowsBatteryUsagePipeServer : IDisposable
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly WindowsBatteryUsageService _batteryUsageService = new();
     private static readonly TimeSpan RequestReadTimeout = TimeSpan.FromSeconds(10);
     private readonly List<Task> _clientTasks = [];
@@ -74,7 +72,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
                 // A client that connects but never sends must not hold one of the few pipe instances.
                 using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 readTimeout.CancelAfter(RequestReadTimeout);
-                WindowsBatteryUsageRequest? request = await ReadMessageAsync<WindowsBatteryUsageRequest>(pipe, readTimeout.Token);
+                WindowsBatteryUsageRequest? request = await WindowsBatteryUsageIpc.ReadMessageAsync<WindowsBatteryUsageRequest>(pipe, readTimeout.Token);
                 object response = request?.RequestType switch
                 {
                     WindowsBatteryUsageIpc.CctkReadbackRequestType => await GetCctkReadbackAsync(request),
@@ -83,7 +81,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
                     _ => _batteryUsageService.GetSnapshot()
                 };
 
-                await WriteMessageAsync(pipe, response, cancellationToken);
+                await WindowsBatteryUsageIpc.WriteMessageAsync(pipe, response, cancellationToken);
                 // Keep the connection until the client has read the whole reply; disposing earlier can drop it.
                 pipe.WaitForPipeDrain();
             }
@@ -92,30 +90,6 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
                 LogService.Error(ex, "PowerTray battery impact client request failed.");
             }
         }
-    }
-
-    private static async Task WriteMessageAsync<T>(Stream stream, T value, CancellationToken cancellationToken)
-    {
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
-        byte[] length = BitConverter.GetBytes(payload.Length);
-        await stream.WriteAsync(length, cancellationToken);
-        await stream.WriteAsync(payload, cancellationToken);
-        await stream.FlushAsync(cancellationToken);
-    }
-
-    private static async Task<T?> ReadMessageAsync<T>(Stream stream, CancellationToken cancellationToken)
-    {
-        byte[] lengthBuffer = new byte[sizeof(int)];
-        await stream.ReadExactlyAsync(lengthBuffer, cancellationToken);
-        int length = BitConverter.ToInt32(lengthBuffer);
-        if (length <= 0 || length > WindowsBatteryUsageIpc.MaxMessageBytes)
-        {
-            throw new IOException($"Invalid client request length: {length}.");
-        }
-
-        byte[] payload = new byte[length];
-        await stream.ReadExactlyAsync(payload, cancellationToken);
-        return JsonSerializer.Deserialize<T>(payload, JsonOptions);
     }
 
     private static NamedPipeServerStream CreatePipe()

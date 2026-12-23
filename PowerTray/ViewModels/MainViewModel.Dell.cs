@@ -199,7 +199,7 @@ public sealed partial class MainViewModel
 
             if (saveWifiRule &&
                 _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork &&
-                _windowsThemeAutomationService.SaveCurrentWifiDellThermalRule(profile, Battery.IsPluggedIn))
+                await _windowsThemeAutomationService.SaveCurrentWifiDellThermalRuleAsync(profile, Battery.IsPluggedIn))
             {
                 StatusMessage = $"{StatusMessage} Saved for {_windowsThemeAutomationService.CurrentWifiSsid} ({PowerModeTargetText}).";
             }
@@ -213,12 +213,25 @@ public sealed partial class MainViewModel
 
     private async Task ApplyWifiProfileAsync(WifiProfileAppliedEventArgs e)
     {
+        // A profile that arrives while another is being applied waits its turn; only the newest one matters.
+        _pendingWifiProfile = e;
         if (_isApplyingWifiProfile)
         {
             return;
         }
 
         _isApplyingWifiProfile = true;
+        while (_pendingWifiProfile is { } next)
+        {
+            _pendingWifiProfile = null;
+            await ApplyWifiProfileCoreAsync(next);
+        }
+
+        _isApplyingWifiProfile = false;
+    }
+
+    private async Task ApplyWifiProfileCoreAsync(WifiProfileAppliedEventArgs e)
+    {
         try
         {
             BatteryStatus battery = await Task.Run(() => _batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth));
@@ -250,10 +263,6 @@ public sealed partial class MainViewModel
             LogService.Error(ex, "Failed to apply Wi-Fi profile.");
             StatusMessage = $"Wi-Fi profile sync failed: {ex.Message}";
         }
-        finally
-        {
-            _isApplyingWifiProfile = false;
-        }
     }
 
     private async Task ApplyWifiDellThermalActionAsync(WifiDellThermalAction action, WindowsPowerMode? powerMode, string ssid)
@@ -272,7 +281,7 @@ public sealed partial class MainViewModel
             return;
         }
 
-        CommandResult result = await ApplyThermalRuleAsync(targetProfile, allowElevation: false);
+        CommandResult result = await _cctkService.EnsureThermalProfileAsync(targetProfile, allowElevation: false);
         string profileName = DellThermalRules.DisplayName(targetProfile);
         if (result.Success)
         {
@@ -295,7 +304,7 @@ public sealed partial class MainViewModel
 
         DellThermalProfile profile = DellThermalRules.ForWindowsPowerMode(settings, mode);
 
-        CommandResult result = await ApplyThermalRuleAsync(profile, allowElevation);
+        CommandResult result = await _cctkService.EnsureThermalProfileAsync(profile, allowElevation);
         if (result.Success)
         {
             SetDellThermalSetting($"ThermalManagement={DellThermalRules.DisplayName(profile)}", cache: true);
@@ -337,9 +346,21 @@ public sealed partial class MainViewModel
         _isSyncingDellThermalForPowerSource = true;
         try
         {
-            string source = pluggedIn ? "plugged in" : "on battery";
-            StatusMessage = $"Power source changed to {source}. Syncing Dell thermal profile...";
-            await ApplyDellThermalProfileForPowerSourceAsync(pluggedIn, mode, allowElevation: false);
+            while (true)
+            {
+                string source = pluggedIn ? "plugged in" : "on battery";
+                StatusMessage = $"Power source changed to {source}. Syncing Dell thermal profile...";
+                await ApplyDellThermalProfileForPowerSourceAsync(pluggedIn, mode, allowElevation: false);
+
+                // A sync takes seconds: catch up if the charger was plugged or unplugged meanwhile.
+                if (_lastObservedPowerSourcePluggedIn is not { } latest || latest == pluggedIn)
+                {
+                    break;
+                }
+
+                pluggedIn = latest;
+                mode = ReadWindowsPowerMode(pluggedIn);
+            }
         }
         catch (Exception ex)
         {
@@ -367,7 +388,7 @@ public sealed partial class MainViewModel
             return;
         }
 
-        CommandResult result = await ApplyThermalRuleAsync(targetProfile, allowElevation);
+        CommandResult result = await _cctkService.EnsureThermalProfileAsync(targetProfile, allowElevation);
         string profileName = DellThermalRules.DisplayName(targetProfile);
         if (result.Success)
         {
@@ -378,20 +399,6 @@ public sealed partial class MainViewModel
         {
             StatusMessage = $"{StatusMessage} Dell thermal sync failed: {result.Message}";
         }
-    }
-
-    // Rules (power source, power plan, Wi-Fi) read first and skip the BIOS write when the profile is already active.
-    // Manual picks always write.
-    private async Task<CommandResult> ApplyThermalRuleAsync(DellThermalProfile profile, bool allowElevation)
-    {
-        CommandResult current = await _cctkService.ShowThermalManagementAsync(allowElevation: false);
-        if (current.Success &&
-            DellThermalRules.FormatReadback(CleanCctkOutput(current.StandardOutput)) == DellThermalRules.DisplayName(profile))
-        {
-            return new CommandResult { Success = true, ExitCode = 0, Message = "Dell thermal profile already set." };
-        }
-
-        return await _cctkService.ApplyThermalProfileAsync(profile, allowElevation);
     }
 
     private void SaveManualDellThermalProfileForCurrentPowerSource(DellThermalProfile profile)

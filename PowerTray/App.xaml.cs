@@ -49,6 +49,16 @@ public partial class App : System.Windows.Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         base.OnStartup(e);
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => LogService.Error($"PowerTray crashed.{Environment.NewLine}{args.ExceptionObject}");
+        DispatcherUnhandledException += (_, args) =>
+        {
+            // Before the tray icon exists there is nothing to keep running: let startup fail.
+            if (_trayIconManager is not null)
+            {
+                LogService.Error(args.Exception, "Unexpected error.");
+                args.Handled = true;
+            }
+        };
 
         var settingsService = new SettingsService();
         settingsService.Load();

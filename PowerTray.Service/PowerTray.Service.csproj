@@ -22,6 +22,7 @@
     <Compile Include="..\PowerTray\Models\WindowsBatteryUsageRequest.cs" Link="Shared\Models\WindowsBatteryUsageRequest.cs" />
     <Compile Include="..\PowerTray\Models\WindowsBatteryUsageSnapshot.cs" Link="Shared\Models\WindowsBatteryUsageSnapshot.cs" />
     <Compile Include="..\PowerTray\Services\IWindowsBatteryUsageService.cs" Link="Shared\Services\IWindowsBatteryUsageService.cs" />
+    <Compile Include="..\PowerTray\Services\KnownProcessNames.cs" Link="Shared\Services\KnownProcessNames.cs" />
     <Compile Include="..\PowerTray\Services\LogService.cs" Link="Shared\Services\LogService.cs" />
     <Compile Include="..\PowerTray\Services\DellThermalCompatibility.cs" Link="Shared\Services\DellThermalCompatibility.cs" />
     <Compile Include="..\PowerTray\Services\CctkCommand.cs" Link="Shared\Services\CctkCommand.cs" />

@@ -33,7 +33,10 @@ public sealed class WindowsThemeAutomationService : IDisposable
     public event EventHandler? StateChanged;
     public event EventHandler<WifiProfileAppliedEventArgs>? WifiProfileApplied;
 
-    public string CurrentWifiSsid => GetCurrentWifiSsid();
+    // Last known network; netsh is too slow to run on the UI thread.
+    public string CurrentWifiSsid { get; private set; } = string.Empty;
+
+    public async Task RefreshCurrentWifiAsync() => CurrentWifiSsid = await Task.Run(GetCurrentWifiSsid);
 
     public void Start() => ApplySettings();
 
@@ -57,26 +60,11 @@ public sealed class WindowsThemeAutomationService : IDisposable
         _manualOverrideSsid = CurrentWifiSsid;
     }
 
-    public bool SaveCurrentWifiRule(WindowsThemeMode theme) => SaveCurrentWifiThemeRule(theme);
+    public Task<bool> SaveCurrentWifiThemeRuleAsync(WindowsThemeMode theme) =>
+        SaveCurrentWifiRuleAsync(rule => rule.Theme = theme);
 
-    public bool SaveCurrentWifiThemeRule(WindowsThemeMode theme) =>
-        SaveCurrentWifiRule(rule => rule.Theme = theme);
-
-    public bool SaveCurrentWifiPowerModeRule(WindowsPowerMode powerMode, bool pluggedIn) =>
-        SaveCurrentWifiRule(rule =>
-        {
-            if (pluggedIn)
-            {
-                rule.PluggedInPowerMode = powerMode;
-            }
-            else
-            {
-                rule.BatteryPowerMode = powerMode;
-            }
-        });
-
-    public bool SaveCurrentWifiPowerModeRule(WindowsPowerMode powerMode, bool pluggedIn, WifiDellThermalAction? dellThermalAction) =>
-        SaveCurrentWifiRule(rule =>
+    public Task<bool> SaveCurrentWifiPowerModeRuleAsync(WindowsPowerMode powerMode, bool pluggedIn, WifiDellThermalAction? dellThermalAction) =>
+        SaveCurrentWifiRuleAsync(rule =>
         {
             if (pluggedIn)
             {
@@ -96,8 +84,8 @@ public sealed class WindowsThemeAutomationService : IDisposable
             }
         });
 
-    public bool SaveCurrentWifiDellThermalRule(DellThermalProfile profile, bool pluggedIn) =>
-        SaveCurrentWifiRule(rule =>
+    public Task<bool> SaveCurrentWifiDellThermalRuleAsync(DellThermalProfile profile, bool pluggedIn) =>
+        SaveCurrentWifiRuleAsync(rule =>
         {
             WifiDellThermalAction action = ToWifiDellThermalAction(profile);
             if (pluggedIn)
@@ -110,23 +98,9 @@ public sealed class WindowsThemeAutomationService : IDisposable
             }
         });
 
-    public bool SaveCurrentWifiProfile(
-        WindowsThemeMode? theme,
-        WindowsPowerMode? pluggedInPowerMode,
-        WindowsPowerMode? batteryPowerMode,
-        WifiDellThermalAction pluggedInDellThermalAction,
-        WifiDellThermalAction batteryDellThermalAction) =>
-        SaveCurrentWifiRule(rule =>
-        {
-            rule.Theme = theme;
-            rule.PluggedInPowerMode = pluggedInPowerMode;
-            rule.BatteryPowerMode = batteryPowerMode;
-            rule.PluggedInDellThermalAction = pluggedInDellThermalAction;
-            rule.BatteryDellThermalAction = batteryDellThermalAction;
-        });
-
-    private bool SaveCurrentWifiRule(Action<WindowsThemeWifiRule> updateRule)
+    private async Task<bool> SaveCurrentWifiRuleAsync(Action<WindowsThemeWifiRule> updateRule)
     {
+        await RefreshCurrentWifiAsync();
         string ssid = CurrentWifiSsid;
         if (string.IsNullOrWhiteSpace(ssid))
         {
@@ -209,8 +183,9 @@ public sealed class WindowsThemeAutomationService : IDisposable
         });
     }
 
-    private void ApplyAutomation()
+    private async void ApplyAutomation()
     {
+        await RefreshCurrentWifiAsync();
         if (_disposed || _settingsService.Current.WindowsThemeAutomationMode != WindowsThemeAutomationMode.WifiNetwork)
         {
             return;
@@ -281,8 +256,7 @@ public sealed class WindowsThemeAutomationService : IDisposable
                 Arguments = "wlan show interfaces",
                 CreateNoWindow = true,
                 UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
+                RedirectStandardOutput = true
             });
 
             if (process is null)
@@ -290,8 +264,15 @@ public sealed class WindowsThemeAutomationService : IDisposable
                 return string.Empty;
             }
 
-            string output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(2000);
+            Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
+            if (!process.WaitForExit(2000))
+            {
+                process.Kill();
+                LogService.Error("Reading the current Wi-Fi name timed out.");
+                return string.Empty;
+            }
+
+            string output = outputTask.GetAwaiter().GetResult();
             foreach (string rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             {
                 string line = rawLine.Trim();

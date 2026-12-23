@@ -61,7 +61,6 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
             }
             catch (Exception ex)
             {
-                _openFailed = true;
                 LogService.FeatureErrorAny([LogFeature.BatteryWatts, LogFeature.CpuGpuUsage], ex, "Failed to read LibreHardwareMonitor sensors.");
                 return Unavailable(CctkService.IsAdministrator()
                     ? "LibreHardwareMonitor sensors unavailable"
@@ -91,7 +90,7 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
             throw new InvalidOperationException("LibreHardwareMonitor initialization failed earlier in this session.");
         }
 
-        _computer = new Computer
+        var computer = new Computer
         {
             IsBatteryEnabled = true,
             IsCpuEnabled = true,
@@ -99,8 +98,18 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
             IsMotherboardEnabled = true,
             IsControllerEnabled = true
         };
-        _computer.Open();
-        return _computer;
+        try
+        {
+            computer.Open();
+        }
+        catch
+        {
+            _openFailed = true;
+            throw;
+        }
+
+        _computer = computer;
+        return computer;
     }
 
     private static void ReadHardware(

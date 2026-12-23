@@ -70,7 +70,7 @@ When the helper service is installed, it applies these Dell changes for the tray
 
 Windows battery impact data also needs elevated access. The installer registers a local helper service named `PowerTrayBatteryImpact` for this, so the tray UI can stay unelevated. If the helper service is not installed or not running, PowerTray shows a message in the battery impact panel instead of silently failing.
 
-The app does not repeatedly write BIOS settings. It writes the battery charge mode only when you choose one. It writes the thermal profile when you choose one, or when a thermal rule you turned on (power source, power plan, or Wi-Fi) calls for a change.
+The app does not repeatedly write BIOS settings. It writes the battery charge mode only when you choose one, and when **Charge to Full Once** switches back to your earlier mode. It writes the thermal profile when you choose one, or when a thermal rule you turned on (power source, power plan, or Wi-Fi) calls for a change.
 
 ## Uninstall
 
@@ -88,7 +88,7 @@ User settings and logs are stored under `%AppData%\PowerTray`. You can delete th
 
 The custom ranges can be changed in Settings.
 
-**Charge to Full Once** (battery menu and tray menu) switches to `Standard` for one charge, then switches back to the mode you had: when the battery reaches 100% on the charger, or when you unplug. Picking any mode by hand cancels it. The switch back runs through the helper service, or through one UAC prompt without it; if it fails, PowerTray says so and leaves the mode for you to pick.
+**Charge to Full Once** (battery menu and tray menu) switches to `Standard` for one charge, then switches back to the mode you had: when the battery reaches 100% on the charger, or when the charger has been unplugged for more than a minute. Picking any mode by hand cancels it. The switch back runs through the helper service, or through one UAC prompt without it; if it fails, PowerTray says so and leaves the mode for you to pick.
 
 **Drain alert**: set *Drain alert watts* in Settings to get a notification when the battery drains at least that much on average for 5 minutes, with the busiest CPU process named. It needs background readings while the dashboard is closed, and repeats at most every 30 minutes.
 

@@ -109,6 +109,17 @@ public sealed class CctkService
     public Task<CommandResult> ApplyThermalProfileAsync(DellThermalProfile profile, bool allowElevation = true) =>
         RunExclusiveAsync(() => ApplyThermalProfileCoreAsync(profile, allowElevation));
 
+    // For automation rules: reads first and skips the BIOS write when the profile is already active. The read is inside
+    // the lock, because two rules that fire together would otherwise both see the old profile and both write.
+    public Task<CommandResult> EnsureThermalProfileAsync(DellThermalProfile profile, bool allowElevation) =>
+        RunExclusiveAsync(async () =>
+        {
+            CommandResult current = await ShowThermalManagementAsync(allowElevation: false);
+            return current.Success && DellThermalRules.FormatReadback(current.StandardOutput.Trim()) == DellThermalRules.DisplayName(profile)
+                ? new CommandResult { Success = true, ExitCode = 0, Message = "Dell thermal profile already set." }
+                : await ApplyThermalProfileCoreAsync(profile, allowElevation);
+        });
+
     public Task<CommandResult> ApplyPresetAsync(BatteryPreset preset) =>
         RunExclusiveAsync(() => ApplyPresetCoreAsync(preset));
 

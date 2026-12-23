@@ -1,7 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -15,6 +14,7 @@ public sealed class BatteryUsageService
     private const double SleepDrainMaximumPercent = 3;
     private const double SleepDrainMaximumPercentPerHour = 2;
     private static readonly TimeSpan BucketSize = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan SampleSpacing = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(5);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -144,7 +144,7 @@ public sealed class BatteryUsageService
         };
 
         BatteryUsageSample? last = _state.Samples.LastOrDefault();
-        if (last is not null && now - last.Timestamp < TimeSpan.FromSeconds(10))
+        if (last is not null && now - last.Timestamp < SampleSpacing)
         {
             sample.Timestamp = last.Timestamp;
             sample.FollowsMonitoringPause |= last.FollowsMonitoringPause;
@@ -282,7 +282,6 @@ public sealed class BatteryUsageService
                 IsCharging = charging,
                 IsPowerSave = powerSave,
                 IsCritical = critical,
-                IsMissingData = kind == BatteryUsageBucketKind.NoData,
                 IsCurrent = now >= bucketStart && now < bucketEnd,
                 HasData = hasData,
                 Kind = kind,
@@ -684,8 +683,5 @@ public sealed class BatteryUsageService
         public bool IsCritical { get; set; }
         public WindowsPowerMode? PowerMode { get; set; }
         public bool FollowsMonitoringPause { get; set; }
-
-        [JsonIgnore]
-        public bool IsCharging => BatteryWatts is > 0.5;
     }
 }

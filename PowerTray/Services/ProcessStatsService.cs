@@ -11,35 +11,8 @@ public sealed class ProcessStatsService
     private const double MaxProcessAttributedDrainShare = 0.85;
     private const string GpuEngineCategoryName = "GPU Engine";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
-    private static readonly Dictionary<string, string> KnownProcessNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Code"] = "Visual Studio Code",
-        ["Codex"] = "Codex",
-        ["conhost"] = "Console Window Host",
-        ["devenv"] = "Visual Studio",
-        ["dotnet"] = ".NET",
-        ["dwm"] = "Desktop Window Manager",
-        ["explorer"] = "File Explorer",
-        ["HWiNFO64"] = "HWiNFO",
-        ["Idle"] = "System Idle",
-        ["msedge"] = "Microsoft Edge",
-        ["msedgewebview2"] = "Edge WebView2",
-        ["MsMpEng"] = "Microsoft Defender",
-        ["powershell"] = "PowerShell",
-        ["pwsh"] = "PowerShell",
-        ["SearchHost"] = "Windows Search",
-        ["SecurityHealthService"] = "Windows Security",
-        ["ShellHost"] = "Windows Shell",
-        ["StartMenuExperienceHost"] = "Start Menu",
-        ["svchost"] = "Windows Service Host",
-        ["System"] = "System",
-        ["Taskmgr"] = "Task Manager",
-        ["TextInputHost"] = "Text Input",
-        ["WmiPrvSE"] = "WMI Provider Host"
-    };
-
     private readonly Dictionary<int, ProcessCpuSnapshot> _previousCpu = new();
-    private readonly Dictionary<string, PerformanceCounter> _gpuCounters = new(StringComparer.OrdinalIgnoreCase);
+    private InstanceDataCollection? _previousGpuSamples;
     private readonly Dictionary<string, string> _friendlyNameCache = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _previousSample = DateTimeOffset.Now;
     private DateTimeOffset _lastEnergySave = DateTimeOffset.MinValue;
@@ -59,12 +32,7 @@ public sealed class ProcessStatsService
 
     public void Suspend()
     {
-        foreach (PerformanceCounter counter in _gpuCounters.Values)
-        {
-            counter.Dispose();
-        }
-
-        _gpuCounters.Clear();
+        _previousGpuSamples = null;
         ResetProcessSampling();
     }
 
@@ -155,30 +123,24 @@ public sealed class ProcessStatsService
                 return usageByPid;
             }
 
-            var category = new PerformanceCounterCategory(GpuEngineCategoryName);
-            string[] instances = category.GetInstanceNames();
-            var liveInstances = new HashSet<string>(instances, StringComparer.OrdinalIgnoreCase);
-
-            foreach (string staleInstance in _gpuCounters.Keys.Where(instance => !liveInstances.Contains(instance)).ToArray())
+            // One read returns every instance; a PerformanceCounter per instance re-reads the whole category hundreds of times.
+            InstanceDataCollection? samples = new PerformanceCounterCategory(GpuEngineCategoryName).ReadCategory()["Utilization Percentage"];
+            InstanceDataCollection? previousSamples = _previousGpuSamples;
+            _previousGpuSamples = samples;
+            if (samples is null || previousSamples is null)
             {
-                _gpuCounters[staleInstance].Dispose();
-                _gpuCounters.Remove(staleInstance);
+                return usageByPid;
             }
 
-            foreach (string instance in instances)
+            foreach (InstanceData instance in samples.Values)
             {
-                if (!TryParseGpuEngineInstance(instance, out int processId, out string engine))
+                if (previousSamples[instance.InstanceName] is not { } previous ||
+                    !TryParseGpuEngineInstance(instance.InstanceName, out int processId, out string engine))
                 {
                     continue;
                 }
 
-                if (!_gpuCounters.TryGetValue(instance, out PerformanceCounter? counter))
-                {
-                    counter = new PerformanceCounter(GpuEngineCategoryName, "Utilization Percentage", instance, readOnly: true);
-                    _gpuCounters[instance] = counter;
-                }
-
-                double percent = Math.Clamp(counter.NextValue(), 0, 100);
+                double percent = Math.Clamp(CounterSample.Calculate(previous.Sample, instance.Sample), 0, 100);
                 if (percent < 0.01)
                 {
                     continue;
@@ -298,7 +260,6 @@ public sealed class ProcessStatsService
             double sampleMilliWattHours = Math.Abs(battery.ChargeRateWatts.Value) * elapsedSeconds / 3600d * 1000d;
             double activeDrainShare = Math.Clamp(totalCpu / 50d, 0.05, MaxProcessAttributedDrainShare);
             sampleScore = sampleMilliWattHours * activeDrainShare;
-            _energyState.UsesBatteryRate = true;
         }
         else
         {
@@ -444,7 +405,7 @@ public sealed class ProcessStatsService
     private static bool TryGetKnownProcessName(string rawName, out string friendlyName)
     {
         string normalized = NormalizeProcessName(rawName);
-        return KnownProcessNames.TryGetValue(normalized, out friendlyName!);
+        return KnownProcessNames.ByName.TryGetValue(normalized, out friendlyName!);
     }
 
     private static string? TryGetVersionName(Process process)
@@ -537,7 +498,6 @@ public sealed class ProcessStatsService
         public int StartBatteryPercent { get; set; }
         public int LastBatteryPercent { get; set; }
         public bool IsActive { get; set; }
-        public bool UsesBatteryRate { get; set; }
         public Dictionary<string, double> ProcessTotals { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }
