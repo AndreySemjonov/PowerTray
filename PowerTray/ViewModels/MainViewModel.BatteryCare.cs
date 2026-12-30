@@ -21,6 +21,11 @@ public sealed partial class MainViewModel
     private DateTimeOffset _lastChargerAlert = DateTimeOffset.MinValue;
 
     private readonly SleepDrainWatch _sleepDrain = new();
+    private readonly WindowsBatteryUsagePipeClient _powerRequestsClient = new();
+    private DateTimeOffset _lastKeepsAwakeRead;
+    private bool _keepsAwakeUnavailable;
+    private string _keepsAwakeText = string.Empty;
+    private bool? _refreshRatePluggedIn;
     private bool _wasOnBattery;
     private bool _isBatteryDaysVisible;
     private ICommand? _toggleBatteryDaysCommand;
@@ -229,10 +234,56 @@ public sealed partial class MainViewModel
 
     private void CheckSleepDrain(BatteryStatus battery, DateTimeOffset now)
     {
-        if (_sleepDrain.Observe(now, battery.Percentage, battery.IsPluggedIn) is { } message && _settingsService.Current.EnableSleepDrainAlert)
+        if (_sleepDrain.Observe(now, battery.Percentage, battery.IsPluggedIn) is { } loss && _settingsService.Current.EnableSleepDrainAlert)
         {
-            Notify(message);
+            _ = NotifySleepLossAsync(loss);
         }
+    }
+
+    private async Task NotifySleepLossAsync(SleepLoss loss) =>
+        Notify(loss.Text + await Task.Run(() => SleepReport.Describe(SleepReport.Read(loss.Asleep, loss.Woke))));
+
+    // Lowers the screen's refresh rate when unplugged. Only on a change, so a rate the user picks meanwhile stays.
+    private void UpdateRefreshRate(bool pluggedIn, bool force = false)
+    {
+        int rate = _settingsService.Current.BatteryRefreshRate;
+        if (!force && _refreshRatePluggedIn == pluggedIn)
+        {
+            return;
+        }
+
+        _refreshRatePluggedIn = pluggedIn;
+        _ = Task.Run(() => ScreenRefreshRate.Apply(pluggedIn, rate));
+    }
+
+    public string KeepsAwakeText
+    {
+        get => _keepsAwakeText;
+        private set => SetProperty(ref _keepsAwakeText, value);
+    }
+
+    // Asked again every 30 seconds while the battery details page is open.
+    private async Task RefreshKeepsAwakeAsync()
+    {
+        DateTimeOffset now = DateTimeOffset.Now;
+        if (!IsBatteryUsageDetailsVisible || !IsDashboardVisible || _keepsAwakeUnavailable || (now - _lastKeepsAwakeRead).Duration() < TimeSpan.FromSeconds(30))
+        {
+            return;
+        }
+
+        _lastKeepsAwakeRead = now;
+        CommandResult? result = await _powerRequestsClient.TryGetPowerRequestsAsync();
+        if (result is null && IsAdministrator)
+        {
+            result = await Task.Run(PowerRequests.Run);
+        }
+
+        // An older helper answers with something else; asking it again would only cost time.
+        _keepsAwakeUnavailable = result is { Success: false };
+        IReadOnlyList<PowerRequest> requests = PowerRequests.Parse(result?.StandardOutput ?? string.Empty);
+        KeepsAwakeText = result is not { Success: true } ? "To see what keeps the PC awake, install the current PowerTray helper."
+            : requests.Count == 0 ? "Nothing keeps the PC awake now."
+            : $"Keeps the PC awake now: {string.Join(", ", requests)}";
     }
 
     private void NotifyChargerProblem(string? message)

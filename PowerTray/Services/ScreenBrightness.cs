@@ -34,12 +34,26 @@ public static class ScreenBrightness
     {
         get
         {
-            if (Interlocked.Exchange(ref _started, 1) == 0)
-            {
-                Start();
-            }
-
+            StartOnce();
             return _brightness < 0 ? null : _isOff ? 0 : _brightness;
+        }
+    }
+
+    // All screens, not only the built-in one.
+    public static bool IsOff
+    {
+        get
+        {
+            StartOnce();
+            return _isOff;
+        }
+    }
+
+    private static void StartOnce()
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 0)
+        {
+            Start();
         }
     }
 

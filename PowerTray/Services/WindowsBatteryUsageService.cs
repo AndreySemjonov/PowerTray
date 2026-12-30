@@ -212,7 +212,7 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
 
         try
         {
-            CommandResult result = RunPowerCfg(outputPath);
+            CommandResult result = RunPowerCfg($"/srumutil /output \"{outputPath}\" /csv");
             if (!result.Success || !File.Exists(outputPath))
             {
                 string message = IsAdministrator()
@@ -235,14 +235,14 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
         }
     }
 
-    private static CommandResult RunPowerCfg(string outputPath)
+    internal static CommandResult RunPowerCfg(string arguments)
     {
         try
         {
             var startInfo = new ProcessStartInfo
             {
                 FileName = "powercfg.exe",
-                Arguments = $"/srumutil /output \"{outputPath}\" /csv",
+                Arguments = arguments,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -283,7 +283,7 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
                 {
                     Success = false,
                     ExitCode = -1,
-                    Message = $"powercfg /srumutil timed out after {PowerCfgTimeout.TotalSeconds:N0}s.",
+                    Message = $"powercfg {arguments.Split(' ')[0]} timed out after {PowerCfgTimeout.TotalSeconds:N0}s.",
                     StandardOutput = stdoutBuilder.ToString(),
                     StandardError = stderrBuilder.ToString()
                 };
@@ -296,12 +296,12 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
             string message = string.IsNullOrWhiteSpace(stderr) ? stdout.Trim() : stderr.Trim();
             if (string.IsNullOrWhiteSpace(message))
             {
-                message = process.ExitCode == 0 ? "Windows battery usage loaded." : $"powercfg failed with exit code {process.ExitCode}.";
+                message = process.ExitCode == 0 ? "Done." : $"powercfg failed with exit code {process.ExitCode}.";
             }
 
             return new CommandResult
             {
-                Success = process.ExitCode == 0 && File.Exists(outputPath),
+                Success = process.ExitCode == 0,
                 ExitCode = process.ExitCode,
                 StandardOutput = stdout,
                 StandardError = stderr,
@@ -310,7 +310,7 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
         }
         catch (Exception ex)
         {
-            LogService.FeatureError(LogFeature.BatteryUsage, ex, "Failed to run powercfg /srumutil.");
+            LogService.FeatureError(LogFeature.BatteryUsage, ex, $"Failed to run powercfg {arguments.Split(' ')[0]}.");
             return new CommandResult { Success = false, ExitCode = -1, Message = ex.Message, StandardError = ex.ToString() };
         }
     }

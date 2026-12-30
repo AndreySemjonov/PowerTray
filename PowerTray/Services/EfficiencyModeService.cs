@@ -25,9 +25,12 @@ public sealed class EfficiencyModeService
             _changed.Remove(ended);
         }
 
+        // A process started by a slowed one inherits its low priority: it goes back to what the app had before.
+        // Low priority on the first call is the app's own choice, as browsers do for background tabs, and stays.
+        uint? inherited = _changed.Values.Where(change => IsSame(change.App, app)).Select(change => (uint?)change.Priority).FirstOrDefault(priority => priority != IdlePriority);
         foreach ((int, long) process in processes.Where(process => !_changed.ContainsKey(process)))
         {
-            TurnOn(app, process);
+            TurnOn(app, process, inherited);
         }
     }
 
@@ -52,15 +55,10 @@ public sealed class EfficiencyModeService
 
     private static bool IsSame(string left, string right) => left.Equals(right, StringComparison.OrdinalIgnoreCase);
 
-    private void TurnOn(string app, (int Id, long StartFileTime) process) => WithProcess(process, handle =>
+    private void TurnOn(string app, (int Id, long StartFileTime) process, uint? inherited) => WithProcess(process, handle =>
     {
         uint priority = GetPriorityClass(handle);
-        if (priority == IdlePriority && _changed.Values.FirstOrDefault(change => IsSame(change.App, app)) is { App: not null } sibling)
-        {
-            // A process started by a slowed one inherits its priority: go back to what the app had before.
-            priority = sibling.Priority;
-        }
-
+        priority = priority == IdlePriority ? inherited ?? priority : priority;
         if (priority == 0 || !SetPriorityClass(handle, IdlePriority))
         {
             return false;

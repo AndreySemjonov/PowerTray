@@ -51,6 +51,20 @@ public sealed class WindowsBatteryUsagePipeClient
         }
     }
 
+    // Unsuccessful when the installed helper is older than this request.
+    public async Task<CommandResult?> TryGetPowerRequestsAsync()
+    {
+        try
+        {
+            return await SendRequestAsync<CommandResult>(new WindowsBatteryUsageRequest { RequestType = WindowsBatteryUsageIpc.PowerRequestsRequestType });
+        }
+        catch (Exception ex)
+        {
+            LogService.Info($"PowerTray helper power requests unavailable: {ex.Message}");
+            return null;
+        }
+    }
+
     public async Task<CommandResult?> TryApplyCctkWriteAsync(
         string cctkPath,
         string action,

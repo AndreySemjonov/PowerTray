@@ -909,7 +909,7 @@
                     </Style>
                 </Grid.Style>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="94" />
+                    <RowDefinition Height="Auto" MinHeight="94" />
                     <RowDefinition Height="10" />
                     <RowDefinition Height="292" />
                     <RowDefinition Height="10" />
@@ -938,6 +938,17 @@
                             <TextBlock Text="Battery Usage Details" FontSize="20" FontWeight="SemiBold" />
                             <TextBlock Text="{Binding SelectedBatteryUsageTitle}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="13" Margin="0,4,0,0" />
                             <TextBlock Text="{Binding SelectedBatteryUsageSummary}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding KeepsAwakeText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding KeepsAwakeText}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <Trigger Property="Text" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -1301,14 +1312,20 @@
 
                             <StackPanel Margin="0,0,0,8">
                                     <TextBlock Text="{Binding UsageListTitle}" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                    <CheckBox Content="On battery only"
-                                              IsChecked="{Binding UsageOnBatteryOnly}"
-                                              Margin="0,6,0,2"
-                                              HorizontalAlignment="Center"
-                                              FontSize="11"
-                                              ToolTip="Rank apps by estimated battery use, counting only time without the charger" />
+                                    <WrapPanel HorizontalAlignment="Center" Margin="0,6,0,2">
+                                        <CheckBox Content="On battery"
+                                                  IsChecked="{Binding UsageOnBatteryOnly}"
+                                                  Margin="0,0,10,0"
+                                                  FontSize="11"
+                                                  ToolTip="Rank apps by estimated battery use, counting only time without the charger" />
+                                        <CheckBox Content="Away"
+                                                  IsChecked="{Binding UsageAwayOnly}"
+                                                  Margin="0"
+                                                  FontSize="11"
+                                                  ToolTip="Count only time with the screen off or Windows locked" />
+                                    </WrapPanel>
                                     <TextBlock Text="{Binding UsageRangeText}" Foreground="{DynamicResource AccentBrush}" FontSize="10" HorizontalAlignment="Center" Margin="0,3,0,0" />
-                                    <TextBlock Text="{Binding UsageSummaryText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding UsageSummaryText}" ToolTip="{Binding UsageSummaryToolTip}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0" />
                                     <TextBlock Text="{Binding UsageExtraTimeText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
                                                ToolTip="How much longer the battery would last without this app, going by the last 10 minutes">
                                         <TextBlock.Style>

@@ -14,7 +14,8 @@ public sealed record UsageSlice(
     double DrainWattHours,
     Dictionary<string, double> AppCpuSeconds,
     Dictionary<string, double>? AppGpuSeconds = null,
-    double? Brightness = null);
+    double? Brightness = null,
+    bool Away = false); // The screen was off or Windows was locked.
 
 public sealed class AppUsageHistoryService
 {
@@ -74,8 +75,8 @@ public sealed class AppUsageHistoryService
             _recent.Add(slice);
             _recent.RemoveAll(old => old.Start < end - RecentPeriod - TimeSpan.FromMinutes(1) || old.Start > end);
 
-            // A minute is split where the charger is plugged in or out, so "on battery only" stays exact.
-            if (_currentMinute is { } minute && (Minute(minute.Start) != Minute(slice.Start) || minute.OnBattery != slice.OnBattery))
+            // A minute is split where the charger is plugged in or out or the user comes or goes, so "on battery" and "while away" stay exact.
+            if (_currentMinute is { } minute && (Minute(minute.Start) != Minute(slice.Start) || minute.OnBattery != slice.OnBattery || minute.Away != slice.Away))
             {
                 CloseMinute();
             }
@@ -123,7 +124,7 @@ public sealed class AppUsageHistoryService
     // One list for one time range: by CPU, or by battery energy with only the time on battery counted. Rows always add up to 100%.
     public static AppUsageReport BuildReport(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly, DrainModel model, bool allApps = false)
     {
-        double seconds = 0, batterySeconds = 0, cpuSeconds = 0, drain = 0, cpuDrain = 0, screenDrain = 0, brightnessSeconds = 0, brightness = 0;
+        double seconds = 0, batterySeconds = 0, cpuSeconds = 0, drain = 0, cpuDrain = 0, screenDrain = 0, gpuDrain = 0, brightnessSeconds = 0, brightness = 0;
         var apps = new Dictionary<string, AppTotal>(StringComparer.OrdinalIgnoreCase);
         foreach (UsageSlice slice in slices)
         {
@@ -145,10 +146,13 @@ public sealed class AppUsageHistoryService
             cpuSeconds += sliceCpuSeconds * part;
             drain += slice.DrainWattHours * part;
             // Without any CPU use there is no app to give the CPU part to.
-            (double cpuShare, double screenShare) = model.Shares(slice.CpuPercent, slice.Brightness, slice.DrainWattHours * 3600 / slice.Seconds);
+            (double cpuShare, double screenShare, double gpuShare) = model.Shares(slice.CpuPercent, slice.Brightness, slice.GpuPercent, slice.DrainWattHours * 3600 / slice.Seconds);
             double sliceCpuDrain = sliceCpuSeconds > 0 ? slice.DrainWattHours * part * cpuShare : 0;
             cpuDrain += sliceCpuDrain;
             screenDrain += slice.DrainWattHours * part * screenShare;
+            double sliceGpuSeconds = gpuShare > 0 ? slice.AppGpuSeconds?.Values.Sum() ?? 0 : 0;
+            double sliceGpuDrain = sliceGpuSeconds > 0 ? slice.DrainWattHours * part * gpuShare : 0;
+            gpuDrain += sliceGpuDrain;
             brightnessSeconds += slice.Brightness is null ? 0 : overlap;
             brightness += (slice.Brightness ?? 0) * overlap;
             foreach ((string name, double appSeconds) in slice.AppCpuSeconds)
@@ -160,6 +164,12 @@ public sealed class AppUsageHistoryService
                     Math.Max(total.MaxPercent, percent),
                     total.ActiveSeconds + (percent >= ActivePercent ? overlap : 0),
                     total.WattHours + (sliceCpuSeconds > 0 ? sliceCpuDrain * appSeconds / sliceCpuSeconds : 0));
+            }
+
+            foreach ((string name, double appSeconds) in sliceGpuDrain > 0 ? slice.AppGpuSeconds! : [])
+            {
+                AppTotal total = apps.GetValueOrDefault(name);
+                apps[name] = total with { WattHours = total.WattHours + sliceGpuDrain * appSeconds / sliceGpuSeconds };
             }
         }
 
@@ -189,9 +199,11 @@ public sealed class AppUsageHistoryService
             rows.Add(Row(ScreenName, new AppTotal(0, 0, 0, screenDrain), isApp: false) with { Note = $"Avg brightness {brightness / brightnessSeconds:N0}%" });
         }
 
-        if (batteryOnly && drain - cpuDrain - screenDrain > 0)
+        double otherDrain = drain - cpuDrain - screenDrain - gpuDrain;
+        if (batteryOnly && otherDrain > 0)
         {
-            rows.Add(Row(OtherHardwareName, new AppTotal(0, 0, 0, drain - cpuDrain - screenDrain), isApp: false) with { Note = screenDrain > 0 ? "Wi-Fi, GPU, idle" : "Screen, Wi-Fi, GPU, idle" });
+            string note = $"{(screenDrain > 0 ? "" : "Screen, ")}{(gpuDrain > 0 ? "" : "GPU, ")}Wi-Fi, idle";
+            rows.Add(Row(OtherHardwareName, new AppTotal(0, 0, 0, otherDrain), isApp: false) with { Note = note });
         }
 
         double largest = rows.Select(row => row.SharePercent).DefaultIfEmpty(0).Max();
@@ -308,7 +320,8 @@ public sealed class AppUsageHistoryService
             a.DrainWattHours + b.DrainWattHours,
             Add(a.AppCpuSeconds, b.AppCpuSeconds),
             a.AppGpuSeconds is null ? b.AppGpuSeconds : b.AppGpuSeconds is null ? a.AppGpuSeconds : Add(a.AppGpuSeconds, b.AppGpuSeconds),
-            Average(a.Brightness, b.Brightness));
+            Average(a.Brightness, b.Brightness),
+            a.Away);
 
         double? Average(double? first, double? second) =>
             first is { } x && second is { } y ? (x * a.Seconds + y * b.Seconds) / seconds : first ?? second;
@@ -345,17 +358,17 @@ public sealed class AppUsageHistoryService
     {
         if (minute.OnBattery && minute.DrainWattHours > 0 && minute.Seconds >= 30)
         {
-            _drainModel = _drainModel.Add(minute.CpuPercent, minute.DrainWattHours * 3600 / minute.Seconds, minute.Brightness);
+            _drainModel = _drainModel.Add(minute.CpuPercent, minute.DrainWattHours * 3600 / minute.Seconds, minute.Brightness, minute.GpuPercent);
         }
     }
 
-    // Sums up the minutes of every hour that is over. An hour becomes two slices when part of it was on battery.
+    // Sums up the minutes of every hour that is over. Parts on battery and away stay apart, so an hour can become up to four slices.
     private void FinishHours(IEnumerable<UsageSlice> minutes, long currentHour)
     {
         long lastHour = _hours.Count == 0 ? 0 : Hour(_hours[^1].Start);
         UsageSlice[] finished = minutes
             .Where(minute => Hour(minute.Start) > lastHour && Hour(minute.Start) < currentHour)
-            .GroupBy(minute => (Hour(minute.Start), minute.OnBattery))
+            .GroupBy(minute => (Hour(minute.Start), minute.OnBattery, minute.Away))
             .Select(hour => FoldSmallApps(hour.Aggregate(Merge)))
             .OrderBy(hour => hour.Start)
             .ToArray();
@@ -426,13 +439,14 @@ public sealed class AppUsageHistoryService
             FinishHours(saved, Hour(now));
             _minutes.AddRange(ValidSince(saved, now - MinutesPeriod));
             _recent.AddRange(_minutes.Where(minute => minute.Start > now - RecentPeriod));
-            if (File.Exists(_modelPath))
+            if (File.Exists(_modelPath) && JsonSerializer.Deserialize<DrainModel>(File.ReadAllText(_modelPath)) is { IsUsable: true } model)
             {
-                _drainModel = JsonSerializer.Deserialize<DrainModel>(File.ReadAllText(_modelPath)) ?? DrainModel.Empty;
+                _drainModel = model;
             }
             else
             {
-                Array.ForEach(saved, Learn);
+                // Minutes from before 0.9.9 have no brightness and would count as a dark screen.
+                Array.ForEach(saved.Where(minute => minute.Brightness is not null).ToArray(), Learn);
             }
 
             UsageSlice[] ValidSince(IEnumerable<UsageSlice> slices, DateTimeOffset oldest) => slices

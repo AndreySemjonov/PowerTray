@@ -42,6 +42,9 @@ public sealed class AppSettings
     public bool EnableBatterySummary { get; set; } = true;
     public bool EnableSleepDrainAlert { get; set; } = true;
     public List<string> EfficiencyModeAppsOnBattery { get; set; } = [];
+    // Both 0 = off.
+    public int SlowBackgroundAppsBelowPercent { get; set; }
+    public int BatteryRefreshRate { get; set; }
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
 }
 

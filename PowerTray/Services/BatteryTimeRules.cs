@@ -4,6 +4,11 @@ namespace PowerTray.Services;
 
 public static class BatteryTimeRules
 {
+    public static readonly TimeSpan BusyWindow = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan ComparedTime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan MinComparedTime = TimeSpan.FromMinutes(2);
+    private const double LowestComparedPercent = 1;
+    private const double BusyPercent = 5;
     private static readonly TimeSpan MinTimeOnBattery = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ShortestSession = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan IgnoredPlugIn = TimeSpan.FromMinutes(2);
@@ -23,6 +28,27 @@ public static class BatteryTimeRules
             row => TimeSpan.FromHours(remainingWattHours / (watts - row.WattHours / report.BatteryDuration.TotalHours) - remainingWattHours / watts),
             StringComparer.OrdinalIgnoreCase);
     }
+
+    // The app's CPU use in the 10 minutes before it was slowed down and since then. Null without enough readings on both sides or without real use before.
+    public static SlowdownEffect? CompareSlowdown(IReadOnlyList<UsageSlice> slices, string app, DateTimeOffset slowedAt, DateTimeOffset now, DrainModel model)
+    {
+        return Average(slowedAt - ComparedTime, slowedAt) is >= LowestComparedPercent and { } before && Average(slowedAt, now) is { } after
+            ? new SlowdownEffect(before, after, model.Learned()?.WattsPerCpuPercent * (before - after))
+            : null;
+
+        double? Average(DateTimeOffset start, DateTimeOffset end)
+        {
+            AppUsageReport report = AppUsageHistoryService.BuildReport(slices, start, end, batteryOnly: false, model, allApps: true);
+            return report.Duration < MinComparedTime ? null
+                : report.Rows.FirstOrDefault(row => row.Name.Equals(app, StringComparison.OrdinalIgnoreCase))?.AveragePercent ?? 0;
+        }
+    }
+
+    // Busy apps that are neither in use nor playing sound.
+    public static IReadOnlyList<string> FindIdleDrainers(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, IReadOnlySet<string> inUse) =>
+        AppUsageHistoryService.BuildReport(slices, now - BusyWindow, now, batteryOnly: false, DrainModel.Empty) is { } report && report.BatteryDuration >= BusyWindow * 0.8
+            ? report.Rows.Where(row => row.IsApp && row.AveragePercent >= BusyPercent && !inUse.Contains(row.Name)).Select(row => row.Name).ToArray()
+            : [];
 
     // What the time on battery that just ended cost, or null when it was too short to matter.
     public static string? DescribeSession(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model)
@@ -52,6 +78,8 @@ public static class BatteryTimeRules
     }
 }
 
+public sealed record SleepLoss(DateTimeOffset Asleep, DateTimeOffset Woke, string Text);
+
 // Notices a long gap between two readings (the laptop slept) and what the battery lost in it.
 public sealed class SleepDrainWatch
 {
@@ -67,7 +95,7 @@ public sealed class SleepDrainWatch
 
     public void Reset() => (_last, _asleep) = (null, null);
 
-    public string? Observe(DateTimeOffset now, int percent, bool pluggedIn)
+    public SleepLoss? Observe(DateTimeOffset now, int percent, bool pluggedIn)
     {
         if (percent <= 0)
         {
@@ -91,7 +119,7 @@ public sealed class SleepDrainWatch
         int lost = before.Percent - percent;
         double perHour = lost / slept.TotalHours;
         return lost >= LowestLoss && perHour >= LowestLossPerHour
-            ? $"The battery lost {lost}% in {AppUsageRow.FormatMinutes(slept)} of sleep ({perHour:N1}% per hour)."
+            ? new SleepLoss(before.At, _woke, $"The battery lost {lost}% in {AppUsageRow.FormatMinutes(slept)} of sleep ({perHour:N1}% per hour).")
             : null;
     }
 }

@@ -365,6 +365,19 @@
                                                  Style="{StaticResource CompactNumberTextBoxStyle}"
                                                  Text="{Binding AppDrainAlertPercent}" />
                                     </Grid>
+                                    <Grid Margin="0,8,0,0"
+                                          ToolTip="On battery below this level, apps that use 5% CPU or more while you are not using them run in Efficiency mode. Apps that play sound are left alone. They are restored when you use them or plug in. 0 turns it off. Needs background readings while the dashboard is closed.">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="64" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Slow background apps below battery % (0 = off)"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1"
+                                                 Style="{StaticResource CompactNumberTextBoxStyle}"
+                                                 Text="{Binding SlowBackgroundAppsBelowPercent}" />
+                                    </Grid>
                                     <CheckBox Content="Alert on charger problems"
                                               IsChecked="{Binding EnableChargerAlert}"
                                               Margin="0,8,0,0"
@@ -404,6 +417,49 @@
                                                   SelectedValuePath="Value"
                                                   SelectedValue="{Binding Theme}" />
                                     </Grid>
+                                    <Grid Margin="0,8,0,0"
+                                          ToolTip="Lowers the built-in screen's refresh rate while unplugged and goes back to your own rate when the charger is back. The screen can go dark for a moment.">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="156" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Screen refresh rate on battery"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Column="1"
+                                                  ItemsSource="{Binding BatteryRefreshRates}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{Binding BatteryRefreshRate}" />
+                                    </Grid>
+                                    <TextBlock Text="Always in Efficiency mode on battery"
+                                               Foreground="{DynamicResource MutedTextBrush}"
+                                               Margin="0,12,0,0" />
+                                    <TextBlock Text="{Binding EfficiencyAppsText}"
+                                               Foreground="{DynamicResource MutedTextBrush}"
+                                               FontSize="11"
+                                               TextWrapping="Wrap"
+                                               Margin="0,3,0,0" />
+                                    <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding EfficiencyApps}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel Margin="0,0,4,4">
+                                                        <Button DockPanel.Dock="Right"
+                                                                Content="Remove"
+                                                                Command="{Binding DataContext.RemoveEfficiencyAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                AutomationProperties.Name="{Binding StringFormat=Remove {0}}"
+                                                                Height="26"
+                                                                MinHeight="26"
+                                                                Padding="10,0"
+                                                                FontSize="11" />
+                                                        <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>

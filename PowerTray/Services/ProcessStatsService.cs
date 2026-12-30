@@ -39,6 +39,9 @@ public sealed class ProcessStatsService
         UsageHistory = new AppUsageHistoryService(_dataFolder);
     }
 
+    // Set by the owner: only a program with a window hears from Windows about locking.
+    public bool IsLocked { get; set; }
+
     public void Suspend()
     {
         _previousGpuSamples = null;
@@ -106,10 +109,10 @@ public sealed class ProcessStatsService
         _previousSample = now;
         if (hasBaseline)
         {
-            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent));
+            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent) with { Away = IsLocked || ScreenBrightness.IsOff });
             lock (_energySync)
             {
-                UpdateEnergyHistory(usage, elapsedSeconds, now, battery, overallCpu);
+                UpdateEnergyHistory(usage, elapsedSeconds, now, battery, overallCpu, gpuPercent);
             }
         }
 
@@ -153,6 +156,8 @@ public sealed class ProcessStatsService
         .Where(process => process.Value.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
         .Select(process => (process.Key, process.Value.StartFileTime))
         .ToArray();
+
+    public string? FindName(int processId) => _previousProcesses.TryGetValue(processId, out ProcessCpuSnapshot process) ? process.Name : null;
 
     private Dictionary<int, GpuProcessUsage> SampleGpuUsageByPid()
     {
@@ -266,7 +271,7 @@ public sealed class ProcessStatsService
             : new SystemMemoryInfo();
     }
 
-    private void UpdateEnergyHistory(IReadOnlyList<ProcessUsageInfo> usage, double elapsedSeconds, DateTimeOffset now, BatteryStatus battery, double totalCpu)
+    private void UpdateEnergyHistory(IReadOnlyList<ProcessUsageInfo> usage, double elapsedSeconds, DateTimeOffset now, BatteryStatus battery, double totalCpu, double? gpuPercent)
     {
         bool isDischarging = !battery.IsPluggedIn;
         if (isDischarging && (!_energyState.IsActive || _lastPluggedIn == true))
@@ -296,11 +301,14 @@ public sealed class ProcessStatsService
         }
 
         double totalActiveCpu = Math.Max(0.1, active.Sum(p => p.CpuPercent));
-        double sampleScore;
+        double totalGpu = usage.Sum(p => p.GpuPercent);
+        double sampleScore, gpuScore = 0;
         if (battery.ChargeRateWatts is < -0.05)
         {
             double sampleMilliWattHours = Math.Abs(battery.ChargeRateWatts.Value) * elapsedSeconds / 3600d * 1000d;
-            sampleScore = sampleMilliWattHours * UsageHistory.DrainModel.Shares(totalCpu, null, -battery.ChargeRateWatts.Value).Cpu;
+            (double cpuShare, _, double gpuShare) = UsageHistory.DrainModel.Shares(totalCpu, ScreenBrightness.Percent, gpuPercent, -battery.ChargeRateWatts.Value);
+            sampleScore = sampleMilliWattHours * cpuShare;
+            gpuScore = totalGpu > 0 ? sampleMilliWattHours * gpuShare : 0;
         }
         else
         {
@@ -311,6 +319,11 @@ public sealed class ProcessStatsService
         {
             double share = process.CpuPercent / totalActiveCpu;
             _energyState.ProcessTotals[process.Name] = _energyState.ProcessTotals.GetValueOrDefault(process.Name) + sampleScore * share;
+        }
+
+        foreach (ProcessUsageInfo process in gpuScore > 0 ? usage.Where(p => p.GpuPercent > 0) : [])
+        {
+            _energyState.ProcessTotals[process.Name] = _energyState.ProcessTotals.GetValueOrDefault(process.Name) + gpuScore * process.GpuPercent / totalGpu;
         }
 
         SaveEnergyStateIfNeeded(now, force: false);

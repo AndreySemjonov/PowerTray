@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Microsoft.Win32;
 using PowerTray.Models;
@@ -43,6 +44,9 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableChargerAlert;
     private bool _enableBatterySummary;
     private bool _enableSleepDrainAlert;
+    private int _slowBackgroundAppsBelowPercent;
+    private int _batteryRefreshRate;
+    private readonly HashSet<string> _removedEfficiencyApps = [];
     private string _status = string.Empty;
 
     public SettingsViewModel(SettingsService settingsService, StartupService startupService)
@@ -83,6 +87,20 @@ public sealed class SettingsViewModel : ObservableObject
         _enableChargerAlert = settings.EnableChargerAlert;
         _enableBatterySummary = settings.EnableBatterySummary;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
+        _slowBackgroundAppsBelowPercent = settings.SlowBackgroundAppsBelowPercent;
+        _batteryRefreshRate = settings.BatteryRefreshRate;
+        EfficiencyApps = new ObservableCollection<string>(settings.EfficiencyModeAppsOnBattery.Order());
+        // A saved rate stays in the list when the screen is off or gone at the moment.
+        BatteryRefreshRates = ScreenRefreshRate.LowerRates().Append(_batteryRefreshRate).Where(rate => rate > 0).Distinct().Order()
+            .Select(rate => new RefreshRateOption(rate, $"{rate} Hz")).Prepend(new RefreshRateOption(0, "Do not change")).ToArray();
+        RemoveEfficiencyAppCommand = new RelayCommand(app =>
+        {
+            if (app is string name && EfficiencyApps.Remove(name))
+            {
+                _removedEfficiencyApps.Add(name);
+                OnPropertyChanged(nameof(EfficiencyAppsText));
+            }
+        });
 
         BrowseCommand = new RelayCommand(Browse);
         BrowseHwinfoRecoveryScriptCommand = new RelayCommand(BrowseHwinfoRecoveryScript);
@@ -343,6 +361,25 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _enableSleepDrainAlert, value);
     }
 
+    public int SlowBackgroundAppsBelowPercent
+    {
+        get => _slowBackgroundAppsBelowPercent;
+        set => SetProperty(ref _slowBackgroundAppsBelowPercent, value);
+    }
+
+    public int BatteryRefreshRate
+    {
+        get => _batteryRefreshRate;
+        set => SetProperty(ref _batteryRefreshRate, value);
+    }
+
+    public IReadOnlyList<RefreshRateOption> BatteryRefreshRates { get; }
+
+    // Apps that always run in Efficiency mode on battery. Added from the app list on the usage page, removed there or here.
+    public ObservableCollection<string> EfficiencyApps { get; }
+    public string EfficiencyAppsText => EfficiencyApps.Count == 0 ? "None yet. Right-click an app on the CPU / GPU details page to add it." : string.Empty;
+    public ICommand RemoveEfficiencyAppCommand { get; }
+
     public string Status
     {
         get => _status;
@@ -411,6 +448,12 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (SlowBackgroundAppsBelowPercent is < 0 or > 100)
+        {
+            Status = "Slow background apps must be 0 (off) or 1-100% battery.";
+            return;
+        }
+
         string encryptedBiosSetupPassword = _settingsService.Current.EncryptedBiosSetupPassword;
         if (!string.IsNullOrEmpty(BiosSetupPassword))
         {
@@ -462,7 +505,9 @@ public sealed class SettingsViewModel : ObservableObject
             EnableChargerAlert = EnableChargerAlert,
             EnableBatterySummary = EnableBatterySummary,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
-            EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery,
+            EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),
+            SlowBackgroundAppsBelowPercent = SlowBackgroundAppsBelowPercent,
+            BatteryRefreshRate = BatteryRefreshRate,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode
         };
 
@@ -483,6 +528,11 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     public sealed record DellThermalProfileOption(DellThermalProfile Value, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
+    public sealed record RefreshRateOption(int Value, string DisplayName)
     {
         public override string ToString() => DisplayName;
     }

@@ -96,7 +96,11 @@ The custom ranges can be changed in Settings.
 
 **Summary when plugged in** (on by default): after at least 10 minutes on battery, a notification says how long it was, how much it used, and the top two apps.
 
-**Sleep loss alert** (on by default, *Alert on battery loss during sleep* in Settings): notifies you after waking up when the battery lost 5% or more in at least an hour of sleep, at 0.5% per hour or faster. PowerTray must have been running, with background readings on if the dashboard is closed.
+**Sleep loss alert** (on by default, *Alert on battery loss during sleep* in Settings): notifies you after waking up when the battery lost 5% or more in at least an hour of sleep, at 0.5% per hour or faster. It also says what Windows recorded about that sleep: how much of it was deep sleep, how often it was interrupted, and what ended it. PowerTray must have been running, with background readings on if the dashboard is closed.
+
+**Lower refresh rate on battery** (off by default, *Screen refresh rate on battery* in Settings): lowers the built-in screen to the rate you pick when you unplug, and goes back to your own rate when you plug in or close PowerTray. It never raises the rate. The screen can go dark for a moment. Windows keeps your own rate saved, so signing out also brings it back.
+
+**Slow background apps when the battery is low** (off by default, *Slow background apps below battery %* in Settings): below that level, apps that averaged 5% CPU or more over the last 5 minutes run in Efficiency mode if you did not use them in that time. That includes long jobs you started yourself, such as a calculation or a backup. Apps that play or record sound are left alone. An app gets its normal speed back when you switch to it, when it plays sound, or when you plug in. Turning it off by hand for an app holds until you plug in. It needs background readings while the dashboard is closed.
 
 **Charger problem alert** (on by default, *Alert on charger problems* in Settings): PowerTray notifies you when the charger drops out for up to 30 seconds twice within 30 minutes. It also notifies you when, for 10 minutes on the charger, the battery drains at 2 W or more, or charges at under 10 W while below 70%. The 10-minute checks need background readings while the dashboard is closed. It repeats at most every 3 hours.
 
@@ -124,14 +128,15 @@ Click the CPU / GPU usage card to open the detailed usage view. It shows which a
 - **Drag over the CPU graph** to list the apps for exactly that time. Click the graph to go back to the whole period.
 - **Click an app** to draw its CPU use over the total. Click it again to hide the line.
 - **7 d** compares each app with the 7 days before, once those are recorded.
-- **Right-click an app** for Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you turn it off the same way. *Always use Efficiency mode on battery* remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. It works for your own apps, not for parts of Windows or apps running as administrator.
+- **Right-click an app** for Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you turn it off the same way. After a few minutes its row shows CPU use before and since, and a notification sums it up after 10 minutes; the app may also simply have had less to do. *Always use Efficiency mode on battery* remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. Settings lists the remembered apps. It works for your own apps, not for parts of Windows or apps running as administrator.
 - **GPU Apps** follows the same period and selection.
-- **On battery only** counts only time without the charger and ranks apps by estimated battery use in Wh. *Screen* appears once PowerTray has learned what the screen of your PC uses. *Other hardware* is the rest of the measured drain: Wi-Fi, GPU and idle hardware.
+- **On battery** counts only time without the charger and ranks apps by estimated battery use in Wh. *Screen* appears once PowerTray has learned what the screen of your PC uses. *Other hardware* is the rest of the measured drain: Wi-Fi, idle hardware, and the GPU until PowerTray has learned its watts.
+- **Away** counts only time with the screen off or Windows locked, to find apps that keep running while nobody uses the PC. It fills up from version 0.9.10 on.
 - On battery, a green line names the app whose closing would gain the most time, for example `Close Python (train.py): about +45 min`. It goes by the last 10 minutes. Hover any app to see its own number.
 - The list includes Windows and other users' processes and adds up to the graph. *Other / short-lived* is CPU time of processes that ended between two readings, and of hardware interrupts.
 - Python processes show their script or module name, for example `Python (train.py)`.
 
-Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use. PowerTray learns how many watts your PC uses when idle, per 1% CPU and for the screen from about 2 hours on battery with varying CPU use and brightness; until then it uses a rule of thumb (2% of the drain per 1% CPU). *On battery only* shows which one is in use. GPU load and external screens blur the result: good for finding the apps that drain the battery most, not an exact measurement.
+Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use. PowerTray learns how many watts your PC uses when idle, per 1% CPU, per 1% GPU and for the screen from about 2 hours on battery with varying use and brightness; until then it uses a rule of thumb (2% of the drain per 1% CPU). Hover the line above the list to see what it has learned. External screens and other devices blur the result: good for finding the apps that drain the battery most, not an exact measurement.
 
 <img src="assets/CPU_GPU_details.png" alt="CPU and GPU usage details" width="560">
 
@@ -140,6 +145,8 @@ Longer periods need background readings, otherwise only time with the dashboard 
 Click a battery usage block to open the detailed battery usage view. The selected range stays highlighted, and the lower panel shows Windows battery impact data for that time range when elevated access or the helper service is available. The graph also shows charge, charge-hold, sleep, missing-data, power plan, average watts, and Energy saver periods.
 
 The **Days** button switches to one bar per day for the last three months: the battery energy used that day, sleep included, going by the battery percentage. Hover a bar for the details.
+
+The top of the page names the programs and drivers that keep the PC or its screen awake at the moment. Windows shows those to administrators only, so this needs the helper service of version 0.9.10 or newer.
 
 <img src="assets/Battery_usage_details.png" alt="Battery usage details" width="560">
 

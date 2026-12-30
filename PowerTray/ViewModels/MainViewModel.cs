@@ -208,6 +208,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _isBatteryUsageDetailsVisible, value))
             {
+                _ = RefreshKeepsAwakeAsync();
                 NotifyDashboardWindowSizeChanged();
             }
         }
@@ -995,6 +996,9 @@ public sealed partial class MainViewModel : ObservableObject
 
         _started = true;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
+        _foreground = new ForegroundWatch();
+        _foreground.Changed += OnForegroundChanged;
         RefreshPowerControls();
         if (IsDellChargeModeAvailable)
         {
@@ -1015,11 +1019,22 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _started = false;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
+        _foreground?.Dispose();
+        ScreenRefreshRate.Apply(pluggedIn: true, batteryRate: 0);
         _chargeTopUpTimer.Stop();
         ConfigureTimer();
         _batteryUsageService.Flush();
         _processStatsService.Flush();
         _efficiencyMode.RestoreAll();
+    }
+
+    private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)
+        {
+            _processStatsService.IsLocked = e.Reason == SessionSwitchReason.SessionLock;
+        }
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -1061,6 +1076,7 @@ public sealed partial class MainViewModel : ObservableObject
         CurrentWindowsPowerMode = mode;
         SyncDellThermalForPowerSourceChangeIfNeeded(status.IsPluggedIn, mode);
         RunChargeTopUpCheck(status);
+        UpdateRefreshRate(status.IsPluggedIn);
         if (status.IsPluggedIn)
         {
             UpdateEfficiencyMode(pluggedIn: true); // At once, also while readings are paused.
@@ -1128,6 +1144,8 @@ public sealed partial class MainViewModel : ObservableObject
         IsBackgroundRecordingEnabled = _settingsService.Current.EnableBackgroundReadings;
         ConfigureTimer();
         StatusMessage = "Settings saved.";
+        UpdateRefreshRate(Battery.IsPluggedIn, force: true);
+        UpdateEfficiencyMode(Battery.IsPluggedIn);
         NotifyDashboardWindowBehaviorChanged();
         _screenDimmerService.ApplySettings();
         NotifyScreenDimmerChanged();
@@ -1422,6 +1440,7 @@ public sealed partial class MainViewModel : ObservableObject
                 NotifyChargerProblem(ChargerAlertRules.CheckPower(_samples, snapshot.Timestamp, battery.Percentage));
             }
 
+            _ = RefreshKeepsAwakeAsync();
             if (dashboardVisible && SelectedSectionIndex == 1)
             {
                 _ = RefreshWindowsBatteryUsageAsync(force: false);

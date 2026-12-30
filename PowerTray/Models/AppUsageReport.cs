@@ -5,6 +5,12 @@ public sealed record AppUsageReport(IReadOnlyList<AppUsageRow> Rows, TimeSpan Du
 // Slots of the graph, first and last included.
 public sealed record GraphSelection(int First, int Last);
 
+public sealed record SlowdownEffect(double BeforePercent, double AfterPercent, double? WattsSaved)
+{
+    public string CpuText => $"{BeforePercent:N1}% → {AfterPercent:N1}% CPU";
+    public string Text => WattsSaved is >= 0.1 ? $"{CpuText}, about {WattsSaved:N1} W less" : CpuText;
+}
+
 public sealed record AppUsageRow(string Name, double AveragePercent, double MaxPercent, TimeSpan ActiveTime, double WattHours, double SharePercent, double BarPercent, bool IsApp)
 {
     // The same app one week earlier; null when there is nothing to compare with.
@@ -17,9 +23,13 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     // How much longer the battery would last without this app.
     public TimeSpan ExtraTime { get; init; }
 
+    // CPU use before and since the app was slowed down; null until there is enough to compare.
+    public SlowdownEffect? Effect { get; init; }
+
     public string NameText => IsEfficient ? $"{Name} (eco)" : Name;
 
     public string CpuText => Note is not null ? Note
+        : Effect is not null ? $"Eco: {Effect.CpuText}"
         : LastWeek is not null ? $"Avg {AveragePercent:N1}%, before {LastWeek.AveragePercent:N1}%"
         : IsApp ? $"Avg {AveragePercent:N1}% | Max {MaxPercent:N0}%" : $"Avg {AveragePercent:N1}%";
 
@@ -32,11 +42,12 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         Name,
         Note ?? $"Average CPU: {AveragePercent:N1}%",
         ExtraTime >= TimeSpan.FromMinutes(1) ? $"Closing it now: about {FormatMinutes(ExtraTime)} more on battery" : null,
+        Effect is not null ? $"Since Efficiency mode: {Effect.Text}" : null,
         IsApp ? $"Highest CPU: {MaxPercent:N1}%" : null,
         IsApp ? $"Time above 1% CPU: {FormatDuration(ActiveTime)}" : null,
         WattHours > 0 ? $"Estimated battery use: {WattHours:N2} Wh" : null,
         LastWeek is not null ? $"The 7 days before: {LastWeek.AveragePercent:N1}% average CPU, {LastWeek.WattHours:N2} Wh" : null,
-        WattHours > 0 ? "Battery use is estimated from CPU use: good for ranking apps, not an exact measurement." : null,
+        WattHours > 0 ? "Battery use is estimated from CPU and GPU use: good for ranking apps, not an exact measurement." : null,
         IsApp ? "Click to show this app on the graph. Right-click for Efficiency mode." : null
     }.Where(line => line is not null));
 

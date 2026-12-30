@@ -10,6 +10,7 @@ public static class WindowsBatteryUsageIpc
     public const string WindowsBatteryUsageRequestType = "windowsBatteryUsage";
     public const string CctkReadbackRequestType = "cctkReadback";
     public const string CctkWriteRequestType = "cctkWrite";
+    public const string PowerRequestsRequestType = "powerRequests";
     public const string PrimaryBatteryChargeReadback = "PrimaryBattChargeCfg";
     public const string ThermalManagementReadback = "ThermalManagement";
     public const string ThermalOptimizedWrite = "ThermalOptimized";
