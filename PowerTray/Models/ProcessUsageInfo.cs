@@ -49,6 +49,8 @@ public sealed class ProcessUsageInfo
     public double GpuPercent { get; init; }
     public string GpuEngine { get; init; } = string.Empty;
     public long MemoryBytes { get; init; }
+    // Read and written, in megabytes per second.
+    public double DiskSpeed { get; init; }
     public DateTime Started { get; init; }
     // The programs that started it, first one first.
     public string Origin { get; init; } = string.Empty;

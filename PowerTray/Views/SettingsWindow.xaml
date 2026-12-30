@@ -123,11 +123,14 @@
                                 <CheckBox Content="Battery" IsChecked="{Binding ShowBatteryWattsTile}" ToolTip="On battery and while charging: the battery. Otherwise: the CPU." />
                                 <CheckBox Content="Memory" IsChecked="{Binding ShowMemoryCard}" />
                                 <CheckBox Content="GPU" IsChecked="{Binding ShowGpuLane}" />
+                                <CheckBox Content="Disk" IsChecked="{Binding ShowDiskCard}" />
+                                <CheckBox Content="Network" IsChecked="{Binding ShowNetworkCard}" />
                                 <TextBlock Text="Live tab: processes" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Process list" IsChecked="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Battery column" IsChecked="{Binding ShowWattsColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <CheckBox Content="GPU column" IsChecked="{Binding ShowGpuColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Memory column" IsChecked="{Binding ShowMemoryColumn}" IsEnabled="{Binding ShowTopDrain}" />
+                                <CheckBox Content="Disk column" IsChecked="{Binding ShowDiskColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <TextBlock Text="Tabs" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Apps" IsChecked="{Binding ShowAppsTab}" />
                                 <CheckBox Content="History" IsChecked="{Binding ShowBatteryUsageSection}" />

@@ -468,17 +468,18 @@ Expect("Save battery by itself: below the level, on battery, and not after the u
 Expect("charging in words", DellChargeRules.DescribeCharging(38, 60).StartsWith("Charging with 38") && DellChargeRules.DescribeCharging(0, 57) == "Plugged in, not charging" && DellChargeRules.DescribeCharging(0, 100) == "Plugged in, battery is full" && DellChargeRules.DescribeCharging(null, 57) == "Plugged in" && DellChargeRules.DescribeCharging(-5, 57).Contains("still gives 5"));
 Expect("charge limits in words, and nothing when they are not known", DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Custom:50-80", "", false) == "Charging starts below 50% and stops at 80%" && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Custom:50-80", "", true) == "Charging stops at 80%"
     && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Adaptive", "Adaptive", false).EndsWith(": Adaptive") && DellChargeRules.DescribeLimits("Unavailable", "Unavailable", false).Length == 0 && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Standard", "Standard", false).Length == 0);
-ProcessUsageInfo Process(string name, int id, double cpu, double gpu = 0, long megabytes = 0) => new() { Name = name, ProcessId = id, CpuPercent = cpu, GpuPercent = gpu, MemoryBytes = megabytes << 20, Started = id == 0 ? default : DateTime.Today };
-ProcessUsageInfo[] usage = [Process("Small", 10, 2, megabytes: 900), Process("Big", 20, 5), Process("Big", 21, 9), Process("Big", 0, 1), Process("Gone", 0, 3)];
+ProcessUsageInfo Process(string name, int id, double cpu, double gpu = 0, long megabytes = 0, double disk = 0) => new() { DiskSpeed = disk, Name = name, ProcessId = id, CpuPercent = cpu, GpuPercent = gpu, MemoryBytes = megabytes << 20, Started = id == 0 ? default : DateTime.Today };
+ProcessUsageInfo[] usage = [Process("Small", 10, 2, megabytes: 900), Process("Big", 20, 5, disk: 3), Process("Big", 21, 9, disk: 1.5), Process("Big", 0, 1), Process("Gone", 0, 3)];
 var gains = new Dictionary<string, TimeSpan> { ["Small"] = TimeSpan.FromMinutes(40) };
 IReadOnlyList<ProcessRow> Rows(ProcessColumn sort = ProcessColumn.Watts, bool isAscending = false, string filter = "", params string[] expanded) =>
     ProcessRows.Build(usage, CpuWatts.OfApp(null, 0.5, null), gains, sort, isAscending, filter, expanded.ToHashSet(), 20);
 Expect("processes: one line per app, most watts first, and what ended meanwhile counts but is not a process", Rows().Select(row => row.Name).SequenceEqual(["Big", "Gone", "Small"])
     && Rows()[0] is { Count: 2, Cpu: 15, Watts: 7.5, CanExpand: true, CanEnd: true, TimeText: "" } && Rows()[1] is { Count: 0, CountText: "ended", CanEnd: false } && Rows()[2].TimeText == "+40 min");
+Expect("processes: the disk column adds up an app, and sorts", Rows(ProcessColumn.Disk)[0] is { Name: "Big", Disk: 4.5 } writer && writer.DiskText == $"{4.5:N1} MB/s" && writer.Totals.Disk == 4.5 && Rows(ProcessColumn.Disk, expanded: "Big")[1].ProcessId == 20 && Rows(ProcessColumn.Disk, isAscending: true)[^1].Name == "Big");
 Expect("processes: every column sorts, and turns around", Rows(ProcessColumn.Memory)[0].Name == "Small" && Rows(ProcessColumn.Time)[0].Name == "Small" && Rows(ProcessColumn.Cpu, isAscending: true)[0].Name == "Small" && Rows(ProcessColumn.Name, isAscending: true)[0].Name == "Big");
 Expect("processes: an open app shows its own below it, by the same column", Rows(expanded: "Big").Select(row => row.ProcessId).SequenceEqual([0, 21, 20, 0, 0]) && Rows(expanded: "Small").Count == 3);
 Expect("processes: the filter finds names and numbers", Rows(filter: " sma").Single().Name == "Small" && Rows(filter: "21").Single().Name == "Big" && Rows(filter: "nothing").Count == 0);
-Expect("processes: Windows itself cannot be ended", !new ProcessRow("System", "System", 0, 0, 1, 0, default, 0, 0, 0, new(0, 0, 0, 0)).CanEnd);
+Expect("processes: Windows itself cannot be ended", !new ProcessRow("System", "System", 0, 0, 1, 0, default, 0, 0, 0, 0, new(0, 0, 0, 0, 0)).CanEnd);
 var items = new System.Collections.ObjectModel.ObservableCollection<PowerTray.ViewModels.RowItem<ProcessRow>>();
 PowerTray.ViewModels.MainViewModel.SyncItems(items, Rows(), row => row.Key);
 PowerTray.ViewModels.RowItem<ProcessRow> small = items[2];
@@ -490,6 +491,22 @@ using (var victim = System.Diagnostics.Process.Start(new System.Diagnostics.Proc
     Expect("ending a process: not another one that got its number", !ProcessReader.End(victim.Id, started + 1) && !victim.HasExited);
     Expect("ending a process: at once", ProcessReader.End(victim.Id, started) && victim.WaitForExit(5000));
 }
+
+// Own disk bytes, by the same Windows call as the list: the place of the number in it is not documented.
+string diskFile = Path.Combine(Path.GetTempPath(), $"powertray-disk-{Guid.NewGuid():N}.bin");
+long OwnDiskBytes() => new ProcessReader().ReadAll().Single(process => process.Id == Environment.ProcessId).DiskBytes;
+long diskBefore = OwnDiskBytes();
+using (var file = new FileStream(diskFile, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.WriteThrough | FileOptions.DeleteOnClose))
+{
+    file.Write(new byte[16 << 20]);
+}
+
+Expect("disk: Windows counts what a process writes", OwnDiskBytes() - diskBefore is >= 16 << 20 and < 48 << 20);
+Dictionary<ulong, AdapterBytes> Adapters(params (ulong Id, long Received, long Sent)[] adapters) => adapters.ToDictionary(adapter => adapter.Id, adapter => new AdapterBytes($"A{adapter.Id}", adapter.Received, adapter.Sent));
+Expect("network: all adapters together, named by the busiest one", DiskAndNetwork.SpeedOf(Adapters((1, 0, 0), (2, 5_000_000, 0)), Adapters((1, 1_000_000, 0), (2, 9_000_000, 2_000_000)), 2) is { Down: 2.5, Up: 1, Total: 3.5, Adapter: "A2" });
+Expect("network: a new adapter or one that starts counting again makes no jump, and the first reading says nothing", DiskAndNetwork.SpeedOf(Adapters((1, 9_000_000, 500)), Adapters((1, 100, 500), (2, 7_000_000, 0)), 1) is { Total: 0, Adapter: "" } && DiskAndNetwork.SpeedOf(Adapters(), Adapters((1, 5, 5)), 1) is null);
+var interfaces = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().ToLookup(adapter => adapter.Name);
+Expect("network: names and bytes are those .NET tells", DiskAndNetwork.ReadAdapters().Values.All(adapter => interfaces[adapter.Name].Any(same => Math.Abs(same.GetIPStatistics().BytesReceived - adapter.Received) < 50_000_000)));
 
 SensorSample[] Power(Func<int, double> cpu, Func<int, double?> watts) => Enumerable.Range(0, 40).Select(i => new SensorSample { CpuUsagePercent = cpu(i), CpuPackagePowerWatts = watts(i) }).ToArray();
 Expect("CPU watts: learned from the power reading of the CPU", Math.Abs(CpuWatts.PerPercent(Power(i => i, i => 4 + 0.3 * i)) ?? 0) is > 0.299 and < 0.301);

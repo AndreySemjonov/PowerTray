@@ -307,7 +307,7 @@ public sealed class LiveGraphControl : FrameworkElement
             return;
         }
 
-        FormattedText top = Text(Maximum.ToString("N0") + Unit, "MutedTextBrush");
+        FormattedText top = Text(Maximum.ToString("#,0.#") + Unit, "MutedTextBrush");
         context.DrawText(top, new WindowsPoint(ActualWidth - top.Width - 6, 4));
         string length = Period.TotalMinutes >= 1 ? $"{Period.TotalMinutes:N0} min" : $"{Period.TotalSeconds:N0} s";
         context.DrawText(Text(length, "MutedTextBrush"), new WindowsPoint(6, ActualHeight - 18));

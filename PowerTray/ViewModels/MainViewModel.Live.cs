@@ -9,15 +9,17 @@ namespace PowerTray.ViewModels;
 // The Live tab: the battery and why it does or does not charge, and what the PC does right now as gliding graphs.
 public sealed partial class MainViewModel
 {
-    private const string WattsCard = "Watts", CpuCard = "CPU", GpuCard = "GPU", TemperatureCard = "Temperature", MemoryCard = "Memory";
+    private const string WattsCard = "Watts", CpuCard = "CPU", GpuCard = "GPU", TemperatureCard = "Temperature", MemoryCard = "Memory", DiskCard = "Disk", NetworkCard = "Network";
     // shortcut: about where Intel laptop CPUs slow themselves down, read the limit of the CPU if others need it.
     private const double HotCelsius = 95;
     // A little more than the graph shows: the newest reading waits outside.
     private static readonly TimeSpan GraphMargin = TimeSpan.FromSeconds(15);
     private static readonly double[] PercentScales = [25, 50, 100];
     private static readonly double[] WattScales = [10, 20, 30, 50, 75, 100, 150, 250];
+    private static readonly double[] SpeedScales = [0.1, 0.5, 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 20000];
     private static readonly TimeSpan[] LivePeriods = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10)];
     private readonly CpuCores _cpuCores = new();
+    private readonly DiskAndNetwork _diskAndNetwork = new();
     private string _selectedCardKind = CpuCard;
     private bool _isOverallCpu;
     private int _livePeriodIndex;
@@ -105,6 +107,8 @@ public sealed partial class MainViewModel
     }
 
     public bool IsBatteryCardSelected => SelectedLiveCard?.Row.Kind == WattsCard;
+    // The pages for longer times do not record these two.
+    public bool HasCardDetails => SelectedLiveCard?.Row.Kind is not (DiskCard or NetworkCard);
     public bool IsCpuCardSelected => SelectedLiveCard?.Row.Kind == CpuCard;
     public bool AreCoresVisible => IsCpuCardSelected && !IsOverallCpu && LiveCores.Count > 1;
 
@@ -175,7 +179,9 @@ public sealed partial class MainViewModel
             Card(settings.ShowCpuGpuUsageTile, CpuCard, "CPU", sample => sample.CpuUsagePercent, "%", "N0", PercentScales, _cpuCores.Gigahertz is { } speed ? $"{speed:N1} GHz" : $"{Environment.ProcessorCount} processors"),
             Card(settings.ShowTemperatureLane, TemperatureCard, "Temperature", sample => sample.CpuTemperatureCelsius, " °C", "N0", [100, 120], CpuPackagePowerWatts is { } power ? $"CPU {power:N1} W" : string.Empty, HotCelsius),
             Card(settings.ShowMemoryCard, MemoryCard, "Memory", sample => sample.MemoryPercent, "%", "N0", [100], $"{memory.UsedText} of {memory.TotalText}"),
-            Card(settings.ShowGpuLane, GpuCard, "GPU", sample => sample.GpuUsagePercent, "%", "N0", PercentScales, TopGpuProcesses.FirstOrDefault(process => process.GpuPercent >= 0.5)?.Name ?? "Idle")
+            Card(settings.ShowGpuLane, GpuCard, "GPU", sample => sample.GpuUsagePercent, "%", "N0", PercentScales, TopGpuProcesses.FirstOrDefault(process => process.GpuPercent >= 0.5)?.Name ?? "Idle"),
+            Card(settings.ShowDiskCard, DiskCard, "Disk", sample => sample.DiskSpeed, " MB/s", "N1", SpeedScales, _diskAndNetwork.Disk is { } disk ? $"{disk.BusyPercent:N0}% busy" : string.Empty),
+            Card(settings.ShowNetworkCard, NetworkCard, "Network", sample => sample.NetworkSpeed, " MB/s", "#,0.0#", SpeedScales, _diskAndNetwork.Network is { } network ? $"↓ {network.Down:#,0.0#}  ↑ {network.Up:#,0.0#}" : string.Empty)
         }.OfType<LiveCard>());
         RefreshCores(shown);
         RefreshSelectedCard();
@@ -228,7 +234,7 @@ public sealed partial class MainViewModel
         }
 
         LiveFacts = SelectedLiveCard is { } card ? DescribeCard(card.Row).Where(fact => fact.Text.Length > 0).ToArray() : [];
-        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveFacts), nameof(SavesPower) })
+        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(HasCardDetails), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveFacts), nameof(SavesPower) })
         {
             OnPropertyChanged(property);
         }
@@ -250,6 +256,8 @@ public sealed partial class MainViewModel
             CpuCard => sample.CpuUsagePercent,
             TemperatureCard => sample.CpuTemperatureCelsius,
             GpuCard => sample.GpuUsagePercent,
+            DiskCard => sample.DiskSpeed,
+            NetworkCard => sample.NetworkSpeed,
             _ => IsWattsCardOfBattery ? Math.Abs(sample.BatteryPowerWatts ?? 0) : sample.CpuPackagePowerWatts
         }).ToArray();
         yield return new("10 min average", AverageOverTime(known, _sampleSeconds) is { } average ? average.ToString(card.Format) + card.Unit : "");
@@ -270,7 +278,17 @@ public sealed partial class MainViewModel
             case GpuCard:
                 yield return new("Busiest app", TopGpuProcesses.FirstOrDefault(process => process.GpuPercent >= 0.05) is { } busiest ? $"{busiest.Name}, {busiest.GpuDetailText}" : "none");
                 break;
-            default:
+            case DiskCard when _diskAndNetwork.Disk is { } disk:
+                yield return new("Reading", $"{disk.Read:N1} MB/s");
+                yield return new("Writing", $"{disk.Written:N1} MB/s");
+                yield return new("Busiest app", _processStatsService.Usage.GroupBy(process => process.Name).Select(app => (app.Key, Speed: app.Sum(process => process.DiskSpeed))).OrderByDescending(app => app.Speed).FirstOrDefault() is { Speed: >= 0.05 } writer ? $"{writer.Key}, {writer.Speed:N1} MB/s" : "none");
+                break;
+            case NetworkCard when _diskAndNetwork.Network is { } network:
+                yield return new("Download", $"{network.Down:#,0.0#} MB/s");
+                yield return new("Upload", $"{network.Up:#,0.0#} MB/s");
+                yield return new("Mostly through", network.Adapter);
+                break;
+            case WattsCard:
                 yield return new("Health", Battery.BatteryHealth.HealthPercent is { } health ? $"{health:N0}%" : "");
                 yield return new("Charge cycles", Battery.BatteryHealth.CycleCount is { } cycles ? $"{cycles:N0}" : "");
                 break;

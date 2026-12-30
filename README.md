@@ -1,6 +1,6 @@
 # PowerTray
 
-Lightweight Windows tray utility for laptop power, battery, thermal, and process monitoring. It can switch Dell BIOS battery charge settings through Dell Command | Configure `cctk.exe` when Dell hardware/tools are available, and it shows live graphs of battery, CPU, temperature, memory and GPU above a list of every process and what it costs on battery.
+Lightweight Windows tray utility for laptop power, battery, thermal, and process monitoring. It can switch Dell BIOS battery charge settings through Dell Command | Configure `cctk.exe` when Dell hardware/tools are available, and it shows live graphs of battery, CPU, temperature, memory, GPU, disk and network above a list of every process and what it costs on battery.
 
 <img src="assets/main_view.png" alt="PowerTray main dashboard" width="760">
 
@@ -119,15 +119,17 @@ The custom ranges can be changed in Settings.
 Three tabs with a quick bar above them. The window opens on **Live**. You can resize and maximize it, and it remembers its place.
 
 - **Live** has two parts. On top, what the PC does right now, as graphs that glide along:
-  - On the left one card per reading: battery, CPU, temperature, memory and GPU. A card is there only when something reports it. Click one to see it large. The battery card shows the watts of the battery on battery and while charging, and those of the CPU otherwise.
+  - On the left one card per reading: battery, CPU, temperature, memory, GPU, disk and network. A card is there only when something reports it. Click one to see it large. The battery card shows the watts of the battery on battery and while charging, and those of the CPU otherwise.
   - **CPU** has one small graph per processor; *fast* marks the performance cores. *Overall* shows one graph for all.
   - **Battery** also shows the level, the time left, when it will be empty, and where you unplugged. On the charger: whether it charges, and your Dell charge limits as marks on the bar. Point at it for more.
   - **Temperature** has a dashed line at 95 °C. From there on the card says *Too hot*.
+  - **Disk** and **Network** show reading and writing, or download and upload, together in megabytes per second. Network counts only real adapters, because a VPN or a virtual switch sends the same bytes through them again.
   - Switch between the last minute and the last 10 minutes. Point at a large graph for the value at that moment. *Details* opens the page with longer times, where a click on a spike shows its apps.
 - Below that, **every app and its processes**, highest battery use first:
   - Click a column to sort by it, again to turn the order around. The stronger the color, the larger the share. The header has the totals. Filter by name or process number (PID).
   - The arrow opens an app and shows its processes.
   - **Battery** is what the work of the app costs right now, in watts. It uses what PowerTray learned about your PC on battery (see [Learn Now](#learn-now)); until then it goes by the power reading of the CPU. On battery, **You gain** says how much longer the battery would last without the app.
+  - **Disk** is what the app reads from and writes to the disks right now. What Windows takes from memory instead does not count. Network use per app is not shown: Windows does not tell it without an administrator.
   - **Slow down** runs the chosen app in Efficiency mode, **End** ends it after asking, and **History** opens its page with runs, history and test. Double-click and right-click work too. Windows needs an administrator to end some processes, and PowerTray does not end parts of Windows.
   - An app that did something but does not run any more says *ended*.
 
@@ -249,6 +251,7 @@ With both sources off, the app keeps running with Windows fallback stats:
 - Estimated battery time if Windows exposes it
 - CPU usage from Windows system counters
 - Memory totals
+- Disk and network speed
 - Top CPU and memory processes
 
 The app does not fake missing temperature, fan, package-power, or watt values. Unavailable chart panels show unavailable stats until HWiNFO, the built-in sensors, or Windows expose the relevant sensor.

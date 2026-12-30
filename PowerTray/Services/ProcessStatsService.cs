@@ -110,7 +110,7 @@ public sealed class ProcessStatsService
                 ? Math.Clamp((process.CpuTicks - (known ? previous.CpuTicks : 0)) / tickSpan * 100d, 0, 100)
                 : 0;
             processCpu += cpuPercent;
-            ProcessCpuSnapshot snapshot = known ? previous with { CpuTicks = process.CpuTicks } : Identify(process, current);
+            ProcessCpuSnapshot snapshot = known ? previous with { CpuTicks = process.CpuTicks, DiskBytes = process.DiskBytes } : Identify(process, current);
             string name = snapshot.Name;
             current[process.Id] = snapshot;
             gpuUsageByPid.TryGetValue(process.Id, out GpuProcessUsage gpuUsage);
@@ -122,6 +122,8 @@ public sealed class ProcessStatsService
                 GpuPercent = gpuUsage.Percent,
                 GpuEngine = gpuUsage.Engine ?? string.Empty,
                 MemoryBytes = process.MemoryBytes,
+                // shortcut: what a process does between the last reading and its end is not counted, read it from its handle if short jobs matter.
+                DiskSpeed = hasBaseline ? Math.Max(0, process.DiskBytes - (known ? previous.DiskBytes : 0)) / DiskAndNetwork.Megabyte / elapsedSeconds : 0,
                 Started = process.StartFileTime > 0 ? DateTime.FromFileTime(process.StartFileTime) : default,
                 Origin = snapshot.Origin
             });
@@ -518,6 +520,7 @@ public sealed class ProcessStatsService
         return new ProcessCpuSnapshot(
             process.StartFileTime,
             process.CpuTicks,
+            process.DiskBytes,
             isPlainHost && origin.Length > 0 ? $"{name} (from {origin.Split(ProcessUsageInfo.OriginSeparator)[0]})" : name,
             origin,
             isPlainHost || SilentParents.Contains(rawName) || ProcessUsageInfo.IsSystemName(name),
@@ -639,7 +642,7 @@ public sealed class ProcessStatsService
         public ulong ullAvailExtendedVirtual;
     }
 
-    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, string Name, string Origin, bool IsSilent, SafeProcessHandle? Handle);
+    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, string Name, string Origin, bool IsSilent, SafeProcessHandle? Handle);
 
     private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent);
 

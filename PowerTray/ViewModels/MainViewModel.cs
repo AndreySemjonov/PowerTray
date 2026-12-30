@@ -680,7 +680,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsScreenDimmerEnabled => _settingsService.Current.EnableScreenDimmer;
     public bool IsDellRowVisible => IsDellChargeModeAvailable && _settingsService.Current.ShowDellControls;
     public string WindowsThemeToggleToolTip => WindowsThemeService.IsLightMode() ? "Switch Windows to dark mode" : "Switch Windows to light mode";
-    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowMemoryCard: true } or { ShowGpuLane: true };
+    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowMemoryCard: true } or { ShowGpuLane: true } or { ShowDiskCard: true } or { ShowNetworkCard: true };
     public string CctkStatusText => _cctkService.IsConfigured ? "OK" : "missing";
     public string SampleIntervalText => $"Sample {_settingsService.Current.SensorSampleIntervalSeconds}s";
     public string PowerModeText => CurrentWindowsPowerMode is { } mode
@@ -1078,6 +1078,7 @@ public sealed partial class MainViewModel : ObservableObject
         _sensorService.Suspend();
         _processStatsService.Suspend();
         _cpuCores.Reset();
+        _diskAndNetwork.Reset();
         _batteryUsageService.PauseRecording();
         _sleepDrain.Reset();
         _wasOnBattery = false;
@@ -1172,6 +1173,7 @@ public sealed partial class MainViewModel : ObservableObject
                 Stopwatch stepWatch = Stopwatch.StartNew();
                 SensorReadings sensors = _sensorService.Read();
                 IReadOnlyList<double> cores = _cpuCores.Read();
+                _diskAndNetwork.Read();
                 SystemMemoryInfo memory = ProcessStatsService.GetMemoryInfo();
                 if (dashboardVisible)
                 {
@@ -1307,6 +1309,8 @@ public sealed partial class MainViewModel : ObservableObject
                     CpuUsagePercent = sensors.CpuUsagePercent ?? snapshot.ProcessStats?.OverallCpu ?? CpuUsagePercent,
                     GpuUsagePercent = GpuUsagePercent,
                     MemoryPercent = snapshot.Memory.UsedPercent,
+                    DiskSpeed = _diskAndNetwork.Disk?.Total,
+                    NetworkSpeed = _diskAndNetwork.Network?.Total,
                     CorePercents = snapshot.Cores,
                     CpuTemperatureCelsius = sensors.CpuTemperatureCelsius,
                     CpuPackagePowerWatts = sensors.CpuPackagePowerWatts,
@@ -1625,7 +1629,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
             nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
-            nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn)
+            nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn)
         })
         {
             OnPropertyChanged(property);

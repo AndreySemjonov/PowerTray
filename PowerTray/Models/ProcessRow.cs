@@ -11,13 +11,14 @@ public enum ProcessColumn
     Time,
     Cpu,
     Gpu,
-    Memory
+    Memory,
+    Disk
 }
 
-public sealed record ProcessTotals(double Watts, double Cpu, double Gpu, double Memory);
+public sealed record ProcessTotals(double Watts, double Cpu, double Gpu, double Memory, double Disk);
 
 // One line of the process list: an app with all its processes, or one process below it.
-public sealed record ProcessRow(string Key, string Name, int ProcessId, long StartFileTime, int Count, double Watts, TimeSpan ExtraTime, double Cpu, double Gpu, long Memory, ProcessTotals Totals)
+public sealed record ProcessRow(string Key, string Name, int ProcessId, long StartFileTime, int Count, double Watts, TimeSpan ExtraTime, double Cpu, double Gpu, long Memory, double Disk, ProcessTotals Totals)
 {
     private const int HeatSteps = 24;
     // From nothing to strong; the same in both themes.
@@ -46,13 +47,16 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     public string CpuText => Cpu >= 0.05 ? $"{Cpu:N1}%" : "0%";
     public string GpuText => Gpu >= 0.05 ? $"{Gpu:N1}%" : "0%";
     public string MemoryText => Memory > 0 ? AppProcess.FormatMemory(Memory) : string.Empty;
+    public string DiskText => Disk >= 0.05 ? $"{Disk:N1} MB/s" : "0 MB/s";
     public MediaBrush WattsHeat => HeatOf(Watts, Totals.Watts);
     public MediaBrush CpuHeat => HeatOf(Cpu, Totals.Cpu);
     public MediaBrush GpuHeat => HeatOf(Gpu, Totals.Gpu);
     public MediaBrush MemoryHeat => HeatOf(Memory, Totals.Memory);
+    // A little writing goes on all the time: below 1 MB/s together it is no share worth a color.
+    public MediaBrush DiskHeat => HeatOf(Disk, Math.Max(1, Totals.Disk));
 
     // For screen readers.
-    public string Label => $"{Name} {CountText}, {WattsText}, CPU {CpuText}, GPU {GpuText}, {MemoryText}";
+    public string Label => $"{Name} {CountText}, {WattsText}, CPU {CpuText}, GPU {GpuText}, {MemoryText}, disk {DiskText}";
 
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
@@ -77,7 +81,7 @@ public static class ProcessRows
     public static IReadOnlyList<ProcessRow> Build(IReadOnlyList<ProcessUsageInfo> usage, Func<double, double, double> wattsOf, IReadOnlyDictionary<string, TimeSpan> extraTimes, ProcessColumn sort, bool isAscending, string filter, IReadOnlySet<string> expanded, double totalCpu)
     {
         filter = filter.Trim();
-        var totals = new ProcessTotals(wattsOf(totalCpu, usage.Sum(process => process.GpuPercent)), totalCpu, usage.Sum(process => process.GpuPercent), usage.Sum(process => (double)process.MemoryBytes));
+        var totals = new ProcessTotals(wattsOf(totalCpu, usage.Sum(process => process.GpuPercent)), totalCpu, usage.Sum(process => process.GpuPercent), usage.Sum(process => (double)process.MemoryBytes), usage.Sum(process => process.DiskSpeed));
         var rows = new List<ProcessRow>();
         foreach ((ProcessRow app, ProcessUsageInfo[] running) in Sort(usage
             .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
@@ -87,7 +91,7 @@ public static class ProcessRows
                 // Without a start time it has ended since the last reading: its work counts, but nothing runs any more.
                 ProcessUsageInfo[] running = app.Where(process => process.Started != default).ToArray();
                 double cpu = app.Sum(process => process.CpuPercent), gpu = Math.Min(100, app.Sum(process => process.GpuPercent));
-                return (Row: new ProcessRow(app.Key, app.Key, 0, 0, running.Length, wattsOf(cpu, gpu), extraTimes.GetValueOrDefault(app.Key), cpu, gpu, running.Sum(process => process.MemoryBytes), totals)
+                return (Row: new ProcessRow(app.Key, app.Key, 0, 0, running.Length, wattsOf(cpu, gpu), extraTimes.GetValueOrDefault(app.Key), cpu, gpu, running.Sum(process => process.MemoryBytes), app.Sum(process => process.DiskSpeed), totals)
                 {
                     IsExpanded = running.Length > 1 && expanded.Contains(app.Key),
                     Origin = running.Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty
@@ -97,7 +101,7 @@ public static class ProcessRows
             rows.Add(app);
             if (app.IsExpanded)
             {
-                rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", app.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, totals) { Origin = process.Origin }),
+                rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", app.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin }),
                     row => row, sort == ProcessColumn.Time ? ProcessColumn.Watts : sort, isAscending));
             }
         }
@@ -120,6 +124,7 @@ public static class ProcessRows
             ProcessColumn.Time => Math.Floor(rowOf(item).ExtraTime.TotalMinutes),
             ProcessColumn.Cpu => Math.Round(rowOf(item).Cpu, 1),
             ProcessColumn.Gpu => Math.Round(rowOf(item).Gpu, 1),
+            ProcessColumn.Disk => Math.Round(rowOf(item).Disk, 1),
             _ => rowOf(item).Memory >> 20
         };
 

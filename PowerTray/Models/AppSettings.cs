@@ -37,10 +37,13 @@ public sealed class AppSettings
     public bool ShowTemperatureLane { get => _showTemperatureLane ?? ShowCpuGpuUsageTile; set => _showTemperatureLane = value; }
     public bool ShowGpuLane { get => _showGpuLane ?? ShowCpuGpuUsageTile; set => _showGpuLane = value; }
     public bool ShowMemoryCard { get; set; } = true;
+    public bool ShowDiskCard { get; set; } = true;
+    public bool ShowNetworkCard { get; set; } = true;
     // The columns of the process list.
     public bool ShowWattsColumn { get; set; } = true;
     public bool ShowGpuColumn { get; set; } = true;
     public bool ShowMemoryColumn { get; set; } = true;
+    public bool ShowDiskColumn { get; set; } = true;
     // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;

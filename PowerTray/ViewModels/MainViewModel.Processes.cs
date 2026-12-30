@@ -28,6 +28,7 @@ public sealed partial class MainViewModel
     public bool ShowWattsColumn => _settingsService.Current.ShowWattsColumn;
     public bool ShowGpuColumn => _settingsService.Current.ShowGpuColumn;
     public bool ShowMemoryColumn => _settingsService.Current.ShowMemoryColumn;
+    public bool ShowDiskColumn => _settingsService.Current.ShowDiskColumn;
 
     public string ProcessFilter
     {
@@ -134,7 +135,16 @@ public sealed partial class MainViewModel
             : GetAppCosts(now).Where(cost => !ProcessUsageInfo.IsSystemName(cost.Key)).ToDictionary(cost => cost.Key, cost => cost.Value.Time, StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
         IsTimeColumnVisible = extraTimes.Count > 0;
-        ProcessColumn sort = _processSort == ProcessColumn.Time && !IsTimeColumnVisible || _processSort == ProcessColumn.Watts && !ShowWattsColumn ? ProcessColumn.Cpu : _processSort;
+        bool isSortVisible = _processSort switch
+        {
+            ProcessColumn.Watts => ShowWattsColumn,
+            ProcessColumn.Time => IsTimeColumnVisible,
+            ProcessColumn.Gpu => ShowGpuColumn,
+            ProcessColumn.Memory => ShowMemoryColumn,
+            ProcessColumn.Disk => ShowDiskColumn,
+            _ => true
+        };
+        ProcessColumn sort = isSortVisible ? _processSort : ProcessColumn.Cpu;
         IReadOnlyList<ProcessRow> rows = ProcessRows.Build(usage, wattsOf, extraTimes, sort, _isProcessSortAscending, ProcessFilter, _expandedApps, _processesCpuPercent);
         SyncItems(Processes, rows.Select(row => row with
         {
@@ -143,7 +153,7 @@ public sealed partial class MainViewModel
             IsRemembered = IsSlowedOnBattery(row.Name),
             FileName = _processStatsService.FindFileNames(row.Name)
         }).ToArray(), row => row.Key);
-        ProcessTotals totals = rows.Count > 0 ? rows[0].Totals : new ProcessTotals(0, 0, 0, 0);
+        ProcessTotals totals = rows.Count > 0 ? rows[0].Totals : new ProcessTotals(0, 0, 0, 0, 0);
         ProcessHeaders = Enum.GetValues<ProcessColumn>().ToDictionary(column => column.ToString(), column => Header(column, sort, totals));
         int running = usage.Count(process => process.Started != default);
         ProcessListText = _lesson is { } lesson ? $"Learning this PC: {AppUsageRow.FormatMinutes(lesson.Left(now) + TimeSpan.FromMinutes(1))} left. Leave it alone."
@@ -186,6 +196,7 @@ public sealed partial class MainViewModel
             ProcessColumn.Cpu => $"{totals.Cpu:N0}%",
             ProcessColumn.Gpu => GpuUsageText,
             ProcessColumn.Memory => $"{Memory.UsedPercent:N0}%",
+            ProcessColumn.Disk => $"{totals.Disk:N1} MB/s",
             ProcessColumn.Time => "if closed",
             _ => string.Empty
         };

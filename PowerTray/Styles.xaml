@@ -37,6 +37,7 @@
     <Color x:Key="ButtonPanelBgColor">#182027</Color>
     <Color x:Key="GpuAccentColor">#54D6C6</Color>
     <Color x:Key="MemoryAccentColor">#B294FF</Color>
+    <Color x:Key="NetworkAccentColor">#E879DC</Color>
     <Color x:Key="BatteryGraphFillColor">#33F5AA2D</Color>
     <Color x:Key="CpuGraphFillColor">#204AA8FF</Color>
     <Color x:Key="GpuGraphFillColor">#2040A695</Color>
@@ -82,6 +83,7 @@
     <SolidColorBrush x:Key="ButtonPanelBg" Color="{StaticResource ButtonPanelBgColor}" />
     <SolidColorBrush x:Key="GpuAccentBrush" Color="{StaticResource GpuAccentColor}" />
     <SolidColorBrush x:Key="MemoryAccentBrush" Color="{StaticResource MemoryAccentColor}" />
+    <SolidColorBrush x:Key="NetworkAccentBrush" Color="{StaticResource NetworkAccentColor}" />
     <SolidColorBrush x:Key="BatteryGraphFill" Color="{StaticResource BatteryGraphFillColor}" />
     <SolidColorBrush x:Key="CpuGraphFill" Color="{StaticResource CpuGraphFillColor}" />
     <SolidColorBrush x:Key="GpuGraphFill" Color="{StaticResource GpuGraphFillColor}" />

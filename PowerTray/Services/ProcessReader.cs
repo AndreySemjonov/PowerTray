@@ -6,8 +6,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace PowerTray.Services;
 
-// The memory is what only this process uses, the same number as in Task Manager.
-public readonly record struct RawProcess(int Id, int ParentId, string ImageName, long StartFileTime, long CpuTicks, long MemoryBytes, int Threads);
+// The memory is what only this process uses, the same number as in Task Manager. The disk bytes are read and written since it started.
+public readonly record struct RawProcess(int Id, int ParentId, string ImageName, long StartFileTime, long CpuTicks, long MemoryBytes, int Threads, long DiskBytes);
 
 // Reads every process in one Windows call. Process.GetProcesses hides the CPU time of system and other-user processes without admin rights.
 public sealed class ProcessReader
@@ -54,7 +54,8 @@ public sealed class ProcessReader
                     Marshal.ReadInt64(entry, 32),
                     Marshal.ReadInt64(entry, 40) + Marshal.ReadInt64(entry, 48),
                     Marshal.ReadInt64(entry, 8),
-                    Marshal.ReadInt32(entry, 4)));
+                    Marshal.ReadInt32(entry, 4),
+                    ReadDiskBytes(entry)));
             }
 
             int next = Marshal.ReadInt32(entry);
@@ -65,6 +66,14 @@ public sealed class ProcessReader
 
             entry += next;
         }
+    }
+
+    // What really went to and from the disk, not what came from memory. It lies between the threads and the name; older Windows has nothing there.
+    private static long ReadDiskBytes(IntPtr entry)
+    {
+        const int headerSize = 256, threadSize = 80, countersSize = 40;
+        IntPtr counters = entry + headerSize + Marshal.ReadInt32(entry, 4) * threadSize;
+        return Marshal.ReadInt64(entry, 64) - counters.ToInt64() >= countersSize ? Marshal.ReadInt64(counters) + Marshal.ReadInt64(counters, 8) : 0;
     }
 
     // CPU time of the whole computer since boot, summed over all processors, in the same 100 ns ticks as RawProcess.CpuTicks.

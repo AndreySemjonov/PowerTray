@@ -38,9 +38,12 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showTemperatureLane;
     private bool _showGpuLane;
     private bool _showMemoryCard;
+    private bool _showDiskCard;
+    private bool _showNetworkCard;
     private bool _showWattsColumn;
     private bool _showGpuColumn;
     private bool _showMemoryColumn;
+    private bool _showDiskColumn;
     private bool _showBatteryUsageSection;
     private AppTheme _theme;
     private bool _enableScreenDimmer;
@@ -101,9 +104,12 @@ public sealed class SettingsViewModel : ObservableObject
         _showTemperatureLane = settings.ShowTemperatureLane;
         _showGpuLane = settings.ShowGpuLane;
         _showMemoryCard = settings.ShowMemoryCard;
+        _showDiskCard = settings.ShowDiskCard;
+        _showNetworkCard = settings.ShowNetworkCard;
         _showWattsColumn = settings.ShowWattsColumn;
         _showGpuColumn = settings.ShowGpuColumn;
         _showMemoryColumn = settings.ShowMemoryColumn;
+        _showDiskColumn = settings.ShowDiskColumn;
         _showBatteryUsageSection = settings.ShowBatteryUsageSection;
         _showAppsTab = settings.ShowAppsTab;
         _showTopDrain = settings.ShowTopDrain;
@@ -357,6 +363,18 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showMemoryCard, value);
     }
 
+    public bool ShowDiskCard
+    {
+        get => _showDiskCard;
+        set => SetProperty(ref _showDiskCard, value);
+    }
+
+    public bool ShowNetworkCard
+    {
+        get => _showNetworkCard;
+        set => SetProperty(ref _showNetworkCard, value);
+    }
+
     public bool ShowWattsColumn
     {
         get => _showWattsColumn;
@@ -373,6 +391,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _showMemoryColumn;
         set => SetProperty(ref _showMemoryColumn, value);
+    }
+
+    public bool ShowDiskColumn
+    {
+        get => _showDiskColumn;
+        set => SetProperty(ref _showDiskColumn, value);
     }
 
     public bool ShowBatteryUsageSection
@@ -680,9 +704,12 @@ public sealed class SettingsViewModel : ObservableObject
             ShowTemperatureLane = ShowTemperatureLane,
             ShowGpuLane = ShowGpuLane,
             ShowMemoryCard = ShowMemoryCard,
+            ShowDiskCard = ShowDiskCard,
+            ShowNetworkCard = ShowNetworkCard,
             ShowWattsColumn = ShowWattsColumn,
             ShowGpuColumn = ShowGpuColumn,
             ShowMemoryColumn = ShowMemoryColumn,
+            ShowDiskColumn = ShowDiskColumn,
             DashboardPlace = _settingsService.Current.DashboardPlace,
             ShowBatteryUsageSection = ShowBatteryUsageSection,
             DashboardWindowBehavior = _settingsService.Current.DashboardWindowBehavior,

@@ -147,6 +147,12 @@
                     <DataTrigger Binding="{Binding Row.Kind}" Value="GPU">
                         <Setter Property="BorderBrush" Value="{DynamicResource GpuAccentBrush}" />
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding Row.Kind}" Value="Disk">
+                        <Setter Property="BorderBrush" Value="{DynamicResource GoodAccentBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Row.Kind}" Value="Network">
+                        <Setter Property="BorderBrush" Value="{DynamicResource NetworkAccentBrush}" />
+                    </DataTrigger>
                 </Style.Triggers>
             </Style>
             <Style x:Key="ListButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -436,7 +442,7 @@
                     <RowDefinition>
                         <RowDefinition.Style>
                             <Style TargetType="RowDefinition">
-                                <Setter Property="Height" Value="10*" />
+                                <Setter Property="Height" Value="11*" />
                                 <Setter Property="MinHeight" Value="250" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsDashboardGraphRowVisible}" Value="False">
@@ -478,7 +484,7 @@
                                 <Setter Property="Template">
                                     <Setter.Value>
                                         <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="Card" Height="58" Margin="0,0,0,4" Padding="7,6,8,6" CornerRadius="7" BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
+                                            <Border x:Name="Card" Height="44" Margin="0,0,0,2" Padding="5,3,8,3" CornerRadius="7" BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
                                                 <ContentPresenter />
                                             </Border>
                                             <ControlTemplate.Triggers>
@@ -532,7 +538,7 @@
                                 <TextBlock Text="{Binding SelectedLiveCard.Row.Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding SelectedLiveCard.Row.ValueText}" Foreground="{Binding BorderBrush, ElementName=LargeGraph}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0" />
                                 <TextBlock Text="{Binding CoreScaleText}" Visibility="{Binding AreCoresVisible, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="12,2,0,0" />
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0">
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0" Visibility="{Binding HasCardDetails, Converter={StaticResource Vis}}">
                                     <Hyperlink Command="{Binding ShowCardDetailsCommand}" Foreground="{DynamicResource AccentBrush}" TextDecorations="None" ToolTip="Earlier times, and what was busy then.">Details</Hyperlink>
                                 </TextBlock>
                                 <ListBox DockPanel.Dock="Right" Style="{StaticResource SegmentListStyle}" SelectedIndex="{Binding LivePeriodIndex}" VerticalAlignment="Center" AutomationProperties.Name="Time shown">
@@ -634,6 +640,7 @@
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="76" Content="{Binding ProcessHeaders[Cpu]}" CommandParameter="Cpu" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="76" Content="{Binding ProcessHeaders[Gpu]}" CommandParameter="Gpu" Visibility="{Binding ShowGpuColumn, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="90" Content="{Binding ProcessHeaders[Memory]}" CommandParameter="Memory" ToolTip="What only this app uses. The total also counts Windows itself." Visibility="{Binding ShowMemoryColumn, Converter={StaticResource Vis}}" />
+                                <Button Style="{StaticResource ColumnHeaderStyle}" Width="90" Content="{Binding ProcessHeaders[Disk]}" CommandParameter="Disk" ToolTip="What it reads from and writes to the disks right now." Visibility="{Binding ShowDiskColumn, Converter={StaticResource Vis}}" />
                             </StackPanel>
                             <Button Style="{StaticResource ColumnHeaderStyle}" HorizontalAlignment="Left" Padding="46,0,8,0" Content="{Binding ProcessHeaders[Name]}" CommandParameter="Name" />
                         </DockPanel>
@@ -680,6 +687,9 @@
                                             </Border>
                                             <Border Style="{StaticResource HeatCellStyle}" Width="90" Background="{Binding Row.MemoryHeat}" Visibility="{Binding DataContext.ShowMemoryColumn, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Vis}}">
                                                 <TextBlock Text="{Binding Row.MemoryText}" FontSize="12" />
+                                            </Border>
+                                            <Border Style="{StaticResource HeatCellStyle}" Width="90" Background="{Binding Row.DiskHeat}" Visibility="{Binding DataContext.ShowDiskColumn, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Vis}}">
+                                                <TextBlock Text="{Binding Row.DiskText}" FontSize="12" />
                                             </Border>
                                         </StackPanel>
                                         <Button x:Name="Chevron" Style="{StaticResource ChevronStyle}" Command="{Binding DataContext.ExpandProcessCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding Row}" />

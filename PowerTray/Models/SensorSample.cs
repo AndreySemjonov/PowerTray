@@ -6,6 +6,9 @@ public sealed class SensorSample
     public double CpuUsagePercent { get; init; }
     public double? GpuUsagePercent { get; init; }
     public double? MemoryPercent { get; init; }
+    // Both directions together, in megabytes per second.
+    public double? DiskSpeed { get; init; }
+    public double? NetworkSpeed { get; init; }
     // Of every processor by itself.
     public IReadOnlyList<double> CorePercents { get; init; } = [];
     public double? CpuTemperatureCelsius { get; init; }
