@@ -1210,6 +1210,8 @@
                                                           MaxPoints="{Binding UsageSlotCount}"
                                                           TimeLabels="{Binding UsageTimeLabels}"
                                                           BreakAtGaps="True"
+                                                          OverlayValues="{Binding UsageAppValues}"
+                                                          OverlayStroke="{DynamicResource ThermalAccentBrush}"
                                                           Selection="{Binding UsageSelection}"
                                                           SelectCommand="{Binding SelectUsageRangeCommand}"
                                                           Cursor="Cross"
@@ -1309,22 +1311,53 @@
                                     <ItemsControl ItemsSource="{Binding UsageApps}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Grid Margin="0,0,4,9" ToolTip="{Binding ToolTipText}">
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                    </Grid.RowDefinitions>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding ShareText}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="6,0,0,0" />
-                                                    <TextBlock Grid.Row="1" Text="{Binding CpuText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,3" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding EnergyText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" HorizontalAlignment="Right" Margin="6,1,0,3" />
-                                                    <ProgressBar Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource MiniBarStyle}" Value="{Binding BarPercent}" Maximum="100" Height="4" Foreground="{DynamicResource AccentBrush}" />
-                                                </Grid>
+                                                <Button Margin="0,0,4,9"
+                                                        ToolTip="{Binding Row.ToolTipText}"
+                                                        AutomationProperties.Name="{Binding Row.NameText}"
+                                                        Command="{Binding DataContext.SelectUsageAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding Row}"
+                                                        ContextMenuOpening="UsageApp_ContextMenuOpening">
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu />
+                                                    </Button.ContextMenu>
+                                                    <Button.Style>
+                                                        <Style TargetType="Button">
+                                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter Property="Cursor" Value="Hand" />
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="Button">
+                                                                        <Grid Background="Transparent">
+                                                                            <Grid.RowDefinitions>
+                                                                                <RowDefinition Height="Auto" />
+                                                                                <RowDefinition Height="Auto" />
+                                                                                <RowDefinition Height="Auto" />
+                                                                            </Grid.RowDefinitions>
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="*" />
+                                                                                <ColumnDefinition Width="Auto" />
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <TextBlock x:Name="AppName" Text="{Binding Row.NameText}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                                            <TextBlock Grid.Column="1" Text="{Binding Row.ShareText}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="6,0,0,0" />
+                                                                            <TextBlock Grid.Row="1" Text="{Binding Row.CpuText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,3" TextTrimming="CharacterEllipsis" />
+                                                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Row.EnergyText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" HorizontalAlignment="Right" Margin="6,1,0,3" />
+                                                                            <ProgressBar Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource MiniBarStyle}" Value="{Binding Row.BarPercent, Mode=OneWay}" Maximum="100" Height="4" Foreground="{TemplateBinding Foreground}" />
+                                                                        </Grid>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter TargetName="AppName" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                                            </Trigger>
+                                                                            <DataTrigger Binding="{Binding Row.IsSelected}" Value="True">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
+                                                                                <Setter TargetName="AppName" Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
+                                                                            </DataTrigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -1340,7 +1373,7 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Text="GPU Apps Now" Foreground="{DynamicResource GpuAccentBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                            <TextBlock Text="GPU Apps" Foreground="{DynamicResource GpuAccentBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Top" />
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <ScrollViewer.Resources>
                                     <Style TargetType="{x:Type ScrollBar}">
@@ -1375,19 +1408,19 @@
                                     </Style>
                                 </ScrollViewer.Resources>
                                 <StackPanel>
-                                    <TextBlock Text="{Binding TopGpuUsageEmptyText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                    <ItemsControl ItemsSource="{Binding TopGpuProcesses}">
+                                    <TextBlock Text="{Binding UsageGpuEmptyText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <ItemsControl ItemsSource="{Binding UsageGpuApps}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Grid Margin="0,0,4,12" ToolTip="{Binding ResourceImpactToolTip}">
+                                                <Grid Margin="0,0,4,12" ToolTip="{Binding Row.Name}">
                                                     <Grid.RowDefinitions>
                                                         <RowDefinition Height="Auto" />
                                                         <RowDefinition Height="Auto" />
                                                         <RowDefinition Height="Auto" />
                                                     </Grid.RowDefinitions>
-                                                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Grid.Row="1" Text="{Binding GpuDetailText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,3" />
-                                                    <ProgressBar Grid.Row="2" Style="{StaticResource MiniBarStyle}" Value="{Binding GpuPercent}" Maximum="100" Height="5" Foreground="{DynamicResource GpuAccentBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Row.Name}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Row="1" Text="{Binding Row.CpuText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,3" />
+                                                    <ProgressBar Grid.Row="2" Style="{StaticResource MiniBarStyle}" Value="{Binding Row.BarPercent, Mode=OneWay}" Maximum="100" Height="5" Foreground="{DynamicResource GpuAccentBrush}" VerticalAlignment="Center" />
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>

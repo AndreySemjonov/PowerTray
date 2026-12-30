@@ -18,13 +18,23 @@ public sealed class BatteryUsageService
     private static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(5);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly string _historyPath = Path.Combine(LogService.AppDataRoot, "battery-usage-history.json");
+    // Totals only; versions before 0.9.8 kept the samples in this file too.
+    private readonly string _historyPath;
+    private readonly JsonLinesFile<BatteryUsageSample> _samplesFile;
+    private DateTimeOffset _lastSavedSample = DateTimeOffset.MinValue;
     private BatteryUsageState _state = new();
     private bool _loaded;
     private DateTimeOffset _lastSave = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastRecordTime;
     private bool _recordingPaused;
     private readonly object _sync = new();
+
+    public BatteryUsageService(string? dataFolder = null)
+    {
+        dataFolder ??= LogService.AppDataRoot;
+        _historyPath = Path.Combine(dataFolder, "battery-usage-history.json");
+        _samplesFile = new JsonLinesFile<BatteryUsageSample>(Path.Combine(dataFolder, "battery-usage-samples.jsonl"), JsonOptions);
+    }
 
     public BatteryUsageSnapshot Record(BatteryStatus battery, DateTime selectedDate, WindowsPowerMode? powerMode)
     {
@@ -87,10 +97,21 @@ public sealed class BatteryUsageService
             if (File.Exists(_historyPath))
             {
                 _state = JsonSerializer.Deserialize<BatteryUsageState>(File.ReadAllText(_historyPath), JsonOptions) ?? new BatteryUsageState();
-                DateTimeOffset cutoff = DateTimeOffset.Now.AddDays(-RetentionDays);
-                _state.Samples = _state.Samples.Where(s => s.Timestamp >= cutoff).ToList();
-                _state.Samples.Sort((left, right) => left.Timestamp.CompareTo(right.Timestamp));
             }
+
+            bool fromOldFile = !_samplesFile.Exists;
+            DateTimeOffset cutoff = DateTimeOffset.Now.AddDays(-RetentionDays);
+            _state.Samples = (fromOldFile ? _state.Samples : _samplesFile.Load())
+                .Where(sample => sample.Timestamp >= cutoff)
+                .OrderBy(sample => sample.Timestamp)
+                .ToList();
+            if (fromOldFile)
+            {
+                // Before the next save drops them from the old file.
+                _samplesFile.Rewrite(_state.Samples);
+            }
+
+            _lastSavedSample = _state.Samples.Count > 0 ? _state.Samples[^1].Timestamp : DateTimeOffset.MinValue;
         }
         catch (Exception ex)
         {
@@ -418,8 +439,24 @@ public sealed class BatteryUsageService
 
         try
         {
-            Directory.CreateDirectory(LogService.AppDataRoot);
-            SettingsService.WriteAllTextAtomic(_historyPath, JsonSerializer.Serialize(_state, JsonOptions));
+            // The last sample is still being updated until its minute is over.
+            BatteryUsageSample[] added = _state.Samples
+                .SkipLast(force ? 0 : 1)
+                .Where(sample => sample.Timestamp > _lastSavedSample)
+                .ToArray();
+            _samplesFile.Append(added, _state.Samples);
+            if (added.Length > 0)
+            {
+                _lastSavedSample = added[^1].Timestamp;
+            }
+
+            SettingsService.WriteAllTextAtomic(_historyPath, JsonSerializer.Serialize(new BatteryUsageState
+            {
+                SessionStart = _state.SessionStart,
+                ActiveSeconds = _state.ActiveSeconds,
+                IdleSeconds = _state.IdleSeconds,
+                LastFullChargeCapacityMilliWattHours = _state.LastFullChargeCapacityMilliWattHours
+            }, JsonOptions));
             _lastSave = now;
         }
         catch (Exception ex)

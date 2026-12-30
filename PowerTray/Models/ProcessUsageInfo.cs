@@ -36,7 +36,8 @@ public sealed class ProcessUsageInfo
         ? GpuText
         : $"{GpuText} · {GpuEngine}";
     public string EnergyText => $"{EstimatedEnergyPercent:N1}%";
-    public bool IsSystemProcess => SystemProcessNames.Contains(Name);
+    public bool IsSystemProcess => IsSystemName(Name);
+    public static bool IsSystemName(string name) => SystemProcessNames.Contains(name);
     public string ResourceImpactBadgeText => IsSystemProcess ? "System" : "CPU";
     public string ResourceImpactText => $"{EstimatedEnergyImpactBarPercent:N0}";
     public string EstimatedDrainShareText => EstimatedEnergyPercent > 0.05

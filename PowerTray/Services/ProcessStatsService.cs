@@ -9,7 +9,6 @@ namespace PowerTray.Services;
 
 public sealed class ProcessStatsService
 {
-    private const double MaxProcessAttributedDrainShare = 0.85;
     private const string GpuEngineCategoryName = "GPU Engine";
     private static readonly Regex PythonExecutable = new(@"^pythonw?[\d.]*$", RegexOptions.IgnoreCase);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -27,19 +26,22 @@ public sealed class ProcessStatsService
     private bool _gpuCountersUnavailableLogged;
     private bool? _lastPluggedIn;
 
-    private string EnergyHistoryPath => Path.Combine(LogService.AppDataRoot, "energy-history.json");
+    private readonly string _dataFolder;
+
+    private string EnergyHistoryPath => Path.Combine(_dataFolder, "energy-history.json");
 
     public AppUsageHistoryService UsageHistory { get; }
 
-    public ProcessStatsService(string? usageHistoryPath = null)
+    public ProcessStatsService(string? dataFolder = null)
     {
-        UsageHistory = new AppUsageHistoryService(usageHistoryPath);
+        _dataFolder = dataFolder ?? LogService.AppDataRoot;
+        UsageHistory = new AppUsageHistoryService(_dataFolder);
     }
 
     public void Suspend()
     {
         _previousGpuSamples = null;
-        _previousProcesses.Clear();
+        _previousProcesses = [];
     }
 
     public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery, double? gpuPercent)
@@ -119,12 +121,18 @@ public sealed class ProcessStatsService
         double drainWattHours = !battery.IsPluggedIn && battery.ChargeRateWatts is < -0.05
             ? -battery.ChargeRateWatts.Value * seconds / 3600d
             : 0;
-        string? topGpuApp = usage.Where(process => process.GpuPercent >= 0.05).MaxBy(process => process.GpuPercent)?.Name;
-        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, topGpuApp, drainWattHours, drainWattHours * CpuDrainShare(overallCpu), apps);
+        Dictionary<string, double> gpuApps = usage
+            .Where(process => process.GpuPercent > 0)
+            .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(app => app.Key, app => Math.Min(100, app.Sum(process => process.GpuPercent)) * seconds, StringComparer.OrdinalIgnoreCase);
+        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps);
     }
 
-    // shortcut: a rule of thumb (2% of the drain per 1% CPU, at most 85%), replace it if a laptop reports CPU package watts without admin rights.
-    public static double CpuDrainShare(double overallCpu) => Math.Clamp(overallCpu / 50d, 0.05, MaxProcessAttributedDrainShare);
+    // The running processes behind one name in the lists, with their start time because Windows reuses process numbers.
+    public IReadOnlyList<(int Id, long StartFileTime)> FindProcesses(string name) => _previousProcesses
+        .Where(process => process.Value.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+        .Select(process => (process.Key, process.Value.StartFileTime))
+        .ToArray();
 
     private Dictionary<int, GpuProcessUsage> SampleGpuUsageByPid()
     {
@@ -272,7 +280,7 @@ public sealed class ProcessStatsService
         if (battery.ChargeRateWatts is < -0.05)
         {
             double sampleMilliWattHours = Math.Abs(battery.ChargeRateWatts.Value) * elapsedSeconds / 3600d * 1000d;
-            sampleScore = sampleMilliWattHours * CpuDrainShare(totalCpu);
+            sampleScore = sampleMilliWattHours * UsageHistory.DrainModel.CpuShare(totalCpu, -battery.ChargeRateWatts.Value);
         }
         else
         {
@@ -372,7 +380,7 @@ public sealed class ProcessStatsService
 
         try
         {
-            Directory.CreateDirectory(LogService.AppDataRoot);
+            Directory.CreateDirectory(_dataFolder);
             SettingsService.WriteAllTextAtomic(EnergyHistoryPath, JsonSerializer.Serialize(_energyState, JsonOptions));
             _lastEnergySave = now;
         }

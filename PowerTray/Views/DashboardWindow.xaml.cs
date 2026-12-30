@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using PowerTray.Models;
 using PowerTray.ViewModels;
 
 namespace PowerTray.Views;
@@ -168,6 +169,26 @@ public partial class DashboardWindow : Window
             return;
         }
 
+        OpenContextMenu(element);
+    }
+
+    private void UsageApp_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { DataContext: AppUsageItem { Row: { IsApp: true } app } } element || element.ContextMenu is null)
+        {
+            return;
+        }
+
+        // The menu keeps the app it was opened for, also when the list changes order below it.
+        element.ContextMenu.Items.Clear();
+        element.ContextMenu.Items.Add(new MenuItem
+        {
+            Header = app.IsEfficient ? $"Turn off Efficiency mode for {app.Name}" : $"Efficiency mode for {app.Name}",
+            ToolTip = "Runs the app slower to save battery, until it closes or PowerTray closes.",
+            Command = _viewModel.ToggleEfficiencyModeCommand,
+            CommandParameter = app
+        });
         OpenContextMenu(element);
     }
 

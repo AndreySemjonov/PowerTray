@@ -7,8 +7,16 @@ public sealed record GraphSelection(int First, int Last);
 
 public sealed record AppUsageRow(string Name, double AveragePercent, double MaxPercent, TimeSpan ActiveTime, double WattHours, double SharePercent, double BarPercent, bool IsApp)
 {
+    // The same app one week earlier; null when there is nothing to compare with.
+    public AppUsageRow? LastWeek { get; init; }
+    public bool IsSelected { get; init; }
+    public bool IsEfficient { get; init; }
+
+    public string NameText => IsEfficient ? $"{Name} (eco)" : Name;
+
     public string CpuText => AveragePercent <= 0
         ? "Screen, Wi-Fi, GPU, idle"
+        : LastWeek is not null ? $"Avg {AveragePercent:N1}%, before {LastWeek.AveragePercent:N1}%"
         : IsApp ? $"Avg {AveragePercent:N1}% | Max {MaxPercent:N0}%" : $"Avg {AveragePercent:N1}%";
 
     public string EnergyText => WattHours >= 0.005 ? $"~{WattHours:N2} Wh" : string.Empty;
@@ -22,7 +30,9 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         IsApp ? $"Highest CPU: {MaxPercent:N1}%" : null,
         IsApp ? $"Time above 1% CPU: {FormatDuration(ActiveTime)}" : null,
         WattHours > 0 ? $"Estimated battery use: {WattHours:N2} Wh" : null,
-        "Battery use is estimated from CPU use: good for ranking apps, not an exact measurement."
+        LastWeek is not null ? $"The 7 days before: {LastWeek.AveragePercent:N1}% average CPU, {LastWeek.WattHours:N2} Wh" : null,
+        WattHours > 0 ? "Battery use is estimated from CPU use: good for ranking apps, not an exact measurement." : null,
+        IsApp ? "Click to show this app on the graph. Right-click for Efficiency mode." : null
     }.Where(line => line is not null));
 
     public static string FormatDuration(TimeSpan value) =>

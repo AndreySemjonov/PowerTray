@@ -39,6 +39,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableScreenDimmer;
     private bool _extendBrightnessKeysWithDimmer;
     private int _drainAlertWatts;
+    private int _appDrainAlertPercent;
     private bool _enableChargerAlert;
     private string _status = string.Empty;
 
@@ -76,6 +77,7 @@ public sealed class SettingsViewModel : ObservableObject
         _enableScreenDimmer = settings.EnableScreenDimmer;
         _extendBrightnessKeysWithDimmer = settings.ExtendBrightnessKeysWithDimmer;
         _drainAlertWatts = settings.DrainAlertWatts;
+        _appDrainAlertPercent = settings.AppDrainAlertPercent;
         _enableChargerAlert = settings.EnableChargerAlert;
 
         BrowseCommand = new RelayCommand(Browse);
@@ -313,6 +315,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _drainAlertWatts, value);
     }
 
+    public int AppDrainAlertPercent
+    {
+        get => _appDrainAlertPercent;
+        set => SetProperty(ref _appDrainAlertPercent, value);
+    }
+
     public bool EnableChargerAlert
     {
         get => _enableChargerAlert;
@@ -381,6 +389,12 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (AppDrainAlertPercent is < 0 or > 100)
+        {
+            Status = "App alert must be 0 (off) or 1-100% CPU.";
+            return;
+        }
+
         string encryptedBiosSetupPassword = _settingsService.Current.EncryptedBiosSetupPassword;
         if (!string.IsNullOrEmpty(BiosSetupPassword))
         {
@@ -428,6 +442,7 @@ public sealed class SettingsViewModel : ObservableObject
             ScreenDimmerLevel = _settingsService.Current.ScreenDimmerLevel,
             ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
             DrainAlertWatts = DrainAlertWatts,
+            AppDrainAlertPercent = AppDrainAlertPercent,
             EnableChargerAlert = EnableChargerAlert,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode
         };

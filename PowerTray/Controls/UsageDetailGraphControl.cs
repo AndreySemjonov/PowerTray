@@ -81,6 +81,14 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         DependencyProperty.Register(nameof(BreakAtGaps), typeof(bool), typeof(UsageDetailGraphControl),
             new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty OverlayValuesProperty =
+        DependencyProperty.Register(nameof(OverlayValues), typeof(IEnumerable<double?>), typeof(UsageDetailGraphControl),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty OverlayStrokeProperty =
+        DependencyProperty.Register(nameof(OverlayStroke), typeof(MediaBrush), typeof(UsageDetailGraphControl),
+            new FrameworkPropertyMetadata(MediaBrushes.Orange, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty SelectionProperty =
         DependencyProperty.Register(nameof(Selection), typeof(GraphSelection), typeof(UsageDetailGraphControl),
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -104,6 +112,19 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     {
         get => (bool)GetValue(BreakAtGapsProperty);
         set => SetValue(BreakAtGapsProperty, value);
+    }
+
+    // A second line on the same scale, for example one app out of the total.
+    public IEnumerable<double?>? OverlayValues
+    {
+        get => (IEnumerable<double?>?)GetValue(OverlayValuesProperty);
+        set => SetValue(OverlayValuesProperty, value);
+    }
+
+    public MediaBrush OverlayStroke
+    {
+        get => (MediaBrush)GetValue(OverlayStrokeProperty);
+        set => SetValue(OverlayStrokeProperty, value);
     }
 
     public GraphSelection? Selection
@@ -291,7 +312,16 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         foreach (IReadOnlyList<(int Index, WindowsPoint Point, double Value)> run in SplitAtGaps(points))
         {
             DrawArea(drawingContext, run, zeroY, areaBrush);
-            DrawLine(drawingContext, run);
+            DrawLine(drawingContext, run, Stroke);
+        }
+
+        if (OverlayValues?.TakeLast(maxPoints).ToArray() is { Length: > 0 } overlay)
+        {
+            var overlayPoints = BuildPoints(SmoothLine ? SmoothValues(overlay) : overlay, 0, maxPoints, scale, Layout.LeftPadding, Layout.TopPadding, plotWidth, plotHeight);
+            foreach (IReadOnlyList<(int Index, WindowsPoint Point, double Value)> run in SplitAtGaps(overlayPoints))
+            {
+                DrawLine(drawingContext, run, OverlayStroke);
+            }
         }
 
         DrawPeaks(drawingContext, points, bounds, textBrush, tooltipBrush);
@@ -395,7 +425,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         return fallback;
     }
 
-    private void DrawLine(DrawingContext context, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points)
+    private void DrawLine(DrawingContext context, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points, MediaBrush stroke)
     {
         var geometry = new StreamGeometry();
         using StreamGeometryContext stream = geometry.Open();
@@ -403,7 +433,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         AppendLineSegments(stream, points);
 
         geometry.Freeze();
-        context.DrawGeometry(null, CreateCurvePen(Stroke), geometry);
+        context.DrawGeometry(null, CreateCurvePen(stroke), geometry);
     }
 
     private void AppendLineSegments(StreamGeometryContext stream, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points)

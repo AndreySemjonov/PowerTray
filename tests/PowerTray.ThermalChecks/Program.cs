@@ -222,40 +222,115 @@ Expect("every process is readable without admin rights", new ProcessReader().Rea
 
 DateTimeOffset minute0 = new DateTimeOffset(DateTimeOffset.Now.UtcTicks / TimeSpan.TicksPerMinute * TimeSpan.TicksPerMinute, TimeSpan.Zero).AddMinutes(-30);
 UsageSlice Slice(double startSeconds, double seconds, bool battery, double a, double b, double other) => new(
-    minute0.AddSeconds(startSeconds), seconds, battery, a + b + other, 5, null, battery ? 1 : 0, battery ? 0.4 : 0,
-    new() { ["A"] = a * seconds, ["B"] = b * seconds, [AppUsageHistoryService.OtherName] = other * seconds });
+    minute0.AddSeconds(startSeconds), seconds, battery, a + b + other, 5, battery ? 1 : 0,
+    new() { ["A"] = a * seconds, ["B"] = b * seconds, [AppUsageHistoryService.OtherName] = other * seconds }, new() { ["A"] = 4 * seconds, ["B"] = 1 * seconds });
 UsageSlice[] slices = [Slice(0, 60, false, 30, 10, 0), Slice(60, 60, true, 5, 30, 5)];
-AppUsageReport whole = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: false);
+AppUsageReport whole = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: false, DrainModel.Empty);
 Expect("app list adds up to the graph", Math.Abs(whole.Rows.Sum(r => r.AveragePercent) - 40) < 0.01 && Math.Abs(whole.Rows.Sum(r => r.SharePercent) - 100) < 0.01);
 Expect("busiest app first, other last", whole.Rows[0].Name == "B" && whole.Rows[0].MaxPercent == 30 && whole.Rows[^1].Name == AppUsageHistoryService.OtherName);
-AppUsageReport half = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddSeconds(90), batteryOnly: false);
+AppUsageReport half = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddSeconds(90), batteryOnly: false, DrainModel.Empty);
 Expect("a selection counts only its part of a minute", half.Rows[0].Name == "A" && Math.Abs(half.Rows[0].AveragePercent - (30 * 60 + 5 * 30) / 90d) < 0.01 && half.Duration == TimeSpan.FromSeconds(90));
-AppUsageReport onBattery = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: true);
-Expect("battery view splits the measured drain", onBattery.Rows[0].Name == "B" && Math.Abs(onBattery.Rows[0].WattHours - 0.3) < 0.001 && Math.Abs(onBattery.Rows.Sum(r => r.WattHours) - 1) < 0.001 && Math.Abs(onBattery.Rows[^1].WattHours - 0.6) < 0.001);
-Expect("no battery time gives an empty list", AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(1), batteryOnly: true).Rows.Count == 0);
+AppUsageReport onBattery = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: true, DrainModel.Empty);
+Expect("battery view splits the measured drain", onBattery.Rows[0].Name == "B" && Math.Abs(onBattery.Rows[0].WattHours - 0.6) < 0.001 && Math.Abs(onBattery.Rows.Sum(r => r.WattHours) - 1) < 0.001 && Math.Abs(onBattery.Rows[^1].WattHours - 0.2) < 0.001);
+Expect("no battery time gives an empty list", AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(1), batteryOnly: true, DrainModel.Empty).Rows.Count == 0);
 SensorSample?[] slots = AppUsageHistoryService.BuildSlots([slices[0], Slice(180, 60, true, 1, 1, 0)], minute0, TimeSpan.FromSeconds(30), 8);
 Expect("graph slots: averages, names and empty gaps", slots.Select(s => s?.CpuUsagePercent).SequenceEqual(new double?[] { 40, 40, null, null, null, null, 2, 2 }) && slots[0]!.TopCpuProcessName == "A");
 Expect("dragging backwards selects the same slots", PowerTray.Controls.UsageDetailGraphControl.SelectionBetween(400, 100, 549, 11) == new GraphSelection(2, 8) &&
     PowerTray.Controls.UsageDetailGraphControl.SelectionBetween(-50, 900, 549, 11) == new GraphSelection(0, 10));
 
-string usagePath = Path.Combine(Path.GetTempPath(), "PowerTrayUsage-" + Guid.NewGuid().ToString("N") + ".jsonl");
+Expect("one app's line follows its own CPU", AppUsageHistoryService.BuildAppSlots(slices, minute0, TimeSpan.FromSeconds(60), 3, "B").SequenceEqual(new double?[] { 10, 30, null }));
+IReadOnlyList<AppUsageRow> gpuRows = AppUsageHistoryService.BuildGpuRows(slices, minute0, minute0.AddMinutes(2), batteryOnly: false);
+Expect("GPU apps are ranked for the chosen time", gpuRows.Select(r => r.Name).SequenceEqual(["A", "B"]) && Math.Abs(gpuRows[0].AveragePercent - 4) < 0.001 && Math.Abs(gpuRows[0].SharePercent - 80) < 0.001);
+
+DrainModel drain = DrainModel.Empty;
+var random = new Random(1);
+for (int i = 0; i < 100; i++) AddDrain(i % 40);
+Expect("too little time on battery: rule of thumb", drain.Learned() is null && drain.CpuShare(20, 20) == 0.4);
+for (int i = 0; i < 200; i++) AddDrain(i % 40);
+Expect("learns idle watts and watts per CPU percent", drain.Learned() is { } learned && Math.Abs(learned.IdleWatts - 8) < 0.5 && Math.Abs(learned.WattsPerCpuPercent - 0.5) < 0.03 && Math.Abs(drain.CpuShare(20, 18) - 10 / 18d) < 0.03);
+DrainModel steady = Enumerable.Range(0, 300).Aggregate(DrainModel.Empty, (model, i) => model.Add(10 + i % 2, 12));
+DrainModel backwards = Enumerable.Range(0, 300).Aggregate(DrainModel.Empty, (model, i) => model.Add(i % 40, 30 - 0.5 * (i % 40)));
+Expect("steady or senseless readings are not learned from", steady.Learned() is null && backwards.Learned() is null);
+void AddDrain(double cpu) => drain = drain.Add(cpu, 8 + 0.5 * cpu + (random.NextDouble() - 0.5) * 4);
+
+UsageSlice[] busy = Enumerable.Range(0, 10).Select(i => Slice(i * 60, 60, true, 35, 2, 1)).ToArray();
+DateTimeOffset busyEnd = minute0.AddMinutes(10);
+Expect("alert names the app that keeps the CPU busy", AppDrainAlertRules.Check(busy, busyEnd, 20, DrainModel.Empty) is { Name: "A" } alert && AppDrainAlertRules.Describe(alert).StartsWith("A has averaged 35% CPU for 10 min on battery"));
+Expect("no app alert below the limit, on the charger or after a short time",
+    AppDrainAlertRules.Check(busy, busyEnd, 40, DrainModel.Empty) is null &&
+    AppDrainAlertRules.Check([.. busy[..9], Slice(540, 60, false, 35, 2, 1)], busyEnd, 20, DrainModel.Empty) is null &&
+    AppDrainAlertRules.Check(busy[..5], busyEnd, 20, DrainModel.Empty) is null);
+
+string dataFolder = Path.Combine(Path.GetTempPath(), "PowerTrayUsage-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(dataFolder);
 try
 {
-    var usageHistory = new AppUsageHistoryService(usagePath);
+    string usagePath = Path.Combine(dataFolder, "app-usage-history.jsonl");
+    var usageHistory = new AppUsageHistoryService(dataFolder);
     for (int i = 0; i < 12; i++) usageHistory.Record(Slice(i * 10, 10, i >= 9, 20, 0.01, 0));
     usageHistory.Flush();
     File.AppendAllText(usagePath, "{\"Start\":\"2026-");
-    var reopened = new AppUsageHistoryService(usagePath);
+    var reopened = new AppUsageHistoryService(dataFolder);
     IReadOnlyList<UsageSlice> saved = reopened.GetSlices(minute0.AddHours(-1));
     Expect("minutes survive a restart and a cut-off line", saved.Count == 3 && saved.Sum(s => s.Seconds) == 120 && saved.Select(s => s.OnBattery).SequenceEqual([false, false, true]));
     Expect("tiny apps are saved as other without losing CPU time", !saved[0].AppCpuSeconds.ContainsKey("B") && Math.Abs(saved.Sum(s => s.AppCpuSeconds.Values.Sum()) - 120 * 20.01) < 0.1);
     reopened.Record(Slice(300, 10, false, 1, 1, 0));
     reopened.Flush();
-    Expect("saving after a cut-off line keeps both", new AppUsageHistoryService(usagePath).GetSlices(minute0.AddHours(-1)).Count == 4);
+    Expect("saving after a cut-off line keeps both", new AppUsageHistoryService(dataFolder).GetSlices(minute0.AddHours(-1)).Count == 4);
+    Expect("the drain model is saved with the history", new AppUsageHistoryService(dataFolder).DrainModel.Minutes == 1);
+
+    // Three days ago, 90 minutes in one go: two finished hours, still there after the minutes are gone.
+    string weekFolder = Path.Combine(dataFolder, "week");
+    DateTimeOffset hour0 = new DateTimeOffset(DateTimeOffset.Now.UtcTicks / TimeSpan.TicksPerHour * TimeSpan.TicksPerHour, TimeSpan.Zero).AddDays(-3);
+    var week = new AppUsageHistoryService(weekFolder);
+    for (int i = 0; i < 90; i++) week.Record(Slice(0, 60, i < 30, 20, 10, 0) with { Start = hour0.AddMinutes(i) });
+    week.Flush();
+    for (int i = 0; i < 2; i++)
+    {
+        IReadOnlyList<UsageSlice> hours = new AppUsageHistoryService(weekFolder).GetSlices(DateTimeOffset.Now.AddDays(-7));
+        Expect($"a week is kept per hour and per power source (start {i + 1})", hours.Count == 3 && hours.Sum(h => h.Seconds) == 5400 && hours.Count(h => h.OnBattery) == 1 && Math.Abs(hours.Sum(h => h.AppCpuSeconds["A"]) - 5400 * 20) < 1);
+        // The second start must not need the minutes any more, nor count them twice.
+        if (i == 0) { var next = new AppUsageHistoryService(weekFolder); next.Record(Slice(0, 60, false, 1, 1, 0)); next.Flush(); File.Delete(Path.Combine(weekFolder, "app-usage-history.jsonl")); }
+    }
+
+    // Battery history of 0.9.7 and earlier: one file with everything in it.
+    string batteryFolder = Path.Combine(dataFolder, "battery"), oldFile = Path.Combine(batteryFolder, "battery-usage-history.json"), samplesFile = Path.Combine(batteryFolder, "battery-usage-samples.jsonl");
+    Directory.CreateDirectory(batteryFolder);
+    string Sample(int minutesAgo) => $"{{\"timestamp\":\"{DateTimeOffset.Now.AddMinutes(-minutesAgo):O}\",\"batteryPercent\":57,\"isPluggedIn\":true}}";
+    File.WriteAllText(oldFile, $"{{\"activeSeconds\":1234,\"samples\":[{Sample(60 * 24 * 9)},{Sample(20)},{Sample(10)}]}}");
+    var batteryHistory = new BatteryUsageService(batteryFolder);
+    batteryHistory.Record(new BatteryStatus { Percentage = 57 }, DateTime.Today, null);
+    batteryHistory.Flush();
+    string firstLines = File.ReadAllText(samplesFile);
+    Expect("old battery history moves to the new file", File.ReadLines(samplesFile).Count() == 3 && !File.ReadAllText(oldFile).Contains("batteryPercent") && File.ReadAllText(oldFile).Contains("1234"));
+    var batteryAgain = new BatteryUsageService(batteryFolder);
+    batteryAgain.Record(new BatteryStatus { Percentage = 57 }, DateTime.Today, null);
+    batteryAgain.Flush();
+    Expect("saving again adds to the battery history, never repeats it", File.ReadAllText(samplesFile).StartsWith(firstLines) && File.ReadLines(samplesFile).Distinct().Count() == File.ReadLines(samplesFile).Count() && File.ReadLines(samplesFile).Count() is 3 or 4);
 }
 finally
 {
-    File.Delete(usagePath);
+    Directory.Delete(dataFolder, recursive: true);
+}
+
+using (var slowed = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 30 127.0.0.1") { RedirectStandardOutput = true, CreateNoWindow = true })!)
+{
+    try
+    {
+        var target = (slowed.Id, slowed.StartTime.ToFileTimeUtc());
+        var efficiency = new EfficiencyModeService();
+        CommandResult on = efficiency.Toggle("Ping", [target]);
+        slowed.Refresh();
+        Expect("Efficiency mode lowers an app's priority", on.Success && efficiency.IsOn([target]) && slowed.PriorityClass == System.Diagnostics.ProcessPriorityClass.Idle);
+        CommandResult off = efficiency.Toggle("Ping", [target]);
+        slowed.Refresh();
+        Expect("turning it off restores the priority", off.Success && !efficiency.IsOn([target]) && slowed.PriorityClass == System.Diagnostics.ProcessPriorityClass.Normal);
+        Expect("a reused process number is left alone", !efficiency.Toggle("Ping", [(slowed.Id, 1)]).Success);
+    }
+    finally
+    {
+        slowed.Kill();
+    }
 }
 
 return failures == 0 ? 0 : 1;

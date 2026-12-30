@@ -92,6 +92,8 @@ The custom ranges can be changed in Settings.
 
 **Drain alert**: set *Drain alert watts* in Settings to get a notification when the battery drains at least that much on average for 5 minutes, with the busiest CPU process named. It needs background readings while the dashboard is closed, and repeats at most every 30 minutes.
 
+**App alert** (on by default at 20%, *App alert CPU %* in Settings, 0 turns it off): names an app that used at least that much of the whole CPU on average for 10 minutes on battery. It needs background readings while the dashboard is closed, and repeats at most every 2 hours per app.
+
 **Charger problem alert** (on by default, *Alert on charger problems* in Settings): PowerTray notifies you when the charger drops out for up to 30 seconds twice within 30 minutes. It also notifies you when, for 10 minutes on the charger, the battery drains at 2 W or more, or charges at under 10 W while below 70%. The 10-minute checks need background readings while the dashboard is closed. It repeats at most every 3 hours.
 
 **Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. Hover the battery health line on the dashboard to see a chart of health over time.
@@ -114,13 +116,17 @@ Memory, fan, and raw sensor details are intentionally kept out of the main dashb
 
 Click the CPU / GPU usage card to open the detailed usage view. It shows which apps used the CPU, and roughly how much battery each one cost:
 
-- **Period**: 10 minutes (default), 1, 6 or 24 hours. Beyond 10 minutes the graph shows averages of 1 to 5 minutes, and gaps stay empty where nothing was recorded (sleep, or PowerTray closed).
+- **Period**: 10 minutes (default), 1, 6 or 24 hours, or 7 days. Beyond 10 minutes the graph shows averages (1 to 5 minutes, or 1 hour for 7 days), and gaps stay empty where nothing was recorded (sleep, or PowerTray closed).
 - **Drag over the CPU graph** to list the apps for exactly that time. Click the graph to go back to the whole period.
+- **Click an app** to draw its CPU use over the total. Click it again to hide the line.
+- **7 d** compares each app with the 7 days before, once those are recorded.
+- **Right-click an app** for Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you turn it off the same way. It works for your own apps, not for parts of Windows or apps running as administrator.
+- **GPU Apps** follows the same period and selection.
 - **On battery only** counts only time without the charger and ranks apps by estimated battery use in Wh. *Not CPU* is the part of the measured drain that goes to the screen, Wi-Fi, GPU and idle hardware.
 - The list includes Windows and other users' processes and adds up to the graph. *Other / short-lived* is CPU time of processes that ended between two readings, and of hardware interrupts.
 - Python processes show their script or module name, for example `Python (train.py)`.
 
-Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use: good for finding the apps that drain the battery most, not an exact measurement.
+Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use. PowerTray learns how many watts your PC uses when idle and per 1% CPU from about 2 hours on battery with varying CPU use; until then it uses a rule of thumb (2% of the drain per 1% CPU). *On battery only* shows which one is in use. Screen brightness and GPU load blur the result: good for finding the apps that drain the battery most, not an exact measurement.
 
 <img src="assets/CPU_GPU_details.png" alt="CPU and GPU usage details" width="560">
 
@@ -186,10 +192,19 @@ Battery wear history:
 %AppData%\PowerTray\battery-health.json
 ```
 
-CPU and estimated battery use per app, one line per minute for about the last 24 hours. It holds app and Python script names, never full command lines:
+CPU and estimated battery use per app, one line per minute for about the last 24 hours and one per hour for two weeks, plus the learned watts of this PC. The first two hold app and Python script names, never full command lines:
 
 ```text
 %AppData%\PowerTray\app-usage-history.jsonl
+%AppData%\PowerTray\app-usage-hours.jsonl
+%AppData%\PowerTray\drain-model.json
+```
+
+Battery readings of the last 7 days, and the battery session totals:
+
+```text
+%AppData%\PowerTray\battery-usage-samples.jsonl
+%AppData%\PowerTray\battery-usage-history.json
 ```
 
 Logs:

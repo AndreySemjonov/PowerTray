@@ -20,8 +20,7 @@ internal static class Program
         }
         finally
         {
-            File.Delete(Path.Combine(fixtureRoot, "settings.json"));
-            Directory.Delete(fixtureRoot);
+            Directory.Delete(fixtureRoot, recursive: true);
         }
     }
 
@@ -33,8 +32,8 @@ internal static class Program
         using var dimmer = new ScreenDimmerService(settings);
         using var themes = new WindowsThemeAutomationService(settings);
         var sensors = new SensorService(settings);
-        var processes = new ProcessStatsService();
-        var history = new BatteryUsageService();
+        var processes = new ProcessStatsService(Path.GetDirectoryName(settingsPath));
+        var history = new BatteryUsageService(Path.GetDirectoryName(settingsPath));
         var viewModel = new MainViewModel(settings, new CctkService(settings), new BatteryService(),
             sensors, processes, new WindowsPowerModeService(), history, null!, dimmer, themes);
 

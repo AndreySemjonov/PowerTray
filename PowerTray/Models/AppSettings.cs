@@ -37,6 +37,7 @@ public sealed class AppSettings
     public double ScreenDimmerLevel { get; set; }
     public bool ExtendBrightnessKeysWithDimmer { get; set; }
     public int DrainAlertWatts { get; set; }
+    public int AppDrainAlertPercent { get; set; } = 20;
     public bool EnableChargerAlert { get; set; } = true;
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
 }

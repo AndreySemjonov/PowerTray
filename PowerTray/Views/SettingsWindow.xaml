@@ -350,6 +350,19 @@
                                              Style="{StaticResource CompactNumberTextBoxStyle}"
                                              Text="{Binding DrainAlertWatts}" />
                                 </Grid>
+                                <Grid Margin="0,8,0,0"
+                                      ToolTip="Notify when one app uses at least this much of the whole CPU on average for 10 minutes on battery. 0 turns it off. Needs background readings while the dashboard is closed.">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="64" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="App alert CPU % (0 = off)"
+                                               Foreground="{DynamicResource MutedTextBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1"
+                                             Style="{StaticResource CompactNumberTextBoxStyle}"
+                                             Text="{Binding AppDrainAlertPercent}" />
+                                </Grid>
                                 <CheckBox Content="Alert on charger problems"
                                           IsChecked="{Binding EnableChargerAlert}"
                                           Margin="0,8,0,0"

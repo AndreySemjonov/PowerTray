@@ -839,7 +839,6 @@ public sealed partial class MainViewModel : ObservableObject
         : SelectedBatteryUsageDate.ToString("MMM d");
     public bool CanShowNextBatteryUsageDay => SelectedBatteryUsageDate < DateTime.Today;
     public string TopAppUsageEmptyText => EnergyImpactProcesses.Count == 0 ? "No resource impact data yet" : string.Empty;
-    public string TopGpuUsageEmptyText => TopGpuProcesses.Count == 0 ? "No per-process GPU usage detected." : string.Empty;
     public string WindowsBatteryUsageEmptyText => WindowsBatteryUsageProcesses.Count == 0 ? WindowsBatteryUsageStatusText : string.Empty;
     public string SelectedWindowsBatteryUsageEmptyText => SelectedWindowsBatteryUsageProcesses.Count == 0 ? SelectedBatteryUsageImpactStatusText : string.Empty;
     public string CpuNowDetailText => $"{CpuUsagePercent:N0}%";
@@ -1018,6 +1017,7 @@ public sealed partial class MainViewModel : ObservableObject
         ConfigureTimer();
         _batteryUsageService.Flush();
         _processStatsService.UsageHistory.Flush();
+        _efficiencyMode.RestoreAll();
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -1359,7 +1359,6 @@ public sealed partial class MainViewModel : ObservableObject
                     ReplaceIfChanged(TopGpuProcesses, processStats.TopGpu, AreProcessRowsEquivalent);
                     ReplaceIfChanged(EnergyImpactProcesses, processStats.EnergyImpact, AreProcessRowsEquivalent);
                     OnPropertyChanged(nameof(TopAppUsageEmptyText));
-                    OnPropertyChanged(nameof(TopGpuUsageEmptyText));
                     OnPropertyChanged(nameof(TopCpuProcessText));
                     OnPropertyChanged(nameof(PrimaryGpuProcessText));
                     OnPropertyChanged(nameof(PrimaryGpuProcessToolTip));
@@ -1403,6 +1402,11 @@ public sealed partial class MainViewModel : ObservableObject
                     TopGpuProcessName = GetFreshTopGpuProcessName(snapshot.ProcessStats)
                 }, dashboardVisible);
                 CheckDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
+                if (snapshot.ProcessStats is not null)
+                {
+                    CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
+                }
+
                 NotifyChargerProblem(ChargerAlertRules.CheckPower(_samples, snapshot.Timestamp, battery.Percentage));
             }
 
