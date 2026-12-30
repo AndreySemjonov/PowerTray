@@ -114,13 +114,13 @@
                             <StackPanel Margin="0,0,8,0">
                                 <TextBlock Text="Hiding only takes it out of view: everything is still recorded." Style="{StaticResource Note}" />
                                 <TextBlock Text="Quick bar" Style="{StaticResource GroupTitle}" />
-                                <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" />
+                                <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" ToolTip="It is only there on battery." />
                                 <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" ToolTip="Off also stops the dimming and the brightness keys below the minimum." />
                                 <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" ToolTip="Needs Dell Command | Configure." />
                                 <TextBlock Text="Now tab" Style="{StaticResource GroupTitle}" />
-                                <CheckBox Content="App that costs the most" IsChecked="{Binding ShowTopDrain}" />
-                                <CheckBox Content="Battery watts" IsChecked="{Binding ShowBatteryWattsTile}" />
-                                <CheckBox Content="CPU, GPU and temperature" IsChecked="{Binding ShowCpuGpuUsageTile}" />
+                                <CheckBox Content="Top three apps" IsChecked="{Binding ShowTopDrain}" />
+                                <CheckBox Content="Battery watts chart" IsChecked="{Binding ShowBatteryWattsTile}" />
+                                <CheckBox Content="CPU, GPU and temperature charts" IsChecked="{Binding ShowCpuGpuUsageTile}" />
                                 <TextBlock Text="Tabs" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Apps" IsChecked="{Binding ShowAppsTab}" />
                                 <CheckBox Content="History" IsChecked="{Binding ShowBatteryUsageSection}" />
@@ -151,6 +151,10 @@
                                 <DockPanel Margin="0,0,0,8" ToolTip="Lowers the built-in screen's refresh rate while unplugged and goes back to your own rate when the charger is back. The screen can go dark for a moment.">
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding BatteryRefreshRates}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding BatteryRefreshRate}" AutomationProperties.Name="Screen refresh rate" />
                                     <TextBlock Text="Screen refresh rate" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="0,0,0,8" ToolTip="On battery below this level, Save battery turns on by itself: Power efficiency, half the screen brightness, 60 Hz and Efficiency mode for busy apps you are not using. The charger or the button puts everything back; after the button it stays off until you plug in. 0 turns it off.">
+                                    <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding SaveBatteryBelowPercent}" AutomationProperties.Name="Turn on Save battery below battery % (0 = off)" />
+                                    <TextBlock Text="Turn on Save battery below battery % (0 = off)" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <DockPanel Margin="0,0,0,8" ToolTip="On battery below this level, apps that use 5% CPU or more while you are not using them run in Efficiency mode. Apps that play sound are left alone. They are restored when you use them or plug in. 0 turns it off. Needs background readings while the dashboard is closed.">
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding SlowBackgroundAppsBelowPercent}" AutomationProperties.Name="Slow background apps below battery % (0 = off)" />

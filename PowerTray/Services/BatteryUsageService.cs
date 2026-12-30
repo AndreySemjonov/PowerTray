@@ -73,6 +73,15 @@ public sealed class BatteryUsageService
         }
     }
 
+    public int? GetUnpluggedAtPercent()
+    {
+        lock (_sync)
+        {
+            EnsureLoaded();
+            return BatteryTimeRules.FindUnpluggedAt(Enumerable.Reverse(_state.Samples).Select(sample => (sample.IsPluggedIn, sample.BatteryPercent)));
+        }
+    }
+
     public void PauseRecording()
     {
         lock (_sync)

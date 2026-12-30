@@ -2,6 +2,22 @@ namespace PowerTray.Services;
 
 public static class DellChargeRules
 {
+    // Less is noise of the battery sensor.
+    public const double ChargingWatts = 0.5;
+
+    public static string DescribeCharging(double? watts, int percent) =>
+        watts > ChargingWatts ? $"Charging with {watts:N1} W"
+        : watts < -ChargingWatts ? $"Plugged in, but the battery still gives {-watts:N1} W"
+        : percent >= 99 ? "Plugged in, battery is full"
+        : watts is null ? "Plugged in"
+        : "Plugged in, not charging";
+
+    // Why it is not charging, or when it stops. Empty where Dell simply charges to full, or without Dell's tool.
+    public static string DescribeLimits(string readback, string modeName, bool charging) =>
+        TryParseCustomRange(readback, out int start, out int stop) ? charging ? $"Charging stops at {stop}%" : $"Charging starts below {start}% and stops at {stop}%"
+        : readback.Contains("Adaptive", StringComparison.OrdinalIgnoreCase) || readback.Contains("PrimAcUse", StringComparison.OrdinalIgnoreCase) ? $"The Dell charge mode decides when it charges: {modeName}"
+        : string.Empty;
+
     public static bool TryParseCustomRange(string raw, out int start, out int stop)
     {
         start = 0;

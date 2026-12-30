@@ -13,9 +13,10 @@ namespace PowerTray.ViewModels;
 public sealed partial class MainViewModel : ObservableObject
 {
     // They follow the fixed heights in DashboardWindow.xaml, margins included.
-    private const double NowBaseHeight = 146;
-    private const double TopDrainHeight = 64;
-    private const double NowGraphsHeight = 220;
+    // 2 more than the page needs: screen scaling rounds each height up, and that would show a scrollbar.
+    private const double NowBaseHeight = 192;
+    private const double NowAppsHeight = 154;
+    private const double NowChartHeight = 208;
     private const double QuickBarHeight = 53;
     private const double DimmerRowHeight = 38;
     private const double DellRowHeight = 40;
@@ -80,11 +81,6 @@ public sealed partial class MainViewModel : ObservableObject
     private IReadOnlyList<double?> _cpuPowerGraphValues = [];
     private IReadOnlyList<double?> _fanGraphValues = [];
     private IReadOnlyList<UsagePeakInfo> _batteryDrainPeaks = [];
-    private string _cpuGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
-    private string _systemUsageGraphSummary = "CPU cur -- | GPU cur -- | CPU avg -- | GPU avg --";
-    private string _batteryWattsGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
-    private string _temperatureGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
-    private string _cpuPowerGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
     private string _energyImpactTitle = "Resource Impact";
     private string _energyImpactColumnHeader = "Score";
     private string _windowsBatteryUsageStatusText = "Windows battery usage not loaded yet.";
@@ -190,7 +186,7 @@ public sealed partial class MainViewModel : ObservableObject
         switch (page)
         {
             case DashboardPage.Now:
-                RefreshTopDrain(DateTimeOffset.Now);
+                RefreshNowApps(DateTimeOffset.Now);
                 break;
             case DashboardPage.History:
                 _ = RefreshKeepsAwakeAsync();
@@ -265,6 +261,7 @@ public sealed partial class MainViewModel : ObservableObject
                 }
 
                 ShowPage(DashboardPage.Now); // The next time it opens there.
+                _chosenNowChart = null;
                 return;
             }
 
@@ -278,7 +275,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             ResetBatteryUsageDateOnDashboardOpen();
-            RefreshTopDrain(DateTimeOffset.Now);
+            RefreshNowApps(DateTimeOffset.Now);
             RefreshSinceUnplugged(DateTimeOffset.Now);
             RefreshUsagePeriod();
             _ = RefreshAsync();
@@ -315,8 +312,15 @@ public sealed partial class MainViewModel : ObservableObject
         get => _battery;
         private set
         {
+            bool chargerChanged = _battery.IsPluggedIn != value.IsPluggedIn;
             if (SetProperty(ref _battery, value))
             {
+                if (chargerChanged)
+                {
+                    _chosenNowChart = null;
+                    RefreshNowChart();
+                }
+
                 OnPropertyChanged(nameof(BatterySummary));
                 OnPropertyChanged(nameof(BatteryPercentText));
                 OnPropertyChanged(nameof(BatteryLevelPercent));
@@ -326,7 +330,7 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(BatteryTimeText));
                 OnPropertyChanged(nameof(BatteryUsageRemainingText));
                 OnPropertyChanged(nameof(BatteryUsageRuntimeSummaryText));
-                OnPropertyChanged(nameof(CanSaveBattery));
+                OnPropertyChanged(nameof(IsSaveBatteryVisible));
                 OnPropertyChanged(nameof(BatteryPowerText));
                 NotifyTopCardsChanged();
                 OnPropertyChanged(nameof(BatteryHealthText));
@@ -402,7 +406,6 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(CpuTemperatureText));
                 OnPropertyChanged(nameof(CpuTemperatureDisplay));
-                OnPropertyChanged(nameof(ThermalTemperatureText));
             }
         }
     }
@@ -416,7 +419,6 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(CpuPowerText));
                 OnPropertyChanged(nameof(CpuPackagePowerDisplay));
-                OnPropertyChanged(nameof(ThermalPackagePowerText));
             }
         }
     }
@@ -499,57 +501,6 @@ public sealed partial class MainViewModel : ObservableObject
     {
         get => _batteryDrainPeaks;
         private set => SetProperty(ref _batteryDrainPeaks, value);
-    }
-
-    public string CpuGraphSummary
-    {
-        get => _cpuGraphSummary;
-        private set => SetProperty(ref _cpuGraphSummary, value);
-    }
-
-    public string SystemUsageGraphSummary
-    {
-        get => _systemUsageGraphSummary;
-        private set
-        {
-            if (SetProperty(ref _systemUsageGraphSummary, value))
-            {
-                OnPropertyChanged(nameof(SystemUsageGraphSummaryTop));
-                OnPropertyChanged(nameof(SystemUsageGraphSummaryBottom));
-            }
-        }
-    }
-
-    public string BatteryWattsGraphSummary
-    {
-        get => _batteryWattsGraphSummary;
-        private set
-        {
-            if (SetProperty(ref _batteryWattsGraphSummary, value))
-            {
-                OnPropertyChanged(nameof(BatteryWattsGraphSummaryTop));
-                OnPropertyChanged(nameof(BatteryWattsGraphSummaryBottom));
-            }
-        }
-    }
-
-    public string CpuPowerGraphSummary
-    {
-        get => _cpuPowerGraphSummary;
-        private set => SetProperty(ref _cpuPowerGraphSummary, value);
-    }
-
-    public string TemperatureGraphSummary
-    {
-        get => _temperatureGraphSummary;
-        private set
-        {
-            if (SetProperty(ref _temperatureGraphSummary, value))
-            {
-                OnPropertyChanged(nameof(TemperatureGraphSummaryTop));
-                OnPropertyChanged(nameof(TemperatureGraphSummaryBottom));
-            }
-        }
     }
 
     public string EnergyImpactTitle
@@ -777,16 +728,11 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsDellRowVisible => IsDellChargeModeAvailable && _settingsService.Current.ShowDellControls;
     public string WindowsThemeToggleToolTip => WindowsThemeService.IsLightMode() ? "Switch Windows to dark mode" : "Switch Windows to light mode";
     public bool IsDashboardGraphRowVisible => ShowBatteryWattsTile || ShowCpuGpuUsageTile;
-    public Visibility BatteryWattsTileVisibility => ShowBatteryWattsTile ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility CpuGpuUsageTileVisibility => ShowCpuGpuUsageTile ? Visibility.Visible : Visibility.Collapsed;
-    public GridLength BatteryWattsTileColumnWidth => ShowBatteryWattsTile ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-    public GridLength CpuGpuUsageTileColumnWidth => ShowCpuGpuUsageTile ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-    public GridLength DashboardTileGapWidth => ShowBatteryWattsTile && ShowCpuGpuUsageTile ? new GridLength(10) : new GridLength(0);
     public double DashboardWindowHeight => !IsNowPageVisible
         ? DashboardFullHeight
         : NowBaseHeight + QuickBarHeight +
-          (ShowTopDrain ? TopDrainHeight : 0) +
-          (IsDashboardGraphRowVisible ? NowGraphsHeight : 0) +
+          (ShowTopDrain ? NowAppsHeight : 0) +
+          (IsDashboardGraphRowVisible ? NowChartHeight : 0) +
           (IsScreenDimmerEnabled ? DimmerRowHeight : 0) +
           (IsDellRowVisible ? DellRowHeight : 0);
     public string CctkStatusText => _cctkService.IsConfigured ? "OK" : "missing";
@@ -832,12 +778,6 @@ public sealed partial class MainViewModel : ObservableObject
         : "Remaining: current day only";
     public string BatteryUsageRuntimeSummaryText => $"{BatteryUsageSinceFullChargeText} | {BatteryUsageRemainingText}";
     public IReadOnlyList<BatteryUsageBucket> BatteryUsageBuckets => BatteryUsage.Buckets;
-    public string BatteryWattsGraphSummaryTop => SplitGraphSummary(BatteryWattsGraphSummary, 0);
-    public string BatteryWattsGraphSummaryBottom => SplitGraphSummary(BatteryWattsGraphSummary, 1);
-    public string SystemUsageGraphSummaryTop => SplitGraphSummary(SystemUsageGraphSummary, 0);
-    public string SystemUsageGraphSummaryBottom => SplitGraphSummary(SystemUsageGraphSummary, 1);
-    public string TemperatureGraphSummaryTop => SplitGraphSummary(TemperatureGraphSummary, 0);
-    public string TemperatureGraphSummaryBottom => SplitGraphSummary(TemperatureGraphSummary, 1);
     public string BatteryUsageDateText => SelectedBatteryUsageDate == DateTime.Today
         ? "Today"
         : SelectedBatteryUsageDate.ToString("MMM d");
@@ -886,31 +826,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private TimeSpan? BatteryTimeLeft => _averageBatteryTimeRemaining ?? Battery.EstimatedTimeRemaining;
-
-    public string NowTitleText => Battery.IsPluggedIn ? BatteryTimeText
-        : BatteryTimeLeft is { } left ? $"{(int)left.TotalHours}h {left.Minutes}m left"
-        : "On battery";
-
-    public string NowDetailText => string.Join(" · ", new[]
-    {
-        BatteryPercentText,
-        Battery.IsPluggedIn || BatteryTimeLeft is null ? null : "on battery", // Else the title says it.
-        BatteryPowerWatts switch
-        {
-            > 0.5 and { } watts => $"charging with {watts:N1} W",
-            < -0.5 and { } watts => $"using {-watts:N1} W",
-            _ => null
-        },
-        BatteryHealthSummaryText
-    }.Where(text => !string.IsNullOrEmpty(text)));
-
     public string BatteryPowerText => BatteryPowerWatts is { } watts
         ? $"{watts:N1} W"
         : "Watts unavailable";
-    public string BatteryRateValueText => $"Rate {CalculateBatteryPercentRateText(Battery, _averageBatteryDischargeWatts)}";
-    public string ThermalTemperatureText => CpuTemperatureCelsius is { } value ? $"{value:N0} °C" : "-- °C";
-    public string ThermalPackagePowerText => CpuPackagePowerWatts is { } value ? $"Package {value:N1} W" : "Package -- W";
     public string BatteryDrainSummaryText
     {
         get
@@ -1088,6 +1006,8 @@ public sealed partial class MainViewModel : ObservableObject
             _ = StopSavingBatteryAsync(pluggedIn: true);
             UpdateEfficiencyMode(pluggedIn: true); // At once, also while readings are paused.
         }
+
+        SaveBatteryWhenLow(status);
 
         // Only here, where the state was just read: a refresh can deliver an older one and look like a dropout.
         NotifyChargerProblem(_chargerDropouts.Observe(status.IsPluggedIn, DateTimeOffset.Now));
@@ -1368,7 +1288,7 @@ public sealed partial class MainViewModel : ObservableObject
                     EnergyImpactTitle = processStats.EnergyImpactTitle;
                     EnergyImpactColumnHeader = processStats.EnergyImpactColumnHeader;
 
-                    RefreshTopDrain(snapshot.Timestamp);
+                    RefreshNowApps(snapshot.Timestamp);
                     RefreshSinceUnplugged(snapshot.Timestamp);
                     RefreshUsagePeriod(force: false);
                     ReplaceIfChanged(TopCpuProcesses, processStats.TopCpu, AreProcessRowsEquivalent);
@@ -1388,6 +1308,7 @@ public sealed partial class MainViewModel : ObservableObject
             CpuPackagePowerWatts = sensors.CpuPackagePowerWatts;
             Battery = battery;
             BatteryPowerWatts = Battery.ChargeRateWatts;
+            SaveBatteryWhenLow(battery);
             CurrentWindowsPowerMode = snapshot.PowerMode;
             SyncDellThermalForPowerSourceChangeIfNeeded(battery.IsPluggedIn, snapshot.PowerMode);
             if (snapshot.SelectedDate == SelectedBatteryUsageDate)
@@ -1722,16 +1643,16 @@ public sealed partial class MainViewModel : ObservableObject
     {
         foreach (string property in new[]
         {
-            nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowTopDrain), nameof(ShowSaveBattery), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
+            nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
             nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
-            nameof(BatteryWattsTileVisibility), nameof(CpuGpuUsageTileVisibility), nameof(BatteryWattsTileColumnWidth),
-            nameof(CpuGpuUsageTileColumnWidth), nameof(DashboardTileGapWidth), nameof(DashboardWindowHeight)
+            nameof(DashboardWindowHeight)
         })
         {
             OnPropertyChanged(property);
         }
 
-        RefreshTopDrain(DateTimeOffset.Now);
+        RefreshNowApps(DateTimeOffset.Now);
+        RefreshNowChart();
     }
 
     private void NotifyBatteryPresetMenuTextChanged()
@@ -1772,13 +1693,6 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(WindowsThemeToggleToolTip));
     }
 
-    private void NotifyTopCardsChanged()
-    {
-        OnPropertyChanged(nameof(NowTitleText));
-        OnPropertyChanged(nameof(NowDetailText));
-        OnPropertyChanged(nameof(BatteryRateValueText));
-    }
-
     private void NotifyBatteryWattsDetailMetricsChanged()
     {
         OnPropertyChanged(nameof(BatteryWattsNowDetailText));
@@ -1791,19 +1705,6 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(BatteryDrainTimeAbove12Text));
         OnPropertyChanged(nameof(BatteryDrainSamplesDetailText));
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
-    }
-
-    private static string SplitGraphSummary(string summary, int row)
-    {
-        string[] parts = summary.Split('|', StringSplitOptions.TrimEntries);
-        if (parts.Length < 4)
-        {
-            return row == 0 ? "Cur -- | Avg --" : "Min -- | Max --";
-        }
-
-        return row == 0
-            ? $"{parts[0]} | {parts[1]}"
-            : $"{parts[2]} | {parts[3]}";
     }
 
     private string FormatPowerModeMenuText(WindowsPowerMode mode)

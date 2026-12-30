@@ -359,7 +359,7 @@ Expect("history of one app: busy hours, also while plugged in", appHistory.Hours
 Expect("history of an app without records", AppHistory.Build([], "A", noon, DrainModel.Empty) is { Summary: "No battery use recorded in the last 14 days." } empty && empty.Hours.All(hour => hour.Value == 0));
 
 // The app costs 3 W. A reading every 5 seconds, the app is closed after 5 minutes.
-(string Result, List<string> Told) RunTest(double otherCpuAfter = 3, double wobble = 0.2, bool plugIn = false, bool screenOff = false, bool closeEarly = false, bool reopen = false, bool neverClose = false)
+(string Result, List<string> Told, string? Measured) RunTest(double otherCpuAfter = 3, double wobble = 0.2, bool plugIn = false, bool screenOff = false, bool closeEarly = false, bool reopen = false, bool neverClose = false)
 {
     var test = new AppTest("A", minute0);
     var readings = new List<UsageSlice>();
@@ -376,15 +376,31 @@ Expect("history of an app without records", AppHistory.Build([], "A", noon, Drai
         }
     }
 
-    return (test.Describe(minute0), told);
+    return (test.Describe(minute0), told, test.Measured);
 }
 
-(string testResult, List<string> told) = RunTest();
+(string testResult, List<string> told, string? measured) = RunTest();
 Expect("app test: measures, asks to close the app, measures again", told.Count == 2 && told[0].StartsWith("Now close A") && testResult.StartsWith($"Without A: {3.0:N1} W less. {12.0:N1} W with it, {9.0:N1} W without (± ") && testResult.EndsWith("1h 23m more from now."));
+Expect("app test: keeps the numbers, not the time left of that moment, and nothing after a failed test", measured is not null && testResult.StartsWith(measured) && !measured.Contains("more from now") && RunTest(plugIn: true).Measured is null);
 Expect("app test: opening the app again waits for the user", RunTest(reopen: true) is { Told: { Count: 3 } } again && again.Told[1].StartsWith("A is running again") && again.Result.StartsWith("Without A: "));
 Expect("app test: no claim when the watts jump around", RunTest(wobble: 8).Result.StartsWith("A makes no clear difference"));
 Expect("app test: no claim when other apps got busy", RunTest(otherCpuAfter: 20).Result.StartsWith($"No reliable result: the other apps used 17% CPU more"));
 Expect("app test: stops when it cannot work", RunTest(plugIn: true).Result.Contains("on battery") && RunTest(screenOff: true).Result.Contains("the screen went off") && RunTest(closeEarly: true).Result.Contains("closed before") && RunTest(neverClose: true).Result.Contains("still running"));
+(bool, int)[] Levels(params (bool PluggedIn, int Percent)[] oldestFirst) => oldestFirst.Reverse().ToArray();
+Expect("unplugged at: the level at that moment", BatteryTimeRules.FindUnpluggedAt(Levels((true, 80), (true, 80), (true, 79), (false, 79), (false, 78), (false, 60))) == 79);
+Expect("unplugged at: a short charger dropout is not a new start", BatteryTimeRules.FindUnpluggedAt(Levels((true, 80), (true, 80), (true, 80), (false, 80), (false, 70), (true, 70), (false, 70), (false, 65))) == 80);
+Expect("unplugged at: unknown when that moment was not recorded", BatteryTimeRules.FindUnpluggedAt(Levels((true, 80), (true, 80), (true, 80), (false, 60))) is null && BatteryTimeRules.FindUnpluggedAt(Levels((false, 40), (false, 90))) is null && BatteryTimeRules.FindUnpluggedAt([]) is null);
+Expect("Save battery by itself: below the level, on battery, and not after the user turned it off",
+    BatteryTimeRules.ShouldSaveBattery(false, 29, 30, false) && !BatteryTimeRules.ShouldSaveBattery(false, 30, 30, false) && !BatteryTimeRules.ShouldSaveBattery(true, 29, 30, false)
+    && !BatteryTimeRules.ShouldSaveBattery(false, 29, 30, true) && !BatteryTimeRules.ShouldSaveBattery(false, 29, 0, false) && !BatteryTimeRules.ShouldSaveBattery(false, 0, 30, false));
+Expect("charging in words", DellChargeRules.DescribeCharging(38, 60).StartsWith("Charging with 38") && DellChargeRules.DescribeCharging(0, 57) == "Plugged in, not charging" && DellChargeRules.DescribeCharging(0, 100) == "Plugged in, battery is full" && DellChargeRules.DescribeCharging(null, 57) == "Plugged in" && DellChargeRules.DescribeCharging(-5, 57).Contains("still gives 5"));
+Expect("charge limits in words, and nothing when they are not known", DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Custom:50-80", "", false) == "Charging starts below 50% and stops at 80%" && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Custom:50-80", "", true) == "Charging stops at 80%"
+    && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Adaptive", "Adaptive", false).EndsWith(": Adaptive") && DellChargeRules.DescribeLimits("Unavailable", "Unavailable", false).Length == 0 && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Standard", "Standard", false).Length == 0);
+AppUsageRow App(string name, double cpu, bool isApp = true) => new(name, cpu, cpu, TimeSpan.Zero, 0, 0, 0, isApp);
+var gains = new Dictionary<string, TimeSpan> { ["Small"] = TimeSpan.FromMinutes(40), ["Big"] = TimeSpan.FromMinutes(20), ["Tiny"] = TimeSpan.FromMinutes(2) };
+IReadOnlyList<AppUsageRow> nowApps = PowerTray.ViewModels.MainViewModel.SelectNowApps([App("Big", 20), App("Other", 30, isApp: false), App("Small", 10), App("Tiny", 0.5), App("Busy", 5), App("Fourth", 4)], gains);
+Expect("apps on Now: most time gained first, then the busiest, three at most", nowApps.Select(row => row.Name).SequenceEqual(["Small", "Big", "Busy"]) && nowApps[1].BarPercent == 100 && nowApps[0].BarPercent == 50);
+Expect("apps on Now: nothing busy", PowerTray.ViewModels.MainViewModel.SelectNowApps([App("Idle", 0.5)], new Dictionary<string, TimeSpan>()).Count == 0);
 Expect("saving battery halves the brightness but never raises it", new[] { 100, 60, 30, 20, 10, 0 }.Select(PowerTray.ViewModels.MainViewModel.SavingBrightness).SequenceEqual([50, 30, 20, 20, 10, 0]));
 
 SensorSample Watts(double secondsAgo, double watts) => new() { Timestamp = weekEnd.AddSeconds(-secondsAgo), BatteryPowerWatts = watts };

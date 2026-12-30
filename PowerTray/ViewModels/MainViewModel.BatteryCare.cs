@@ -167,6 +167,7 @@ public sealed partial class MainViewModel
         _settingsService.Current.ChargeTopUpRestoreMode = mode;
         _settingsService.Save(_settingsService.Current);
         OnPropertyChanged(nameof(IsChargeTopUpActive));
+        NotifyTopCardsChanged();
         OnPropertyChanged(nameof(ChargeToFullOnceMenuText));
         OnPropertyChanged(nameof(FriendlyChargeMode));
         OnPropertyChanged(nameof(ModeChipText));

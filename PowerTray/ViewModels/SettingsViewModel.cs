@@ -52,6 +52,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableBatterySummary;
     private bool _enableSleepDrainAlert;
     private bool _enableWeeklyReport;
+    private int _saveBatteryBelowPercent;
     private int _slowBackgroundAppsBelowPercent;
     private int _batteryRefreshRate;
     private readonly HashSet<string> _removedEfficiencyApps = [];
@@ -103,6 +104,7 @@ public sealed class SettingsViewModel : ObservableObject
         _enableBatterySummary = settings.EnableBatterySummary;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
         _enableWeeklyReport = settings.EnableWeeklyReport;
+        _saveBatteryBelowPercent = settings.SaveBatteryBelowPercent;
         _slowBackgroundAppsBelowPercent = settings.SlowBackgroundAppsBelowPercent;
         _batteryRefreshRate = settings.BatteryRefreshRate;
         EfficiencyApps = new ObservableCollection<string>(settings.EfficiencyModeAppsOnBattery.Order());
@@ -425,6 +427,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _enableWeeklyReport, value);
     }
 
+    public int SaveBatteryBelowPercent
+    {
+        get => _saveBatteryBelowPercent;
+        set => SetProperty(ref _saveBatteryBelowPercent, value);
+    }
+
     public int SlowBackgroundAppsBelowPercent
     {
         get => _slowBackgroundAppsBelowPercent;
@@ -512,6 +520,12 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (SaveBatteryBelowPercent is < 0 or > 100)
+        {
+            Status = "Save battery must be 0 (off) or 1-100% battery.";
+            return;
+        }
+
         if (SlowBackgroundAppsBelowPercent is < 0 or > 100)
         {
             Status = "Slow background apps must be 0 (off) or 1-100% battery.";
@@ -594,10 +608,12 @@ public sealed class SettingsViewModel : ObservableObject
             EnableWeeklyReport = EnableWeeklyReport,
             LastWeeklyReport = _settingsService.Current.LastWeeklyReport,
             EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),
+            SaveBatteryBelowPercent = SaveBatteryBelowPercent,
             SlowBackgroundAppsBelowPercent = SlowBackgroundAppsBelowPercent,
             BatteryRefreshRate = BatteryRefreshRate,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode,
-            BeforeSavingBattery = _settingsService.Current.BeforeSavingBattery
+            BeforeSavingBattery = _settingsService.Current.BeforeSavingBattery,
+            AppTestResults = _settingsService.Current.AppTestResults
         };
     }
 

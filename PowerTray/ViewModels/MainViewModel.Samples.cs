@@ -89,11 +89,7 @@ public sealed partial class MainViewModel
         BatteryDrainPeaks = [];
         _sampleSeconds = [];
         ReplaceIfChanged(BatteryDrainEvents, [], AreBatteryDrainEventsEquivalent);
-        CpuGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
-        SystemUsageGraphSummary = "CPU cur -- | GPU cur -- | CPU avg -- | GPU avg --";
-        BatteryWattsGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
-        CpuPowerGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
-        TemperatureGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
+        RefreshNowChart();
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
         NotifyBatteryWattsDetailMetricsChanged();
     }
@@ -126,11 +122,7 @@ public sealed partial class MainViewModel
         ReplaceIfChanged(BatteryDrainEvents, BuildBatteryDrainEvents(_samples), AreBatteryDrainEventsEquivalent);
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
 
-        CpuGraphSummary = FormatGraphSummary(CpuGraphValues, "N1", "%");
-        SystemUsageGraphSummary = FormatUsageGraphSummary(CpuGraphValues, GpuGraphValues, _sampleSeconds);
-        BatteryWattsGraphSummary = FormatGraphSummary(BatteryWattsGraphValues, "N1", " W");
-        CpuPowerGraphSummary = FormatGraphSummary(CpuPowerGraphValues, "N1", " W");
-        TemperatureGraphSummary = FormatGraphSummary(TemperatureGraphValues, "N0", " C");
+        RefreshNowChart();
         if (IsBatteryWattsDetailsVisible)
         {
             NotifyBatteryWattsDetailMetricsChanged();
@@ -170,28 +162,6 @@ public sealed partial class MainViewModel
         var used = values.Zip(seconds, (value, time) => (Value: value, Time: time)).Where(item => item.Value is { } value && counts?.Invoke(value) != false).ToArray();
         double total = used.Sum(item => item.Time);
         return used.Length == 0 ? null : total > 0 ? used.Sum(item => item.Value!.Value * item.Time) / total : used.Average(item => item.Value);
-    }
-
-    private string FormatGraphSummary(IReadOnlyList<double?> values, string format, string unit)
-    {
-        double[] visible = values.Where(v => v.HasValue).Select(v => v!.Value).ToArray();
-        if (visible.Length == 0)
-        {
-            return "Cur -- | Avg -- | Min -- | Max --";
-        }
-
-        string current = visible[^1].ToString(format);
-        string avg = AverageOverTime(values, _sampleSeconds)!.Value.ToString(format);
-        string min = visible.Min().ToString(format);
-        string max = visible.Max().ToString(format);
-        return $"Cur {current}{unit} | Avg {avg}{unit} | Min {min}{unit} | Max {max}{unit}";
-    }
-
-    private static string FormatUsageGraphSummary(IReadOnlyList<double?> cpu, IReadOnlyList<double?> gpu, double[] seconds)
-    {
-        return $"CPU cur {Percent(cpu.LastOrDefault(v => v.HasValue))} | GPU cur {Percent(gpu.LastOrDefault(v => v.HasValue))} | CPU avg {Percent(AverageOverTime(cpu, seconds))} | GPU avg {Percent(AverageOverTime(gpu, seconds))}";
-
-        static string Percent(double? value) => value is { } percent ? $"{percent:N0}%" : "--";
     }
 
     private static TimeSpan? CalculateAverageBatteryTimeRemaining(BatteryStatus battery, double? averageDrainWatts)

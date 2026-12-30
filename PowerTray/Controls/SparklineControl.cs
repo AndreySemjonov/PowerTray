@@ -29,14 +29,6 @@ public sealed class SparklineControl : FrameworkElement
         DependencyProperty.Register(nameof(Stroke), typeof(MediaBrush), typeof(SparklineControl),
             new FrameworkPropertyMetadata(MediaBrushes.DeepSkyBlue, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public static readonly DependencyProperty SecondaryValuesProperty =
-        DependencyProperty.Register(nameof(SecondaryValues), typeof(IEnumerable<double?>), typeof(SparklineControl),
-            new FrameworkPropertyMetadata(Array.Empty<double?>(), FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty SecondaryStrokeProperty =
-        DependencyProperty.Register(nameof(SecondaryStroke), typeof(MediaBrush), typeof(SparklineControl),
-            new FrameworkPropertyMetadata(MediaBrushes.MediumAquamarine, FrameworkPropertyMetadataOptions.AffectsRender));
-
     public static readonly DependencyProperty PositionsProperty =
         DependencyProperty.Register(nameof(Positions), typeof(IReadOnlyList<double>), typeof(SparklineControl),
             new FrameworkPropertyMetadata(Array.Empty<double>(), FrameworkPropertyMetadataOptions.AffectsRender));
@@ -63,18 +55,6 @@ public sealed class SparklineControl : FrameworkElement
     {
         get => (MediaBrush)GetValue(StrokeProperty);
         set => SetValue(StrokeProperty, value);
-    }
-
-    public IEnumerable<double?> SecondaryValues
-    {
-        get => (IEnumerable<double?>)GetValue(SecondaryValuesProperty);
-        set => SetValue(SecondaryValuesProperty, value);
-    }
-
-    public MediaBrush SecondaryStroke
-    {
-        get => (MediaBrush)GetValue(SecondaryStrokeProperty);
-        set => SetValue(SecondaryStrokeProperty, value);
     }
 
     // From 0 (left, 10 minutes ago) to 1 (now), one for every value.
@@ -119,10 +99,8 @@ public sealed class SparklineControl : FrameworkElement
         }
 
         (double[] values, double[] positions) = Visible(Values);
-        (double[] secondaryValues, double[] secondaryPositions) = Visible(SecondaryValues);
-        double[] scaleValues = values.Concat(secondaryValues).ToArray();
         DrawTimeLabels(drawingContext, Layout.LeftPadding, plotWidth, Layout.TopPadding + plotHeight + 7, mutedBrush);
-        if (scaleValues.Length < 2 || ActualWidth <= 1 || ActualHeight <= 1)
+        if (values.Length < 2 || ActualWidth <= 1 || ActualHeight <= 1)
         {
             var pen = new MediaPen(gridBrush, 1);
             drawingContext.DrawLine(pen, new WindowsPoint(Layout.LeftPadding, Layout.TopPadding + plotHeight / 2), new WindowsPoint(Layout.LeftPadding + plotWidth, Layout.TopPadding + plotHeight / 2));
@@ -130,10 +108,8 @@ public sealed class SparklineControl : FrameworkElement
         }
 
         double[] displayValues = SmoothValues(values);
-        double[] displaySecondaryValues = SmoothValues(secondaryValues);
-        double[] displayScaleValues = displayValues.Concat(displaySecondaryValues).ToArray();
-        double min = Minimum ?? displayScaleValues.Min();
-        double max = Maximum ?? displayScaleValues.Max();
+        double min = Minimum ?? displayValues.Min();
+        double max = Maximum ?? displayValues.Max();
         bool isFlat = Math.Abs(max - min) < 0.001;
         if (isFlat)
         {
@@ -141,7 +117,6 @@ public sealed class SparklineControl : FrameworkElement
         }
 
         List<(WindowsPoint Point, double Value)> points = BuildPoints(displayValues, positions, min, max, Layout.LeftPadding, plotWidth, Layout.TopPadding, plotHeight);
-        List<(WindowsPoint Point, double Value)> secondaryPoints = BuildPoints(displaySecondaryValues, secondaryPositions, min, max, Layout.LeftPadding, plotWidth, Layout.TopPadding, plotHeight);
 
         bool flatZero = values.All(v => Math.Abs(v) < 0.05);
         if (points.Count >= 2)
@@ -158,13 +133,6 @@ public sealed class SparklineControl : FrameworkElement
             drawingContext.DrawGeometry(null, CreateCurvePen(Stroke), geometry);
         }
 
-        if (secondaryPoints.Count >= 2)
-        {
-            StreamGeometry secondaryGeometry = BuildCurveGeometry(secondaryPoints.Select(p => p.Point).ToArray(), closeToBottom: false, Layout.TopPadding + plotHeight);
-            secondaryGeometry.Freeze();
-            drawingContext.DrawGeometry(null, CreateCurvePen(SecondaryStroke), secondaryGeometry);
-        }
-
         var axisPen = new MediaPen(gridBrush, 1);
         drawingContext.DrawLine(axisPen, new WindowsPoint(Layout.LeftPadding, Layout.TopPadding + plotHeight), new WindowsPoint(Layout.LeftPadding + plotWidth, Layout.TopPadding + plotHeight));
         drawingContext.DrawLine(axisPen, new WindowsPoint(Layout.LeftPadding + plotWidth, Layout.TopPadding), new WindowsPoint(Layout.LeftPadding + plotWidth, Layout.TopPadding + plotHeight));
@@ -175,12 +143,7 @@ public sealed class SparklineControl : FrameworkElement
 
         var plot = new Rect(Layout.LeftPadding, 0, plotWidth, Layout.TopPadding + plotHeight);
         var usedLabels = new List<Rect>();
-        if (secondaryPoints.Count > 2 && !isFlat)
-        {
-            DrawSeriesMaxLabel(drawingContext, points, Stroke, plot, usedLabels, true, textBrush, tooltipBrush);
-            DrawSeriesMaxLabel(drawingContext, secondaryPoints, SecondaryStroke, plot, usedLabels, false, textBrush, tooltipBrush);
-        }
-        else if (points.Count > 2 && !isFlat)
+        if (points.Count > 2 && !isFlat)
         {
             int maxIndex = 0;
             int minIndex = 0;
@@ -200,25 +163,6 @@ public sealed class SparklineControl : FrameworkElement
             DrawPeakLabel(drawingContext, points[maxIndex].Point, points[maxIndex].Value, Stroke, plot, usedLabels, true, textBrush, tooltipBrush);
             DrawPeakLabel(drawingContext, points[minIndex].Point, points[minIndex].Value, Stroke, plot, usedLabels, false, textBrush, tooltipBrush);
         }
-    }
-
-    private static void DrawSeriesMaxLabel(DrawingContext context, IReadOnlyList<(WindowsPoint Point, double Value)> points, MediaBrush accent, Rect plot, List<Rect> usedLabels, bool preferAbove, MediaBrush textBrush, MediaBrush backgroundBrush)
-    {
-        if (points.Count == 0)
-        {
-            return;
-        }
-
-        int maxIndex = 0;
-        for (int i = 1; i < points.Count; i++)
-        {
-            if (points[i].Value > points[maxIndex].Value)
-            {
-                maxIndex = i;
-            }
-        }
-
-        DrawPeakLabel(context, points[maxIndex].Point, points[maxIndex].Value, accent, plot, usedLabels, preferAbove, textBrush, backgroundBrush);
     }
 
     private (double[] Values, double[] Positions) Visible(IEnumerable<double?>? values)

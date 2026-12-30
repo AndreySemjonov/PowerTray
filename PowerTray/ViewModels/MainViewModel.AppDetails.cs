@@ -32,6 +32,7 @@ public sealed partial class MainViewModel
     public string AppTestButtonText => IsAppTestRunning ? "Stop test" : "Test this app";
     public string AppTestText => _appTest is { } test && (test.IsRunning || test.App.Equals(_selectedUsageApp, StringComparison.OrdinalIgnoreCase))
         ? test.Describe(DateTimeOffset.Now)
+        : _settingsService.Current.AppTestResults.FirstOrDefault(IsForSelectedApp) is { } saved ? $"Measured on {saved.Date:d MMM}: {saved.Text}"
         : "The watts here are estimates. A test measures them: about 4 minutes with the app, then you close it, then about 4 minutes without. On battery only.";
     public string SinceUnpluggedText { get; private set; } = string.Empty;
 
@@ -57,6 +58,8 @@ public sealed partial class MainViewModel
         }
     });
 
+    private bool IsForSelectedApp(AppTestResult result) => result.App.Equals(_selectedUsageApp, StringComparison.OrdinalIgnoreCase);
+
     private void ObserveAppTest(bool pluggedIn, DateTimeOffset now)
     {
         if (!IsAppTestRunning)
@@ -71,6 +74,14 @@ public sealed partial class MainViewModel
 
         if (!IsAppTestRunning)
         {
+            if (_appTest.Measured is { } measured)
+            {
+                List<AppTestResult> results = _settingsService.Current.AppTestResults;
+                results.RemoveAll(result => result.App.Equals(_appTest.App, StringComparison.OrdinalIgnoreCase));
+                results.Add(new AppTestResult(_appTest.App, now.LocalDateTime.Date, measured));
+                _settingsService.Save(_settingsService.Current);
+            }
+
             OnAppTestChanged();
         }
 
@@ -118,18 +129,20 @@ public sealed partial class MainViewModel
         }
 
         string text = string.Empty;
+        int? unpluggedAt = null;
         if (!Battery.IsPluggedIn)
         {
+            unpluggedAt = _batteryUsageService.GetUnpluggedAtPercent();
             _lastSinceUnplugged = now;
             AppUsageHistoryService history = _processStatsService.UsageHistory;
             string used = BatteryTimeRules.DescribeSinceUnplugged(history.GetSlices(now - AppUsageHistoryService.MinutesPeriod), now, history.DrainModel);
             text = used.Length == 0 ? used : $"{(IsBackgroundRecordingEnabled ? "Since unplugged" : "Recorded since unplugged")}: {used}";
         }
 
-        if (text != SinceUnpluggedText)
+        if (text != SinceUnpluggedText || unpluggedAt != _unpluggedAtPercent)
         {
-            SinceUnpluggedText = text;
-            OnPropertyChanged(nameof(SinceUnpluggedText));
+            (SinceUnpluggedText, _unpluggedAtPercent) = (text, unpluggedAt);
+            NotifyTopCardsChanged();
         }
     }
 

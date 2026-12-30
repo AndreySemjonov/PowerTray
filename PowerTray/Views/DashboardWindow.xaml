@@ -203,119 +203,123 @@
             </Border>
 
             <!-- Now -->
-            <StackPanel Grid.Row="1" Margin="10,8,10,0" Visibility="{Binding IsNowPageVisible, Converter={StaticResource Vis}}">
-                <Border Style="{StaticResource CardStyle}" Height="82" Padding="16,0" Margin="0,0,0,8">
-                    <Grid>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding NowTitleText}" FontSize="24" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding NowDetailText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,3,0,0" ToolTipService.ShowDuration="60000">
-                                    <TextBlock.ToolTip>
-                                        <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}" MaxWidth="360">
-                                            <StackPanel Width="330">
-                                                <TextBlock Text="{Binding BatteryHealthToolTip}" />
-                                                <TextBlock Text="Battery health over time" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Margin="0,10,0,2" />
-                                                <controls:BatteryHealthChartControl Points="{Binding BatteryHealthHistoryPoints}" Stroke="{DynamicResource BatteryAccentBrush}" Height="140" />
-                                                <TextBlock Text="{Binding BatteryHealthTrendText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                            </StackPanel>
-                                        </ToolTip>
-                                    </TextBlock.ToolTip>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsNowPageVisible, Converter={StaticResource Vis}}">
+            <StackPanel x:Name="NowPage" Margin="10,8,10,0">
+                <Border Style="{StaticResource CardStyle}" Height="126" Padding="16,10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding BatteryHealthSummaryText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Top" Margin="10,8,0,0" ToolTipService.ShowDuration="60000">
+                                <TextBlock.ToolTip>
+                                    <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}" MaxWidth="360">
+                                        <StackPanel Width="330">
+                                            <TextBlock Text="{Binding BatteryHealthToolTip}" />
+                                            <TextBlock Text="Battery health over time" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Margin="0,10,0,2" />
+                                            <controls:BatteryHealthChartControl Points="{Binding BatteryHealthHistoryPoints}" Stroke="{DynamicResource BatteryAccentBrush}" Height="140" />
+                                            <TextBlock Text="{Binding BatteryHealthTrendText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </ToolTip>
+                                </TextBlock.ToolTip>
                             </TextBlock>
-                            <TextBlock Text="{Binding SinceUnpluggedText}" ToolTip="{Binding SinceUnpluggedText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,2,48,0" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                        <controls:BatteryGaugeControl Percentage="{Binding BatteryLevelPercent}" Accent="{DynamicResource AccentBrush}" Width="36" Height="54" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                    </Grid>
+                            <TextBlock Text="{Binding NowTitleText}" FontSize="24" FontWeight="SemiBold" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding NowDetailText}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                        <controls:BatteryBarControl Percentage="{Binding BatteryLevelPercent}" Marks="{Binding NowBatteryMarks}" Fill="{DynamicResource AccentBrush}" Height="31" Margin="0,6,0,0" />
+                        <TextBlock Text="{Binding NowHintText}" ToolTip="{Binding NowHintText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource CardStyle}" Height="56" Padding="16,0,12,0" Margin="0,0,0,8" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
+                <Border Style="{StaticResource CardStyle}" Height="200" Padding="12,10" Margin="0,0,0,8" Visibility="{Binding IsDashboardGraphRowVisible, Converter={StaticResource Vis}}">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Show" Command="{Binding ShowTopDrainCommand}" Height="28" MinWidth="58" FontSize="11" Padding="8,0" Margin="8,0,0,0" ToolTip="Show the last 10 minutes and the history of this app" Visibility="{Binding HasTopDrain, Converter={StaticResource Vis}}" />
-                        <Button DockPanel.Dock="Right" DataContext="{Binding TopDrain}" Style="{StaticResource SlowButtonStyle}" Command="{Binding DataContext.ToggleSlowCommand, RelativeSource={RelativeSource AncestorType=Window}}" Margin="10,0,0,0" ContextMenuOpening="UsageApp_ContextMenuOpening">
-                            <Button.ContextMenu>
-                                <ContextMenu />
-                            </Button.ContextMenu>
-                        </Button>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding TopDrainText}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding TopDrainText}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                        <DockPanel DockPanel.Dock="Top">
+                            <ListBox DockPanel.Dock="Left" ItemsSource="{Binding NowCharts}" SelectedItem="{Binding SelectedNowChart}" AutomationProperties.Name="Chart" Style="{StaticResource SegmentListStyle}" />
+                            <TextBlock Text="{Binding NowChartText}" ToolTip="{Binding NowChartText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="12,0,0,0" />
+                        </DockPanel>
+                        <Border Background="Transparent" Cursor="Hand" ToolTip="Open the details" Margin="0,8,0,0">
+                            <Border.InputBindings>
+                                <MouseBinding MouseAction="LeftClick" Command="{Binding ShowNowChartCommand}" />
+                            </Border.InputBindings>
+                            <controls:SparklineControl Values="{Binding NowChartValues}" Positions="{Binding GraphPositions}" Minimum="{Binding NowChartMinimum}">
+                                <controls:SparklineControl.Style>
+                                    <Style TargetType="controls:SparklineControl">
+                                        <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+                                        <Setter Property="Fill" Value="{DynamicResource CpuGraphFill}" />
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding TopDrainGainsTime}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
+                                            <DataTrigger Binding="{Binding SelectedNowChart}" Value="Watts">
+                                                <Setter Property="Stroke" Value="{DynamicResource BatteryAccentBrush}" />
+                                                <Setter Property="Fill" Value="{DynamicResource BatteryGraphFill}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding SelectedNowChart}" Value="GPU">
+                                                <Setter Property="Stroke" Value="{DynamicResource GpuAccentBrush}" />
+                                                <Setter Property="Fill" Value="{DynamicResource GpuGraphFill}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding SelectedNowChart}" Value="Temperature">
+                                                <Setter Property="Stroke" Value="{DynamicResource ThermalAccentBrush}" />
+                                                <Setter Property="Fill" Value="{DynamicResource ThermalGraphFill}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <TextBlock Text="{Binding TopDrainDetailText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
+                                </controls:SparklineControl.Style>
+                            </controls:SparklineControl>
+                        </Border>
                     </DockPanel>
                 </Border>
 
-                <Grid Height="212" Margin="0,0,0,8" Visibility="{Binding IsDashboardGraphRowVisible, Converter={StaticResource Vis}}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="{Binding BatteryWattsTileColumnWidth}" />
-                    <ColumnDefinition Width="{Binding DashboardTileGapWidth}" />
-                    <ColumnDefinition Width="{Binding CpuGpuUsageTileColumnWidth}" />
-                </Grid.ColumnDefinitions>
-                <Border Grid.Column="0" Style="{StaticResource CardStyle}" Cursor="Hand" ToolTip="Open battery watts details" Visibility="{Binding BatteryWattsTileVisibility}">
-                    <Border.InputBindings>
-                        <MouseBinding MouseAction="LeftClick" Command="{Binding ShowBatteryWattsDetailsCommand}" />
-                    </Border.InputBindings>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="68" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
-                                <Path Width="13" Height="16" Stretch="Uniform" Fill="{DynamicResource BatteryAccentBrush}" Data="M9,0 L2,9 H7 L5,16 L14,6 H9 Z" Margin="0,1,7,0" />
-                                <TextBlock Text="BATTERY WATTS" Foreground="{DynamicResource BatteryAccentBrush}" FontSize="12" FontWeight="SemiBold" />
-                            </StackPanel>
-                            <StackPanel Margin="0,7,0,0">
-                                <TextBlock Text="{Binding BatteryWattsGraphSummaryTop}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextAlignment="Left" />
-                                <TextBlock Text="{Binding BatteryWattsGraphSummaryBottom}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextAlignment="Left" />
-                                <TextBlock Text="{Binding BatteryRateValueText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" />
-                            </StackPanel>
-                        </StackPanel>
-                        <controls:SparklineControl Grid.Row="1" Values="{Binding BatteryWattsGraphValues}" Positions="{Binding GraphPositions}" Stroke="{DynamicResource BatteryAccentBrush}" Fill="{DynamicResource BatteryGraphFill}" Margin="0,3,0,0" />
-                    </Grid>
+                <Border Style="{StaticResource CardStyle}" Height="146" Padding="16,10,12,6" Margin="0,0,0,8" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding NowAppsTitle}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" Margin="0,0,0,4" />
+                        <ItemsControl ItemsSource="{Binding NowApps}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Height="35">
+                                        <!-- The column stays, also for rows without a button. -->
+                                        <Grid DockPanel.Dock="Right" Width="114">
+                                            <Button DataContext="{Binding Row}" Style="{StaticResource SlowButtonStyle}" HorizontalAlignment="Right" ContextMenuOpening="UsageApp_ContextMenuOpening" Command="{Binding DataContext.ToggleSlowCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu />
+                                                </Button.ContextMenu>
+                                            </Button>
+                                        </Grid>
+                                        <Button ToolTip="{Binding Row.ToolTipText}" AutomationProperties.Name="{Binding Row.Name}" Command="{Binding DataContext.ShowNowAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Row}" ContextMenuOpening="UsageApp_ContextMenuOpening">
+                                            <Button.ContextMenu>
+                                                <ContextMenu />
+                                            </Button.ContextMenu>
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Cursor" Value="Hand" />
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Grid Background="Transparent">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="110" />
+                                                                        <ColumnDefinition Width="44" />
+                                                                        <ColumnDefinition Width="62" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock x:Name="AppName" Text="{Binding Row.Name}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                                    <ProgressBar Grid.Column="1" Style="{StaticResource MiniBarStyle}" Value="{Binding Row.BarPercent, Mode=OneWay}" Maximum="100" Height="5" Margin="10,0,4,0" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                                                                    <TextBlock Grid.Column="2" Text="{Binding Row.AveragePercent, StringFormat={}{0:N0}%}" ToolTip="CPU" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                                    <TextBlock Grid.Column="3" Text="{Binding Row.ExtraTimeText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                                </Grid>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="AppName" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                 </Border>
-
-                <Border Grid.Column="2" Style="{StaticResource CardStyle}" Cursor="Hand" ToolTip="Open the Apps tab" Visibility="{Binding CpuGpuUsageTileVisibility}">
-                    <Border.InputBindings>
-                        <MouseBinding MouseAction="LeftClick" Command="{Binding ShowUsageDetailsCommand}" />
-                    </Border.InputBindings>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="68" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
-                                <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M3,5 H13 V11 H3 Z M5,3 V5 M8,3 V5 M11,3 V5 M5,11 V13 M8,11 V13 M11,11 V13 M1,6 H3 M1,10 H3 M13,6 H15 M13,10 H15" Margin="0,2,7,0" />
-                                <TextBlock Text="CPU / GPU USAGE" Foreground="{DynamicResource AccentBrush}" FontSize="12" FontWeight="SemiBold" />
-                            </StackPanel>
-                            <StackPanel Margin="0,7,0,0">
-                                <TextBlock Text="{Binding SystemUsageGraphSummaryTop}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextAlignment="Left" />
-                                <TextBlock Text="{Binding SystemUsageGraphSummaryBottom}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextAlignment="Left" />
-                                <TextBlock Foreground="{DynamicResource ThermalAccentBrush}" FontSize="10">
-                                    <Run Text="{Binding ThermalTemperatureText, Mode=OneWay}" /><Run Text=" | " /><Run Text="{Binding ThermalPackagePowerText, Mode=OneWay}" />
-                                </TextBlock>
-                            </StackPanel>
-                        </StackPanel>
-                        <controls:SparklineControl Grid.Row="1"
-                                                   Values="{Binding CpuGraphValues}"
-                                                   Positions="{Binding GraphPositions}"
-                                                   SecondaryValues="{Binding GpuGraphValues}"
-                                                   Stroke="{DynamicResource AccentBrush}"
-                                     SecondaryStroke="{DynamicResource GpuAccentBrush}"
-                                                   Fill="{DynamicResource CpuGraphFill}"
-                                                   Minimum="0"
-                                                   Margin="0,3,0,0" />
-                    </Grid>
-                </Border>
-                </Grid>
             </StackPanel>
+            </ScrollViewer>
 
             <Grid Grid.Row="1" Margin="10,8,10,8" Background="{DynamicResource WindowBg}">
                 <Grid.Style>
@@ -962,8 +966,8 @@
             <Border x:Name="QuickBar" Grid.Row="2" Background="{DynamicResource TopBarBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,1,0,0" CornerRadius="0,0,11,11" Padding="12,8">
                 <StackPanel>
                     <DockPanel Height="36">
-                    <Border DockPanel.Dock="Right" Width="132" Margin="8,0,0,0" Background="{DynamicResource ButtonPanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="7" Visibility="{Binding ShowSaveBattery, Converter={StaticResource Vis}}">
-                        <Button Content="{Binding SaveBatteryText}" Command="{Binding ToggleSaveBatteryCommand}" IsEnabled="{Binding CanSaveBattery}" ToolTip="{Binding SaveBatteryToolTip}" ToolTipService.ShowOnDisabled="True">
+                    <Border DockPanel.Dock="Right" Width="132" Margin="8,0,0,0" Background="{DynamicResource ButtonPanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="7" Visibility="{Binding IsSaveBatteryVisible, Converter={StaticResource Vis}}">
+                        <Button Content="{Binding SaveBatteryText}" Command="{Binding ToggleSaveBatteryCommand}" ToolTip="{Binding SaveBatteryToolTip}">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource PlanButtonStyle}">
                                     <Style.Triggers>
@@ -972,9 +976,6 @@
                                             <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
                                             <Setter Property="FontWeight" Value="SemiBold" />
                                         </DataTrigger>
-                                        <Trigger Property="IsEnabled" Value="False">
-                                            <Setter Property="Opacity" Value="0.45" />
-                                        </Trigger>
                                     </Style.Triggers>
                                 </Style>
                             </Button.Style>

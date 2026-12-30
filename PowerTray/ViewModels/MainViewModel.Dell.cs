@@ -16,6 +16,7 @@ public sealed partial class MainViewModel
             {
                 OnPropertyChanged(nameof(FriendlyChargeMode));
                 OnPropertyChanged(nameof(ModeChipText));
+                NotifyTopCardsChanged();
             }
         }
     }
@@ -258,7 +259,7 @@ public sealed partial class MainViewModel
             CurrentWindowsPowerMode = powerMode;
             WindowsPowerMode? profilePowerMode = pluggedIn
                 ? e.Rule.PluggedInPowerMode
-                : e.Rule.BatteryPowerMode;
+                : IsSavingBattery ? null : e.Rule.BatteryPowerMode;
             if (profilePowerMode is { } mode)
             {
                 await ApplyWindowsPowerModeAsync(mode, saveWifiRule: false);

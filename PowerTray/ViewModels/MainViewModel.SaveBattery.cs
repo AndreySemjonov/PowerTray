@@ -11,17 +11,35 @@ public sealed partial class MainViewModel
     private const int LowestSavingBrightness = 20;
     private const int BrightnessTolerance = 2;
     private bool _isSwitchingSaveBattery;
+    // shortcut: forgotten when PowerTray restarts on battery, save it in the settings if that bothers anyone.
+    private bool _saveBatteryTurnedOff;
     private ICommand? _toggleSaveBatteryCommand;
 
-    public bool ShowSaveBattery => _settingsService.Current.ShowSaveBattery;
     public bool IsSavingBattery => _settingsService.Current.BeforeSavingBattery is not null;
-    public bool CanSaveBattery => IsSavingBattery || !Battery.IsPluggedIn;
+    // On the charger it would do nothing.
+    public bool IsSaveBatteryVisible => _settingsService.Current.ShowSaveBattery && (IsSavingBattery || !Battery.IsPluggedIn);
     public string SaveBatteryText => IsSavingBattery ? "Saving battery" : "Save battery";
     public string SaveBatteryToolTip => (IsSavingBattery ? "On. Click to put everything back; plugging in the charger does that too." : "For use on battery. One more click puts everything back.") +
         $"{Environment.NewLine}- Power plan: Power efficiency{Environment.NewLine}- Screen: half the brightness and {SavingRefreshRate} Hz{Environment.NewLine}- Busy apps you are not using: Efficiency mode, after about 5 minutes";
 
     public ICommand ToggleSaveBatteryCommand => _toggleSaveBatteryCommand ??= new RelayCommand(async () =>
-        await (IsSavingBattery ? StopSavingBatteryAsync(Battery.IsPluggedIn) : StartSavingBatteryAsync()));
+    {
+        _saveBatteryTurnedOff = IsSavingBattery;
+        await (IsSavingBattery ? StopSavingBatteryAsync(Battery.IsPluggedIn) : StartSavingBatteryAsync());
+    });
+
+    private void SaveBatteryWhenLow(BatteryStatus status)
+    {
+        _saveBatteryTurnedOff &= !status.IsPluggedIn;
+        int limit = _settingsService.Current.SaveBatteryBelowPercent;
+        // Not during an app test: a darker screen would spoil the comparison.
+        if (!IsSavingBattery && !_isSwitchingSaveBattery && !IsAppTestRunning && !Battery.IsPluggedIn &&
+            BatteryTimeRules.ShouldSaveBattery(status.IsPluggedIn, status.Percentage, limit, _saveBatteryTurnedOff))
+        {
+            Notify($"Battery below {limit}%: Save battery is on. The \"Saving battery\" button or the charger puts everything back.");
+            _ = StartSavingBatteryAsync();
+        }
+    }
 
     // Never raises it. A dark screen stays as it is.
     public static int SavingBrightness(int brightness) => Math.Max(Math.Min(brightness, LowestSavingBrightness), brightness / 2);
@@ -102,7 +120,7 @@ public sealed partial class MainViewModel
     {
         _settingsService.Current.BeforeSavingBattery = before;
         _settingsService.Save(_settingsService.Current);
-        foreach (string property in new[] { nameof(IsSavingBattery), nameof(CanSaveBattery), nameof(SaveBatteryText), nameof(SaveBatteryToolTip) })
+        foreach (string property in new[] { nameof(IsSavingBattery), nameof(IsSaveBatteryVisible), nameof(SaveBatteryText), nameof(SaveBatteryToolTip) })
         {
             OnPropertyChanged(property);
         }

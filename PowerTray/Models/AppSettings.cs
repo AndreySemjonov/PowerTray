@@ -53,13 +53,18 @@ public sealed class AppSettings
     public bool EnableWeeklyReport { get; set; } = true;
     public DateTimeOffset? LastWeeklyReport { get; set; }
     public List<string> EfficiencyModeAppsOnBattery { get; set; } = [];
-    // Both 0 = off.
+    // All three: 0 = off.
+    public int SaveBatteryBelowPercent { get; set; }
     public int SlowBackgroundAppsBelowPercent { get; set; }
     public int BatteryRefreshRate { get; set; }
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
     // Set while "Save battery" is on.
     public BeforeSavingBattery? BeforeSavingBattery { get; set; }
+    // The last one of each app.
+    public List<AppTestResult> AppTestResults { get; set; } = [];
 }
+
+public sealed record AppTestResult(string App, DateTime Date, string Text);
 
 // What "Save battery" puts back. The brightness is null when it was not lowered.
 public sealed record BeforeSavingBattery(WindowsPowerMode? PowerMode, int? Brightness, int LoweredBrightness);

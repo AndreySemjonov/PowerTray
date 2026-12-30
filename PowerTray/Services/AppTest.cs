@@ -21,6 +21,8 @@ public sealed class AppTest(string app, DateTimeOffset start)
     private string? _result;
 
     public string App => app;
+    // Set after a test that worked: the result without what only holds for this moment.
+    public string? Measured { get; private set; }
     public bool IsRunning => _result is null;
 
     public string Describe(DateTimeOffset now)
@@ -140,9 +142,8 @@ public sealed class AppTest(string app, DateTimeOffset start)
         double error = Math.Max(SmallestError, 2 * Math.Sqrt(before.Error * before.Error + after.Error * after.Error));
         string numbers = $"{before.Watts:N1} W with it, {after.Watts:N1} W without (± {error:N1} W)";
         TimeSpan extra = TimeSpan.FromHours(remainingWattHours / after.Watts - remainingWattHours / before.Watts);
-        return saved <= error
-            ? $"{app} makes no clear difference: {numbers}."
-            : $"Without {app}: {saved:N1} W less. {numbers}.{(extra >= TimeSpan.FromMinutes(1) ? $" That is about {AppUsageRow.FormatMinutes(extra)} more from now." : "")}";
+        Measured = saved <= error ? $"{app} makes no clear difference: {numbers}." : $"Without {app}: {saved:N1} W less. {numbers}.";
+        return saved > error && extra >= TimeSpan.FromMinutes(1) ? $"{Measured} That is about {AppUsageRow.FormatMinutes(extra)} more from now." : Measured;
     }
 
     private readonly record struct Part(double Watts, double Error, double OtherCpuPercent, double Brightness);

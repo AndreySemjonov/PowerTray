@@ -72,6 +72,38 @@ public static class BatteryTimeRules
             : $"{AppUsageRow.FormatMinutes(report.BatteryDuration)} on battery, {report.DrainWattHours:N1} Wh{(top.Length > 0 ? $", most by {top}" : "")}";
     }
 
+    // The level when the charger was unplugged, from one reading per minute, newest first. Null when that moment was not recorded.
+    public static int? FindUnpluggedAt(IEnumerable<(bool PluggedIn, int Percent)> newestFirst)
+    {
+        int? onBattery = null, onCharger = null;
+        int plugged = 0;
+        foreach ((bool pluggedIn, int level) in newestFirst)
+        {
+            if (!pluggedIn)
+            {
+                if (level < onBattery - 1) // It charged in between, for example while asleep.
+                {
+                    return null;
+                }
+
+                (onBattery, onCharger, plugged) = (level, null, 0);
+                continue;
+            }
+
+            onCharger ??= level;
+            if (++plugged > IgnoredPlugIn.TotalMinutes)
+            {
+                return onCharger - onBattery is >= -1 and <= 2 ? onBattery : null;
+            }
+        }
+
+        return null;
+    }
+
+    // Turns "Save battery" on by itself, once per time on battery: after the user turned it off it stays off.
+    public static bool ShouldSaveBattery(bool pluggedIn, int percent, int belowPercent, bool turnedOffByUser) =>
+        !pluggedIn && !turnedOffByUser && percent > 0 && percent < belowPercent;
+
     private static IEnumerable<AppUsageRow> TopApps(AppUsageReport report) => report.Rows.Where(row => row.IsApp && row.SharePercent >= 1).Take(2);
 
     private static AppUsageReport ReportSession(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model)
