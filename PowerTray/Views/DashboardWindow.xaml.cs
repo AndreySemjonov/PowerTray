@@ -5,6 +5,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using PowerTray.Models;
 using PowerTray.ViewModels;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace PowerTray.Views;
 
@@ -148,7 +150,7 @@ public partial class DashboardWindow : Window
     {
         e.Handled = true;
         object? data = (sender as FrameworkElement)?.DataContext;
-        AppUsageRow? app = data as AppUsageRow ?? (data as AppUsageItem)?.Row;
+        AppUsageRow? app = data as AppUsageRow ?? (data as RowItem<AppUsageRow>)?.Row;
         if (app is not { CanSlow: true } || sender is not FrameworkElement { ContextMenu: not null } element)
         {
             return;

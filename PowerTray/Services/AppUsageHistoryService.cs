@@ -36,6 +36,7 @@ public sealed class AppUsageHistoryService
 
     private readonly JsonLinesFile<UsageSlice> _minutesFile;
     private readonly JsonLinesFile<UsageSlice> _hoursFile;
+    private readonly AppRunLog _runs;
     private readonly string _modelPath;
     private readonly object _sync = new();
     private readonly List<UsageSlice> _recent = [];
@@ -46,13 +47,35 @@ public sealed class AppUsageHistoryService
     private UsageSlice? _currentMinute;
     private DateTimeOffset _lastSave = DateTimeOffset.Now;
     private DrainModel _drainModel = DrainModel.Empty;
+    private bool _isModelUnsaved;
 
     public AppUsageHistoryService(string? folder = null)
     {
         folder ??= LogService.AppDataRoot;
         _minutesFile = new JsonLinesFile<UsageSlice>(Path.Combine(folder, "app-usage-history.jsonl"));
         _hoursFile = new JsonLinesFile<UsageSlice>(Path.Combine(folder, "app-usage-hours.jsonl"));
+        _runs = new AppRunLog(Path.Combine(folder, "app-runs.jsonl"));
         _modelPath = Path.Combine(folder, "drain-model.json");
+    }
+
+    public IReadOnlyList<AppRun> GetRuns(string app)
+    {
+        lock (_sync)
+        {
+            EnsureLoaded();
+            return _runs.Of(app);
+        }
+    }
+
+    public void Teach(DrainModel model)
+    {
+        lock (_sync)
+        {
+            EnsureLoaded();
+            _drainModel = model;
+            _isModelUnsaved = true;
+            Save(DateTimeOffset.Now);
+        }
     }
 
     public DrainModel DrainModel
@@ -309,7 +332,7 @@ public sealed class AppUsageHistoryService
         return ((sliceEnd < end ? sliceEnd : end) - (slice.Start > start ? slice.Start : start)).TotalSeconds;
     }
 
-    private static UsageSlice Merge(UsageSlice a, UsageSlice b)
+    public static UsageSlice Merge(UsageSlice a, UsageSlice b)
     {
         double seconds = a.Seconds + b.Seconds;
         return new UsageSlice(
@@ -350,6 +373,7 @@ public sealed class AppUsageHistoryService
         UsageSlice minute = FoldSmallApps(open);
         _currentMinute = null;
         Learn(minute);
+        _runs.Add(minute, _drainModel);
         FinishHours(_minutes!, Hour(minute.Start));
         _minutes!.Add(minute);
         _minutes.RemoveAll(old => old.Start < minute.Start - MinutesPeriod - TimeSpan.FromMinutes(10));
@@ -410,11 +434,13 @@ public sealed class AppUsageHistoryService
             // Hours first: the minutes they come from may be dropped from the other file.
             _hoursFile.Append(_unsavedHours, _hours);
             _unsavedHours.Clear();
-            if (_unsaved.Any(minute => minute.OnBattery))
+            if (_isModelUnsaved || _unsaved.Any(minute => minute.OnBattery))
             {
+                _isModelUnsaved = false;
                 SettingsService.WriteAllTextAtomic(_modelPath, JsonSerializer.Serialize(_drainModel));
             }
 
+            _runs.Save(now);
             _minutesFile.Append(_unsaved, _minutes!);
             _unsaved.Clear();
         }
@@ -450,6 +476,8 @@ public sealed class AppUsageHistoryService
                 // Minutes from before 0.9.9 have no brightness and would count as a dark screen.
                 Array.ForEach(saved.Where(minute => minute.Brightness is not null).ToArray(), Learn);
             }
+
+            _runs.Load(_minutes, _drainModel);
 
             UsageSlice[] ValidSince(IEnumerable<UsageSlice> slices, DateTimeOffset oldest) => slices
                 .Where(slice => slice is { Seconds: > 0, AppCpuSeconds: not null } && slice.Start > oldest && slice.Start <= now)

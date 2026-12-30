@@ -57,6 +57,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _saveBatteryLowersRefreshRate;
     private bool _saveBatterySlowsApps;
     private bool _enableOpenShortcut;
+    private bool _enableUpdateCheck;
     private int _slowBackgroundAppsBelowPercent;
     private int _batteryRefreshRate;
     private readonly HashSet<string> _removedEfficiencyApps = [];
@@ -113,6 +114,7 @@ public sealed class SettingsViewModel : ObservableObject
         _saveBatteryLowersRefreshRate = settings.SaveBatteryLowersRefreshRate;
         _saveBatterySlowsApps = settings.SaveBatterySlowsApps;
         _enableOpenShortcut = settings.EnableOpenShortcut;
+        _enableUpdateCheck = settings.EnableUpdateCheck;
         _slowBackgroundAppsBelowPercent = settings.SlowBackgroundAppsBelowPercent;
         _batteryRefreshRate = settings.BatteryRefreshRate;
         EfficiencyApps = new ObservableCollection<string>(settings.EfficiencyModeAppsOnBattery.Order());
@@ -465,6 +467,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _enableOpenShortcut, value);
     }
 
+    public bool EnableUpdateCheck
+    {
+        get => _enableUpdateCheck;
+        set => SetProperty(ref _enableUpdateCheck, value);
+    }
+
     public int SlowBackgroundAppsBelowPercent
     {
         get => _slowBackgroundAppsBelowPercent;
@@ -651,6 +659,8 @@ public sealed class SettingsViewModel : ObservableObject
             SaveBatteryLowersRefreshRate = SaveBatteryLowersRefreshRate,
             SaveBatterySlowsApps = SaveBatterySlowsApps,
             EnableOpenShortcut = EnableOpenShortcut,
+            EnableUpdateCheck = EnableUpdateCheck,
+            LastUpdateCheck = _settingsService.Current.LastUpdateCheck,
             SlowBackgroundAppsBelowPercent = SlowBackgroundAppsBelowPercent,
             BatteryRefreshRate = BatteryRefreshRate,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode,

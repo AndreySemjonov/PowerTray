@@ -54,6 +54,9 @@ public sealed class AppSettings
     public bool EnableSleepDrainAlert { get; set; } = true;
     public bool EnableWeeklyReport { get; set; } = true;
     public DateTimeOffset? LastWeeklyReport { get; set; }
+    // Off, because it goes online.
+    public bool EnableUpdateCheck { get; set; }
+    public DateTimeOffset? LastUpdateCheck { get; set; }
     public List<string> EfficiencyModeAppsOnBattery { get; set; } = [];
     // What "Save battery" does besides the power plan. The brightness is a percentage of the one before, 100 = no change.
     public int SaveBatteryBrightness { get; set; } = 50;

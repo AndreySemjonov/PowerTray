@@ -220,10 +220,39 @@ using (var fakeClient = new System.IO.Pipes.NamedPipeClientStream(".", fakePipeN
 }
 
 // CPU / battery use per app: names, sums, graph slots, drag selection and the saved history.
-Expect("Python script: path only shown as file name", ProcessReader.ParsePythonScriptName("\"C:\\Program Files\\Python\\python.exe\" -u -X utf8 \"C:\\my jobs\\train.py\" --key secret") == "train.py");
-Expect("Python script: module", ProcessReader.ParsePythonScriptName("python -m http.server 80") == "http.server");
-Expect("Python script: inline code and plain interpreter have no name", ProcessReader.ParsePythonScriptName("python -c \"print(1)\"") is null && ProcessReader.ParsePythonScriptName("python.exe") is null);
-Expect("every process is readable without admin rights", new ProcessReader().ReadAll() is { Count: > 20 } all && all.Any(p => p.Id == 4 && p.CpuTicks > 0) && all.Any(p => p.Id == Environment.ProcessId && p.WorkingSetBytes > 1_000_000 && p.ImageName.Length > 0));
+Expect("Python script: path only shown as file name", ScriptNames.Parse("python", "\"C:\\Program Files\\Python\\python.exe\" -u -X utf8 \"C:\\my jobs\\train.py\" --key secret") == "train.py");
+Expect("Python script: module", ScriptNames.Parse("python", "python -m http.server 80") == "http.server");
+Expect("Python script: inline code and plain interpreter have no name", ScriptNames.Parse("python", "python -c \"print(1)\"") is null && ScriptNames.Parse("python", "python.exe") is null);
+Expect("script names: PowerShell file, command and encoded command", ScriptNames.Parse("powershell", "powershell.exe -NoProfile -File \"C:\\my jobs\\ocr.ps1\" -Key secret") == "ocr.ps1" &&
+    ScriptNames.Parse("pwsh", "pwsh -Command \"& 'C:\\a b\\clean.ps1' -Password hunter2\"") == "clean.ps1" && ScriptNames.Parse("powershell", "powershell -Command \"Get-Item secret\"") is null);
+Expect("script names: Node, Java, .NET, batch files", ScriptNames.Parse("node", "node --require ./hook.js C:\\app\\server.mjs --token abc") == "server.mjs" && ScriptNames.Parse("node", "node -e \"secret()\"") is null &&
+    ScriptNames.Parse("java", "java -Xmx2g -cp a.jar;b.jar com.shop.Main x") == "Main" && ScriptNames.Parse("javaw", "javaw -jar \"C:\\x\\tool.jar\"") == "tool.jar" &&
+    ScriptNames.Parse("dotnet", "dotnet exec --runtimeconfig x.json C:\\b\\MSBuild.dll /t:Build") == "MSBuild.dll" && ScriptNames.Parse("cmd", "cmd /d /c \"C:\\jobs\\nightly.bat\" secret") == "nightly.bat");
+Expect("script names: shell commands are never shown", ScriptNames.Parse("bash", "bash -lc \"curl -u me:secret x\"") is null && ScriptNames.Parse("bash", "bash ./deploy.sh --key secret") == "deploy.sh" && ScriptNames.HostName("python3.12") == "Python" && ScriptNames.HostName("chrome") is null);
+
+// The CPU time between the last reading and the end of a process still gets its name.
+string statsFolder = Directory.CreateTempSubdirectory("powertray-stats-").FullName;
+using (var worker = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/d /c \"set /p x= & for /L %i in (1,1,400000) do @rem\"") { RedirectStandardInput = true, CreateNoWindow = true })!)
+{
+    var stats = new ProcessStatsService(statsFolder);
+    var statsBattery = new BatteryStatus { Percentage = 50, IsPluggedIn = true };
+    stats.Sample(statsBattery, null);
+    await Task.Delay(1100);
+    stats.Sample(statsBattery, null);
+    AppProcess? running = stats.Processes.SelectMany(app => app).FirstOrDefault(process => process.Id == worker.Id);
+    string workerName = stats.Processes.First(app => app.Any(process => process.Id == worker.Id)).Key;
+    DateTimeOffset beforeWork = DateTimeOffset.Now;
+    worker.StandardInput.WriteLine();
+    worker.WaitForExit();
+    await Task.Delay(500);
+    stats.Sample(statsBattery, null);
+    double credited = stats.UsageHistory.GetSlices(beforeWork.AddSeconds(-1)).Sum(slice => slice.AppCpuSeconds.GetValueOrDefault(workerName)) / 100 * Environment.ProcessorCount;
+    Expect($"an ended process keeps its CPU time ({workerName}: {credited:N2} of {worker.TotalProcessorTime.TotalSeconds:N2} s)", workerName.StartsWith("Command Prompt") && running is { Origin.Length: > 0, MemoryBytes: > 0 } && credited > worker.TotalProcessorTime.TotalSeconds * 0.5);
+    stats.Suspend();
+}
+
+Directory.Delete(statsFolder, recursive: true);
+Expect("every process is readable without admin rights", new ProcessReader().ReadAll() is { Count: > 20 } all && all.Any(p => p.Id == 4 && p.CpuTicks > 0) && all.Any(p => p.Id == Environment.ProcessId && p.MemoryBytes > 1_000_000 && p.ImageName.Length > 0));
 
 DateTimeOffset minute0 = new DateTimeOffset(DateTimeOffset.Now.UtcTicks / TimeSpan.TicksPerMinute * TimeSpan.TicksPerMinute, TimeSpan.Zero).AddMinutes(-30);
 UsageSlice Slice(double startSeconds, double seconds, bool battery, double a, double b, double other) => new(
@@ -330,6 +359,9 @@ Expect("the day's list leaves out moments and other days", SleepReport.LongerTha
 IReadOnlyDictionary<string, AppCost> extra = BatteryTimeRules.Costs(busy, busyEnd, 60, DrainModel.Empty);
 double appWatts = AppUsageHistoryService.BuildReport(busy, minute0, busyEnd, true, DrainModel.Empty).Rows[0].WattHours * 6;
 Expect("minutes gained by closing an app", Math.Abs(extra["A"].Time.TotalHours - (60 / (60 - appWatts) - 1)) < 0.001 && Math.Abs(extra["A"].Watts - appWatts) < 0.001 && extra["A"].Time > extra["B"].Time);
+IReadOnlyDictionary<string, AppCost> known = BatteryTimeRules.Costs(busy, busyEnd, 60, DrainModel.Empty, [new AppTestResult("a", DateTime.Today, "", appWatts * 1.2)]);
+Expect("measured watts replace the estimate, unless the app does something very different now", known["A"].IsMeasured && Math.Abs(known["A"].Watts - appWatts * 1.2) < 0.001 && known["A"].Time > extra["A"].Time && !known["B"].IsMeasured &&
+    BatteryTimeRules.Costs(busy, busyEnd, 60, DrainModel.Empty, [new AppTestResult("A", DateTime.Today, "", appWatts / 5)])["A"] == extra["A"]);
 Expect("no minutes gained without battery readings", BatteryTimeRules.Costs([Slice(0, 600, false, 35, 2, 1)], busyEnd, 60, DrainModel.Empty).Count == 0);
 
 UsageSlice[] session = [Slice(0, 60, true, 90, 1, 1), Slice(60, 600, false, 9, 9, 1), .. Enumerable.Range(11, 8).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1140, 60, false, 5, 5, 1), .. Enumerable.Range(20, 10).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1800, 5, false, 5, 5, 1)];
@@ -356,6 +388,43 @@ UsageSlice At(DateTimeOffset time, bool battery, double a, double b) => Slice((t
 AppHistory appHistory = AppHistory.Build([At(noon.AddDays(-20), true, 90, 0), At(noon.AddDays(-3), true, 30, 10), At(noon.AddDays(-1).AddHours(2), false, 40, 0), At(noon.AddDays(-1), true, 0, 10)], "A", noon.AddHours(3), DrainModel.Empty);
 Expect("history of one app: battery use on the right days", appHistory.Days.Count == 14 && appHistory.Days.Count(day => day.Value > 0) == 1 && appHistory.Days[10].Value > 0 && appHistory.Days[12].ToolTip.Contains("0% of the battery use") && appHistory.Days[13].ToolTip.EndsWith("no time on battery recorded"));
 Expect("history of one app: busy hours, also while plugged in", appHistory.Hours[14].Value == 40 && appHistory.Hours[12].Value == 15 && appHistory.Hours[3].ToolTip.EndsWith("nothing recorded") && appHistory.Summary.EndsWith("Busiest around 14:00."));
+// Runs: short pauses join, a long one splits, tiny use is left out, and reading the minutes again after a restart adds nothing twice.
+string runsFolder = Directory.CreateTempSubdirectory("powertray-runs-").FullName;
+string runsPath = Path.Combine(runsFolder, "app-runs.jsonl");
+UsageSlice[] work = [Slice(0, 60, true, 30, 1.5, 0), Slice(60, 60, true, 10, 0, 0), Slice(240, 60, true, 20, 0, 0), Slice(900, 60, false, 40, 0, 0), Slice(1500, 60, false, 0, 0, 5)];
+var runLog = new AppRunLog(runsPath);
+foreach (UsageSlice minute in work[..4]) runLog.Add(minute, DrainModel.Empty);
+Expect("runs: pauses, averages and the one still going on", runLog.Of("a") is [{ Seconds: 60, MaxPercent: 40, WattHours: 0 }, { Seconds: 300, MaxPercent: 30, BatterySeconds: 180 } first] && Math.Abs(first.AveragePercent - 12) < 0.01 && first.WattHours > 0 && runLog.Of("B").Count == 0);
+runLog.Add(work[4], DrainModel.Empty);
+runLog.Save(DateTimeOffset.Now);
+var reloaded = new AppRunLog(runsPath);
+reloaded.Load(work, DrainModel.Empty);
+reloaded.Save(DateTimeOffset.Now);
+Expect("runs: kept over a restart, none twice", reloaded.Of("A").Count == 2 && File.ReadAllLines(runsPath).Length == 2);
+Directory.Delete(runsFolder, recursive: true);
+
+// The lesson finds the watts of a made-up PC, also on a noisy one; a charger stops it.
+var lessonNoise = new Random(5);
+(DrainModel? Model, int Changes) RunLesson(double pluggedAfterSeconds, double wattsPerCpu)
+{
+    var lesson = new DrainLesson(minute0);
+    var readings = new List<UsageSlice>();
+    int changes = 0;
+    for (double second = 5; second <= DrainLesson.Length.TotalSeconds + 60 && lesson.Current is { } step; second += 5)
+    {
+        double cpu = 4 + step.CpuLoad * 100 + lessonNoise.NextDouble() * 4;
+        readings.Add(new UsageSlice(minute0.AddSeconds(second - 5), 5, true, cpu, 0, (5 + wattsPerCpu * cpu + 0.04 * step.Brightness + lessonNoise.NextDouble()) * 5 / 3600, new() { ["A"] = cpu * 5 }, null, step.Brightness));
+        changes += lesson.Observe(minute0.AddSeconds(second), second > pluggedAfterSeconds, _ => readings) ? 1 : 0;
+    }
+
+    return (lesson.IsStopped ? null : lesson.Teach(DrainModel.Empty), changes);
+}
+
+Expect("lesson: 15 minutes are enough to learn the watts", RunLesson(double.MaxValue, 0.5) is { Changes: 12, Model: { } taught } && taught.Learned() is { } lessonWatts && Math.Abs(lessonWatts.WattsPerCpuPercent - 0.5) < 0.05 && Math.Abs(lessonWatts.WattsPerBrightnessPercent - 0.04) < 0.01);
+Expect("lesson: stopped by the charger, and nothing learned from nonsense", RunLesson(100, 0.5).Model is null && RunLesson(double.MaxValue, -0.1).Model is null);
+Expect("lesson: the 12 steps do not change brightness and load together", DrainLesson.Steps.Count == 12 && DrainLesson.Steps.Zip(DrainLesson.Steps.Skip(1)).All(pair => pair.First != pair.Second));
+Expect("new version: only a higher one counts", UpdateCheck.ParseNewer("{\"tag_name\":\"v1.2.0\"}", new Version(1, 1, 9, 0))?.ToString() == "1.2.0" && UpdateCheck.ParseNewer("{\"tag_name\":\"v1.2.0\"}", new Version(1, 2, 0, 0)) is null &&
+    UpdateCheck.ParseNewer("{\"tag_name\":\"0.9.3\"}", new Version(0, 14, 0, 0)) is null && UpdateCheck.ParseNewer("{\"message\":\"Not Found\"}", new Version(1, 0)) is null);
 Expect("history of an app without records", AppHistory.Build([], "A", noon, DrainModel.Empty) is { Summary: "No battery use recorded in the last 14 days." } empty && empty.Hours.All(hour => hour.Value == 0));
 
 // The app costs 3 W. A reading every 5 seconds, the app is closed after 5 minutes.

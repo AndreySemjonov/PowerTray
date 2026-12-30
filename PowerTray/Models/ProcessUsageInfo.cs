@@ -4,6 +4,10 @@ public sealed class ProcessUsageInfo
 {
     public const string WindowsProductName = "Microsoft\u00AE Windows\u00AE Operating System";
 
+    public const string OriginSeparator = " › ";
+    // Not a process, but shown like one of Windows.
+    public const string InterruptsName = "Hardware interrupts";
+
     private static readonly HashSet<string> SystemProcessNames = new(StringComparer.OrdinalIgnoreCase)
     {
         WindowsProductName, // In history saved before 0.9.9.
@@ -13,6 +17,7 @@ public sealed class ProcessUsageInfo
         "Data Exchange Host",
         "Desktop Window Manager",
         "File Explorer",
+        InterruptsName,
         "Host Process for Windows Services",
         "Host Process for Windows Tasks",
         "Microsoft Defender",
@@ -40,12 +45,15 @@ public sealed class ProcessUsageInfo
     public double CpuPercent { get; init; }
     public double GpuPercent { get; init; }
     public string GpuEngine { get; init; } = string.Empty;
-    public long WorkingSetBytes { get; init; }
+    public long MemoryBytes { get; init; }
+    public DateTime Started { get; init; }
+    // The programs that started it, first one first.
+    public string Origin { get; init; } = string.Empty;
     public double EstimatedEnergyImpact { get; init; }
     public double EstimatedEnergyImpactBarPercent { get; init; }
     public double EstimatedEnergyPercent { get; init; }
 
-    public string MemoryText => $"{WorkingSetBytes / 1024d / 1024d:N0} MB";
+    public string MemoryText => $"{MemoryBytes / 1024d / 1024d:N0} MB";
     public string CpuText => $"{CpuPercent:N1}%";
     public string GpuText => GpuPercent >= 0.05 ? $"{GpuPercent:N1}%" : "0%";
     public string GpuDetailText => string.IsNullOrWhiteSpace(GpuEngine)

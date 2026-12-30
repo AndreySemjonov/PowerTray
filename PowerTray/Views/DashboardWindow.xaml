@@ -275,7 +275,12 @@
 
                 <Border Style="{StaticResource CardStyle}" Height="146" Padding="16,10,12,6" Margin="0,0,0,8" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
                     <StackPanel>
-                        <TextBlock Text="{Binding NowAppsTitle}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" Margin="0,0,0,4" />
+                        <DockPanel Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Right" Visibility="{Binding IsLessonVisible, Converter={StaticResource Vis}}" FontSize="11" Margin="10,0,2,0" ToolTip="On battery: PowerTray learns the watts of this PC in 15 minutes instead of 2 hours. It changes the screen brightness and the CPU load by itself, so leave the PC alone.">
+                                <Hyperlink Command="{Binding ToggleLessonCommand}" Foreground="{DynamicResource AccentBrush}" TextDecorations="None"><Run Text="{Binding LessonButtonText, Mode=OneWay}" /></Hyperlink>
+                            </TextBlock>
+                            <TextBlock Text="{Binding NowAppsTitle}" ToolTip="{Binding NowAppsTitle}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
                         <ItemsControl ItemsSource="{Binding NowApps}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -819,7 +824,50 @@
                                 <Button DockPanel.Dock="Right" Content="{Binding AppTestButtonText}" Command="{Binding ToggleAppTestCommand}" IsEnabled="{Binding CanTestApp}" Width="104" Height="28" FontSize="11" Padding="4,0" Margin="10,0,0,0" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding AppTestText}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </DockPanel>
-                            <Grid Margin="0,8,0,0">
+                            <ListBox DockPanel.Dock="Top" SelectedIndex="{Binding AppPageView}" HorizontalAlignment="Left" Margin="0,10,0,0" AutomationProperties.Name="About this app" Style="{StaticResource SegmentListStyle}">
+                                <ListBoxItem Content="Running now" ToolTip="Every process of this app, and what started it" />
+                                <ListBoxItem Content="Runs" ToolTip="When it was busy, for how long, and what that cost" />
+                                <ListBoxItem Content="History" ToolTip="Battery use per day and CPU use by hour" />
+                            </ListBox>
+                            <StackPanel DockPanel.Dock="Top" Margin="0,8,0,0" Visibility="{Binding IsAppProcessesView, Converter={StaticResource Vis}}">
+                                <TextBlock Text="{Binding AppProcessesText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                <ItemsControl ItemsSource="{Binding AppProcesses}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Height="36" Margin="0,0,6,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="60" />
+                                                    <ColumnDefinition Width="76" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Row.OriginText}" ToolTip="{Binding Row.OriginText}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Row.DetailText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,0" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding Row.CpuText}" ToolTip="CPU" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Row.MemoryText}" ToolTip="Memory" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Top" Margin="0,8,0,0" Visibility="{Binding IsAppRunsView, Converter={StaticResource Vis}}">
+                                <TextBlock Text="{Binding AppRunsText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                <ItemsControl ItemsSource="{Binding AppRuns}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Height="36" Margin="0,0,6,0">
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding EnergyText}" ToolTip="{Binding EnergyToolTip}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding TimeText}" FontSize="12" />
+                                                    <TextBlock Text="{Binding DetailText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                            <Grid Margin="0,8,0,0" Visibility="{Binding IsAppHistoryView, Converter={StaticResource Vis}}">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />

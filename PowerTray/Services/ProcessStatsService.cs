@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -10,13 +10,15 @@ namespace PowerTray.Services;
 public sealed class ProcessStatsService
 {
     private const string GpuEngineCategoryName = "GPU Engine";
-    private static readonly Regex PythonExecutable = new(@"^pythonw?[\d.]*$", RegexOptions.IgnoreCase);
+    // They start most programs, so naming them would say nothing.
+    private static readonly HashSet<string> SilentParents = new(StringComparer.OrdinalIgnoreCase) { "services", "wininit", "winlogon", "userinit", "smss", "csrss", "sihost", "svchost", "explorer" };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly TimeSpan MaxSampleGap = TimeSpan.FromMinutes(3);
     private readonly ProcessReader _processReader = new();
     private Dictionary<int, ProcessCpuSnapshot> _previousProcesses = [];
     private long _previousBusyTicks;
     private long _previousTotalTicks;
+    private long _previousInterruptTicks;
     private InstanceDataCollection? _previousGpuSamples;
     private readonly Dictionary<string, string> _friendlyNameCache = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _previousSample = DateTimeOffset.Now;
@@ -39,13 +41,25 @@ public sealed class ProcessStatsService
         UsageHistory = new AppUsageHistoryService(_dataFolder);
     }
 
+    // Of the whole GPU, by its busiest engine as in Task Manager. Null until there are two readings.
+    public double? GpuPercent { get; private set; }
+
+    // The running processes by the name in the lists.
+    public ILookup<string, AppProcess> Processes { get; private set; } = Array.Empty<AppProcess>().ToLookup(_ => string.Empty);
+
     // Set by the owner: only a program with a window hears from Windows about locking.
     public bool IsLocked { get; set; }
 
     public void Suspend()
     {
         _previousGpuSamples = null;
+        GpuPercent = null;
+        Dictionary<int, ProcessCpuSnapshot> processes = _previousProcesses;
         _previousProcesses = [];
+        foreach (ProcessCpuSnapshot process in processes.Values)
+        {
+            process.Handle?.Dispose();
+        }
     }
 
     public void Flush()
@@ -68,6 +82,7 @@ public sealed class ProcessStatsService
         }
 
         (long busyTicks, long totalTicks) = ProcessReader.ReadSystemTicks();
+        long interruptTicks = ProcessReader.ReadInterruptTicks();
         IReadOnlyList<RawProcess> processes = _processReader.ReadAll();
         DateTimeOffset now = DateTimeOffset.Now;
         DateTimeOffset start = _previousSample;
@@ -76,6 +91,7 @@ public sealed class ProcessStatsService
         // After a pause or sleep there is no usable "before": this sample only starts a new measurement.
         bool hasBaseline = _previousProcesses.Count > 0 && tickSpan > 0 && elapsedSeconds > 0 && elapsedSeconds < MaxSampleGap.TotalSeconds;
         Dictionary<int, GpuProcessUsage> gpuUsageByPid = SampleGpuUsageByPid();
+        gpuPercent ??= GpuPercent;
         var current = new Dictionary<int, ProcessCpuSnapshot>(processes.Count);
         var usage = new List<ProcessUsageInfo>(processes.Count);
         double processCpu = 0;
@@ -88,8 +104,9 @@ public sealed class ProcessStatsService
                 ? Math.Clamp((process.CpuTicks - (known ? previous.CpuTicks : 0)) / tickSpan * 100d, 0, 100)
                 : 0;
             processCpu += cpuPercent;
-            string name = known ? previous.Name : GetFriendlyProcessName(process);
-            current[process.Id] = new ProcessCpuSnapshot(process.StartFileTime, process.CpuTicks, name);
+            ProcessCpuSnapshot snapshot = known ? previous with { CpuTicks = process.CpuTicks } : Identify(process, current);
+            string name = snapshot.Name;
+            current[process.Id] = snapshot;
             gpuUsageByPid.TryGetValue(process.Id, out GpuProcessUsage gpuUsage);
             usage.Add(new ProcessUsageInfo
             {
@@ -98,8 +115,32 @@ public sealed class ProcessStatsService
                 CpuPercent = cpuPercent,
                 GpuPercent = gpuUsage.Percent,
                 GpuEngine = gpuUsage.Engine ?? string.Empty,
-                WorkingSetBytes = process.WorkingSetBytes
+                MemoryBytes = process.MemoryBytes,
+                Started = process.StartFileTime > 0 ? DateTime.FromFileTime(process.StartFileTime) : default,
+                Origin = snapshot.Origin
             });
+        }
+
+        Processes = usage.ToLookup(process => process.Name, process => new AppProcess(process.ProcessId, process.CpuPercent, process.MemoryBytes, process.Started, process.Origin), StringComparer.OrdinalIgnoreCase);
+        // What a process did between the last reading and its end would otherwise have no name. A process that lived only in between still has none.
+        foreach ((int id, ProcessCpuSnapshot ended) in _previousProcesses.Where(process => !current.TryGetValue(process.Key, out ProcessCpuSnapshot now) || now.StartFileTime != process.Value.StartFileTime))
+        {
+            if (hasBaseline && ended.Handle is not null && ProcessReader.ReadCpuTicks(ended.Handle) is { } ticks && ticks > ended.CpuTicks)
+            {
+                double cpuPercent = Math.Clamp((ticks - ended.CpuTicks) / tickSpan * 100d, 0, 100);
+                processCpu += cpuPercent;
+                usage.Add(new ProcessUsageInfo { ProcessId = id, Name = ended.Name, CpuPercent = cpuPercent });
+            }
+
+            ended.Handle?.Dispose();
+        }
+
+        double interrupts = hasBaseline ? Math.Clamp((interruptTicks - _previousInterruptTicks) / tickSpan * 100d, 0, 100) : 0;
+        _previousInterruptTicks = interruptTicks;
+        if (interrupts > 0)
+        {
+            processCpu += interrupts;
+            usage.Add(new ProcessUsageInfo { Name = ProcessUsageInfo.InterruptsName, CpuPercent = interrupts });
         }
 
         double overallCpu = hasBaseline ? Math.Clamp((busyTicks - _previousBusyTicks) / tickSpan * 100d, 0, 100) : 0;
@@ -117,7 +158,7 @@ public sealed class ProcessStatsService
         }
 
         IReadOnlyList<ProcessUsageInfo> topCpu = usage.OrderByDescending(p => p.CpuPercent).Take(10).ToArray();
-        IReadOnlyList<ProcessUsageInfo> topMemory = usage.OrderByDescending(p => p.WorkingSetBytes).Take(5).ToArray();
+        IReadOnlyList<ProcessUsageInfo> topMemory = usage.OrderByDescending(p => p.MemoryBytes).Take(5).ToArray();
         IReadOnlyList<ProcessUsageInfo> topGpu = usage
             .Where(p => p.GpuPercent >= 0.05)
             .OrderByDescending(p => p.GpuPercent)
@@ -137,7 +178,7 @@ public sealed class ProcessStatsService
 
         if (otherCpu > 0)
         {
-            // Processes that ended before the sample, and the hardware interrupts Windows charges to no process.
+            // Processes that started and ended between two readings.
             apps[AppUsageHistoryService.OtherName] = otherCpu * seconds;
         }
 
@@ -181,6 +222,7 @@ public sealed class ProcessStatsService
                 return usageByPid;
             }
 
+            var engines = new Dictionary<string, double>();
             foreach (InstanceData instance in samples.Values)
             {
                 if (previousSamples[instance.InstanceName] is not { } previous ||
@@ -195,6 +237,8 @@ public sealed class ProcessStatsService
                     continue;
                 }
 
+                string engineId = instance.InstanceName[Math.Max(0, instance.InstanceName.IndexOf("luid", StringComparison.Ordinal))..];
+                engines[engineId] = engines.GetValueOrDefault(engineId) + percent;
                 usageByPid.TryGetValue(processId, out GpuProcessUsage current);
                 string selectedEngine = percent > current.EnginePercent ? engine : current.Engine;
                 double selectedEnginePercent = Math.Max(current.EnginePercent, percent);
@@ -203,6 +247,8 @@ public sealed class ProcessStatsService
                     selectedEngine,
                     selectedEnginePercent);
             }
+
+            GpuPercent = Math.Min(100, engines.Values.DefaultIfEmpty(0).Max());
         }
         catch (Exception ex)
         {
@@ -360,7 +406,7 @@ public sealed class ProcessStatsService
             ProcessId = item.Current?.ProcessId ?? 0,
             Name = item.Name,
             CpuPercent = item.Current?.CpuPercent ?? 0,
-            WorkingSetBytes = item.Current?.WorkingSetBytes ?? 0,
+            MemoryBytes = item.Current?.MemoryBytes ?? 0,
             GpuPercent = item.Current?.GpuPercent ?? 0,
             GpuEngine = item.Current?.GpuEngine ?? string.Empty,
             EstimatedEnergyImpact = item.Score,
@@ -439,14 +485,33 @@ public sealed class ProcessStatsService
         return $"Resource Impact ({ageText})";
     }
 
-    private string GetFriendlyProcessName(RawProcess process)
+    // Once per process, while the ones that started it are still known. Windows lists parents before their children.
+    private ProcessCpuSnapshot Identify(RawProcess process, Dictionary<int, ProcessCpuSnapshot> current)
     {
         string rawName = string.IsNullOrWhiteSpace(process.ImageName) ? $"PID {process.Id}" : NormalizeProcessName(process.ImageName);
-        if (PythonExecutable.IsMatch(rawName))
+        string? host = ScriptNames.HostName(rawName);
+        string? script = host is null ? null : ProcessReader.ReadScriptName(rawName, process.Id);
+        string name = host is null ? GetFriendlyProcessName(rawName, process.Id) : script is null ? host : $"{host} ({script})";
+        bool hasParent = current.TryGetValue(process.ParentId, out ProcessCpuSnapshot parent) || _previousProcesses.TryGetValue(process.ParentId, out parent);
+        string origin = string.Empty;
+        if (hasParent && parent.StartFileTime <= process.StartFileTime) // Windows reuses process numbers.
         {
-            return ProcessReader.ReadPythonScriptName(process.Id) is { } script ? $"Python ({script})" : "Python";
+            origin = parent.IsSilent || parent.Name == name ? parent.Origin
+                : parent.Origin.Length == 0 ? parent.Name : $"{parent.Origin}{ProcessUsageInfo.OriginSeparator}{parent.Name}";
         }
 
+        bool isPlainHost = host is not null && script is null;
+        return new ProcessCpuSnapshot(
+            process.StartFileTime,
+            process.CpuTicks,
+            isPlainHost && origin.Length > 0 ? $"{name} (from {origin.Split(ProcessUsageInfo.OriginSeparator)[0]})" : name,
+            origin,
+            isPlainHost || SilentParents.Contains(rawName) || ProcessUsageInfo.IsSystemName(name),
+            ProcessReader.Open(process.Id));
+    }
+
+    private string GetFriendlyProcessName(string rawName, int processId)
+    {
         if (TryGetKnownProcessName(rawName, out string friendlyName))
         {
             return friendlyName;
@@ -457,7 +522,7 @@ public sealed class ProcessStatsService
             return cached;
         }
 
-        if (TryGetVersionName(process.Id) is not { } versionName)
+        if (TryGetVersionName(processId) is not { } versionName)
         {
             // Not remembered: a process that just ended has no name, but the next one with this file name does.
             return rawName;
@@ -560,7 +625,7 @@ public sealed class ProcessStatsService
         public ulong ullAvailExtendedVirtual;
     }
 
-    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, string Name);
+    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, string Name, string Origin, bool IsSilent, SafeProcessHandle? Handle);
 
     private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent);
 

@@ -280,6 +280,7 @@
                                 <CheckBox Content="Start minimized to tray" IsChecked="{Binding StartMinimized}" />
                                 <CheckBox Content="Background readings" IsChecked="{Binding EnableBackgroundReadings}" ToolTip="Off pauses battery, sensor and process readings while hidden. Live readings resume when you open the dashboard." />
                                 <CheckBox Content="Open PowerTray with Ctrl+Alt+P" IsChecked="{Binding EnableOpenShortcut}" ToolTip="Works everywhere in Windows. Press it again to close the window. Word and Visual Studio use the same keys; while this is on, PowerTray gets them." />
+                                <CheckBox Content="Tell me about new versions" IsChecked="{Binding EnableUpdateCheck}" ToolTip="Asks GitHub once a week for the newest release. Nothing is downloaded by itself, and nothing about you or this PC is sent." />
                                 <TextBlock Text="Look" Style="{StaticResource GroupTitle}" />
                                 <DockPanel Margin="0,0,0,8">
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding Themes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Theme}" AutomationProperties.Name="Theme" />

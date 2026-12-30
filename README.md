@@ -11,7 +11,7 @@ PowerTray is an early public beta. It was designed and tested on a Dell XPS 14 (
 ## Requirements
 
 - Windows 11 x64
-- .NET 8 Desktop Runtime or .NET 8 SDK
+- .NET 10 Desktop Runtime (x64), or the .NET 10 SDK to build it
 - Dell Command | Configure Application is required for Dell BIOS battery charge setting changes. Download it from Dell: [Dell Command | Configure Application](https://www.dell.com/support/home/en-us/drivers/DriversDetails?driverId=F2V9N).
 - Optional: HWiNFO with Shared Memory Support enabled for the most reliable advanced sensors
 - Optional: built-in LibreHardwareMonitor sensor provider for advanced sensors without running HWiNFO
@@ -54,7 +54,7 @@ To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php
 .\installer\build-installer.ps1
 ```
 
-It publishes `PowerTray.exe` (with the app icon, precompiled with ReadyToRun for faster startup) and the helper service, then writes `.private\dist\PowerTraySetup.exe`. The version comes from `Directory.Build.props`. The installer stops with a download link if the .NET 8 Desktop Runtime is missing.
+It publishes `PowerTray.exe` (with the app icon, precompiled with ReadyToRun for faster startup) and the helper service, then writes `.private\dist\PowerTraySetup.exe`. The version comes from `Directory.Build.props`. The installer stops with a download link if the .NET 10 Desktop Runtime is missing.
 
 The checks in `tests\` are console apps; CI runs ThermalChecks and MonitoringChecks on every push:
 
@@ -119,7 +119,7 @@ Three tabs with a quick bar below them. The window always opens on **Now**.
 - **Now**, from top to bottom:
   - The battery. On battery: time left, watts, when it will be empty, and where you unplugged. On the charger: the percentage, whether it charges, and your Dell charge limits as marks on the bar.
   - One 10-minute chart with a switch for watts, CPU, GPU and temperature. It opens on watts when on battery and on CPU when plugged in. Temperature is there only when a sensor reports it. Click the chart for its details.
-  - The three apps that cost the most, each with a *Slow down* button. On battery you also see how much time you gain by closing one. Plugged in, you see in grey what each app would cost on battery, for example `~6.0 W, -1h 10m`: that much less time from the level the battery has now. This needs the watts PowerTray learns in about 2 hours on battery; until then the title shows how far it is. Click an app for its history and test.
+  - The three apps that cost the most, each with a *Slow down* button. On battery you also see how much time you gain by closing one. Plugged in, you see in grey what each app would cost on battery, for example `~6.0 W, -1h 10m`: that much less time from the level the battery has now. This needs the watts PowerTray learns in about 2 hours on battery; until then the title shows how far it is, and *Learn now* does it in 15 minutes: see [Learn Now](#learn-now). Click an app for its processes, runs, history and test.
 
   In the large watts chart, click a spike (or drag over a part) to see which apps were busy at that moment.
 - **Apps**: which apps use the CPU, the GPU and the battery. See [Apps Tab](#apps-tab).
@@ -142,18 +142,25 @@ The Apps tab shows which apps used the CPU, and roughly how much battery each on
 
 - **Period**: 10 minutes (default), 1, 6 or 24 hours, or 7 days. Beyond 10 minutes the graph shows averages (1 to 5 minutes, or 1 hour for 7 days), and gaps stay empty where nothing was recorded (sleep, or PowerTray closed).
 - **Drag over the CPU graph** to list the apps for exactly that time. Click the graph to go back to the whole period.
-- **Click an app** to draw its CPU use over the total and to see its last two weeks: estimated battery use per day, and at what hours of the day it is busy. The arrow goes back to the list.
+- **Click an app** to draw its CPU use over the total and to open its page. The arrow goes back to the list. The page has three views:
+  - **Running now**: every process of the app with its number (PID), start time, CPU, memory, and what started it, for example `Started by Windows Terminal › PowerShell (nightly.ps1)`.
+  - **Runs**: when the app was busy in the last two weeks, for how long, how much CPU it used, and what that cost on battery or would have cost. A run is 1% CPU or more; pauses under 5 minutes do not end it.
+  - **History**: estimated battery use per day, and at what hours of the day it is busy.
 - **Test this app** measures what an app really costs. See [Test an App](#test-an-app).
 - **7 d** compares each app with the 7 days before, once those are recorded.
 - **Slow down** turns on Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you click the button again. After a few minutes its row shows CPU use before and since, and a notification sums it up after 10 minutes; the app may also simply have had less to do. Right-click the button or the app for *Always use Efficiency mode on battery*, which remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. Settings lists the remembered apps. It works for your own apps, not for parts of Windows or apps running as administrator.
 - The list has five views. **Apps** is by CPU and estimated battery use. **GPU** follows the same period and selection. **Windows data** is what Windows itself recorded per app; it needs the helper service or administrator access. **Live score** ranks apps by CPU, GPU and battery watts since you last unplugged. **Measured** lists what apps really cost, highest watts first: see [Test an App](#test-an-app).
 - **On battery** counts only time without the charger and ranks apps by estimated battery use in Wh. *Screen* appears once PowerTray has learned what the screen of your PC uses. *Other hardware* is the rest of the measured drain: Wi-Fi, idle hardware, and the GPU until PowerTray has learned its watts.
 - **Away** counts only time with the screen off or Windows locked, to find apps that keep running while nobody uses the PC. It fills up from version 0.9.10 on.
-- On battery, a green line names the app whose closing would gain the most time, for example `Close Python (train.py): about +45 min`. It goes by the last 10 minutes. Hover any app to see its own number. Plugged in, the list shows in grey what each app would use on battery, once PowerTray has learned the watts of your PC.
-- The list includes Windows and other users' processes and adds up to the graph. *Other / short-lived* is CPU time of processes that ended between two readings, and of hardware interrupts.
-- Python processes show their script or module name, for example `Python (train.py)`.
+- On battery, a green line names the app whose closing would gain the most time, for example `Close Python (train.py): about +45 min`. It goes by the last 10 minutes. Hover any app to see its own number. A `✓` means the watts come from a test instead of an estimate; they are used while the app is about as busy as usual. Plugged in, the list shows in grey what each app would use on battery, once PowerTray has learned the watts of your PC.
+- The list includes Windows and other users' processes and adds up to the graph. *Hardware interrupts* is work of drivers, which Windows charges to no program. *Other / short-lived* is what is left: processes that started and ended between two readings.
+- Programs that run scripts show which one, for example `Python (train.py)`, `PowerShell (nightly.ps1)` or `Node.js (server.mjs)`. Without a script they show what started them, for example `PowerShell (from Windows Terminal)`. Only the file name is shown and saved, never the rest of the command line. The second line of each app says how many processes it has and how much memory they use.
 
 Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use. PowerTray learns how many watts your PC uses when idle, per 1% CPU, per 1% GPU and for the screen from about 2 hours on battery with varying use and brightness; until then it uses a rule of thumb (2% of the drain per 1% CPU). Hover the line above the list to see what it has learned. External screens and other devices blur the result: good for finding the apps that drain the battery most, not an exact measurement.
+
+### Learn Now
+
+*Learn now* on the Now tab learns the watts of your PC in 15 minutes instead of 2 hours. On battery, PowerTray sets the screen to 20, 60 and 100% brightness and keeps none, an eighth or a third of the processor busy, in 12 steps, and measures the watts of each. Leave the PC alone meanwhile. At the end, when you click *Stop*, or when you plug in, your brightness comes back. It needs at least 25% battery. The link disappears once the watts are known.
 
 ### Test an App
 
@@ -189,7 +196,7 @@ The top of the page names the programs and drivers that keep the PC or its scree
 
 ### Tray icon and shortcut
 
-Hover the tray icon for the time left on battery, or for whether the battery charges and why not, plus the power plan and the CPU temperature when a sensor reports it.
+Hover the tray icon for the time left on battery, or for whether the battery charges and why not, plus the power plan and the CPU temperature when a sensor reports it. Right-click it for the power plan, *Save battery* (on battery only), the Dell modes and Settings.
 
 *Open PowerTray with Ctrl+Alt+P* under *General* in Settings (off by default) opens the window from anywhere, and closes it when it is in front. Word and Visual Studio use the same keys; while this is on, PowerTray gets them.
 
@@ -247,11 +254,12 @@ Battery wear history:
 %AppData%\PowerTray\battery-health.json
 ```
 
-CPU and estimated battery use per app, one line per minute for about the last 24 hours and one per hour for two weeks, plus the learned watts of this PC. The first two hold app and Python script names, never full command lines:
+CPU and estimated battery use per app, one line per minute for about the last 24 hours and one per hour for two weeks, the runs of each app for two weeks, and the learned watts of this PC. They hold app and script names, never full command lines:
 
 ```text
 %AppData%\PowerTray\app-usage-history.jsonl
 %AppData%\PowerTray\app-usage-hours.jsonl
+%AppData%\PowerTray\app-runs.jsonl
 %AppData%\PowerTray\drain-model.json
 ```
 
@@ -274,7 +282,7 @@ Logs:
 %AppData%\PowerTray\logs\app.log
 ```
 
-No telemetry, analytics, or network calls are used.
+No telemetry or analytics. PowerTray goes online only when you turn on *Tell me about new versions* under *General* in Settings (off by default): once a week it asks GitHub for the newest release and tells you when there is one. It sends nothing about you or your PC, and downloads nothing by itself.
 
 ## Known Limitations
 

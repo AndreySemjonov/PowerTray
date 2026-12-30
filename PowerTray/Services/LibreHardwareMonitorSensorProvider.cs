@@ -91,7 +91,7 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
         {
             // No battery: its rate once stayed frozen at -34 W for days until a restart. BatteryService reads it live from Windows.
             IsCpuEnabled = true,
-            IsGpuEnabled = true,
+            // No GPU: it loads about 40 MB of graphics driver and keeps a second GPU awake. ProcessStatsService gets the GPU use from Windows.
             IsMotherboardEnabled = true,
             IsControllerEnabled = true
         };

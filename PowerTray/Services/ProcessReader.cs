@@ -2,15 +2,18 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 
 namespace PowerTray.Services;
 
-public readonly record struct RawProcess(int Id, string ImageName, long StartFileTime, long CpuTicks, long WorkingSetBytes);
+// The memory is what only this process uses, the same number as in Task Manager.
+public readonly record struct RawProcess(int Id, int ParentId, string ImageName, long StartFileTime, long CpuTicks, long MemoryBytes);
 
 // Reads every process in one Windows call. Process.GetProcesses hides the CPU time of system and other-user processes without admin rights.
 public sealed class ProcessReader
 {
     private const int SystemProcessInformation = 5;
+    private const int SystemProcessorPerformanceInformation = 8;
     private const int ProcessCommandLineInformation = 60;
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
     private const int ProcessQueryLimitedInformation = 0x1000;
@@ -46,10 +49,11 @@ public sealed class ProcessReader
             {
                 processes.Add(new RawProcess(
                     id,
+                    (int)Marshal.ReadInt64(entry, 88),
                     ReadUnicodeString(entry + 56),
                     Marshal.ReadInt64(entry, 32),
                     Marshal.ReadInt64(entry, 40) + Marshal.ReadInt64(entry, 48),
-                    Marshal.ReadInt64(entry, 144)));
+                    Marshal.ReadInt64(entry, 8)));
             }
 
             int next = Marshal.ReadInt32(entry);
@@ -74,7 +78,6 @@ public sealed class ProcessReader
         return (total - idle, total);
     }
 
-    // The script or module a Python process runs, or null when Windows does not allow reading it (other users' processes).
     // Works right after a process started and for administrator processes, unlike Process.MainModule.
     public static string? ReadImagePath(int processId)
     {
@@ -97,52 +100,49 @@ public sealed class ProcessReader
         }
     }
 
-    public static string? ReadPythonScriptName(int processId)
+    // The script, module or class a process like PowerShell or Python runs, or null when Windows does not allow reading it (other users' processes).
+    public static string? ReadScriptName(string fileName, int processId)
     {
         for (int depth = 0; depth < 5 && ReadCommandLine(processId) is { } commandLine; depth++)
         {
-            // multiprocessing workers carry no script name: the process that started them does.
+            // Python's multiprocessing workers carry no script name: the process that started them does.
             Match parent = Regex.Match(commandLine, @"\bspawn_main\(.*?\bparent_pid=(\d+)");
             if (!parent.Success || !int.TryParse(parent.Groups[1].Value, out processId))
             {
-                return ParsePythonScriptName(commandLine);
+                return ScriptNames.Parse(fileName, commandLine);
             }
         }
 
         return null;
     }
 
-    // Only the file or module name: full command lines can hold passwords and private paths.
-    public static string? ParsePythonScriptName(string commandLine)
+    // Keeps the CPU time of a process readable after it has ended. Null for processes Windows protects.
+    public static SafeProcessHandle? Open(int processId)
     {
-        string[] arguments = Regex.Matches(commandLine, "(?:\"[^\"]*\"|[^\\s\"])+")
-            .Select(match => match.Value.Replace("\"", ""))
-            .Skip(1)
-            .ToArray();
-        for (int i = 0; i < arguments.Length; i++)
+        SafeProcessHandle handle = OpenProcessHandle(ProcessQueryLimitedInformation, false, processId);
+        if (!handle.IsInvalid)
         {
-            string argument = arguments[i];
-            if (argument == "-m")
-            {
-                return arguments.ElementAtOrDefault(i + 1);
-            }
-
-            if (argument is "-X" or "-W")
-            {
-                i++;
-            }
-            else if (argument.StartsWith("-c", StringComparison.Ordinal) || argument == "-")
-            {
-                return null;
-            }
-            else if (!argument.StartsWith('-'))
-            {
-                string name = Path.GetFileName(argument);
-                return name.Length == 0 ? null : name;
-            }
+            return handle;
         }
 
+        handle.Dispose();
         return null;
+    }
+
+    public static long? ReadCpuTicks(SafeProcessHandle process) =>
+        !process.IsClosed && GetProcessTimes(process, out _, out _, out long kernel, out long user) ? kernel + user : null;
+
+    // CPU time of drivers answering the hardware since boot, over all processors. Windows charges it to no process.
+    public static long ReadInterruptTicks()
+    {
+        const int size = 48; // SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: idle, kernel, user, DPC and interrupt time, then a count.
+        var processors = new byte[size * Environment.ProcessorCount];
+        if (NtQuerySystemInformation(SystemProcessorPerformanceInformation, processors, processors.Length, out int read) != 0)
+        {
+            return 0;
+        }
+
+        return Enumerable.Range(0, read / size).Sum(i => BitConverter.ToInt64(processors, i * size + 24) + BitConverter.ToInt64(processors, i * size + 32));
     }
 
     private static string? ReadCommandLine(int processId)
@@ -192,6 +192,12 @@ public sealed class ProcessReader
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr OpenProcess(int access, bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll", EntryPoint = "OpenProcess")]
+    private static extern SafeProcessHandle OpenProcessHandle(int access, bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetProcessTimes(SafeProcessHandle process, out long creation, out long exit, out long kernel, out long user);
 
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);

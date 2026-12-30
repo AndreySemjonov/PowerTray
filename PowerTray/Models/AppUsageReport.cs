@@ -24,6 +24,13 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     // Set while plugged in: what it would use on battery.
     public double WattsOnBattery { get; init; }
     public bool IsOnlyIfOnBattery => WattsOnBattery > 0;
+    // The watts come from a test instead of an estimate.
+    public bool IsMeasured { get; init; }
+    public int RunningCount { get; init; }
+    public long MemoryBytes { get; init; }
+    // The programs that started it.
+    public string Origin { get; init; } = string.Empty;
+    public string RunningText => RunningCount == 0 ? "not running now" : $"{RunningCount} running, {AppProcess.FormatMemory(MemoryBytes)}";
 
     // CPU use before and since the app was slowed down; null until there is enough to compare.
     public SlowdownEffect? Effect { get; init; }
@@ -37,12 +44,12 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         : IsEfficient ? "Runs in Efficiency mode. Click for normal speed."
         : "Runs the app in Efficiency mode to save battery, until it closes or PowerTray closes. Right-click to do this always on battery.";
     public string ExtraTimeText => ExtraTime < TimeSpan.FromMinutes(1) ? string.Empty
-        : IsOnlyIfOnBattery ? $"~{WattsOnBattery:N1} W, -{FormatMinutes(ExtraTime)}" : $"+{FormatMinutes(ExtraTime)}";
+        : IsOnlyIfOnBattery ? $"{(IsMeasured ? "✓ " : "~")}{WattsOnBattery:N1} W, -{FormatMinutes(ExtraTime)}" : $"{(IsMeasured ? "✓ " : "")}+{FormatMinutes(ExtraTime)}";
 
     public string CpuText => Note is not null ? Note
         : Effect is not null ? $"Eco: {Effect.CpuText}"
         : LastWeek is not null ? $"Avg {AveragePercent:N1}%, before {LastWeek.AveragePercent:N1}%"
-        : IsApp ? $"Avg {AveragePercent:N1}% | Max {MaxPercent:N0}%" : $"Avg {AveragePercent:N1}%";
+        : IsApp ? $"Avg {AveragePercent:N1}% | Max {MaxPercent:N0}%{(RunningCount > 0 ? $" | {RunningText}" : "")}" : $"Avg {AveragePercent:N1}%";
 
     public string EnergyText => WattHours >= 0.005 ? $"~{WattHours:N2} Wh" : string.Empty;
 
@@ -51,17 +58,20 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
         Name,
+        Origin.Length > 0 ? $"Started by {Origin}" : null,
+        RunningCount > 0 ? $"{RunningCount} running now, {AppProcess.FormatMemory(MemoryBytes)} memory" : null,
         Note ?? $"Average CPU: {AveragePercent:N1}%",
         ExtraTime < TimeSpan.FromMinutes(1) ? null
             : IsOnlyIfOnBattery ? $"On battery it would use about {WattsOnBattery:N1} W: {FormatMinutes(ExtraTime)} less from the level now"
             : $"Closing it now: about {FormatMinutes(ExtraTime)} more on battery",
+        IsMeasured ? "✓ These watts were measured, not estimated" : null,
         Effect is not null ? $"Since Efficiency mode: {Effect.Text}" : null,
         IsApp ? $"Highest CPU: {MaxPercent:N1}%" : null,
         IsApp ? $"Time above 1% CPU: {FormatDuration(ActiveTime)}" : null,
         WattHours > 0 ? $"Estimated battery use: {WattHours:N2} Wh" : null,
         LastWeek is not null ? $"The 7 days before: {LastWeek.AveragePercent:N1}% average CPU, {LastWeek.WattHours:N2} Wh" : null,
         WattHours > 0 ? "Battery use is estimated from CPU and GPU use: good for ranking apps, not an exact measurement." : null,
-        IsApp ? "Click for the history of this app. Right-click for Efficiency mode." : null
+        IsApp ? "Click for its processes, runs and history. Right-click for Efficiency mode." : null
     }.Where(line => line is not null));
 
     // For estimates, where seconds would only look exact.

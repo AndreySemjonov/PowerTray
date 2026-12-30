@@ -39,7 +39,7 @@ public sealed partial class MainViewModel
         _saveBatteryTurnedOff &= !status.IsPluggedIn;
         int limit = _settingsService.Current.SaveBatteryBelowPercent;
         // Not during an app test: a darker screen would spoil the comparison.
-        if (!IsSavingBattery && !_isSwitchingSaveBattery && !IsAppTestRunning && !Battery.IsPluggedIn &&
+        if (!IsSavingBattery && !_isSwitchingSaveBattery && !IsMeasuring && !Battery.IsPluggedIn &&
             BatteryTimeRules.ShouldSaveBattery(status.IsPluggedIn, status.Percentage, limit, _saveBatteryTurnedOff))
         {
             Notify($"Battery below {limit}%: Save battery is on. The \"Saving battery\" button or the charger puts everything back.");

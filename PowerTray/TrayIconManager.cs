@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -6,6 +7,7 @@ using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Interop;
 using System.Windows.Resources;
+using System.Windows.Threading;
 using PowerTray.Models;
 using PowerTray.Services;
 using PowerTray.ViewModels;
@@ -32,6 +34,7 @@ public sealed class TrayIconManager : IDisposable
     private WindowsThemeSettingsWindow? _windowsThemeSettingsWindow;
     private AppAlertWindow? _appAlertWindow;
     private bool _hasOpenShortcut;
+    private bool _isUpdateBalloon;
     private bool _disposed;
 
     public TrayIconManager(MainViewModel viewModel, Func<SettingsWindow> settingsWindowFactory, Func<DimmerWindow> dimmerWindowFactory, Func<WindowsThemeSettingsWindow> windowsThemeSettingsWindowFactory)
@@ -46,6 +49,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.NotificationRequested += ViewModel_NotificationRequested;
         _viewModel.AppAlertRequested += ViewModel_AppAlertRequested;
         _viewModel.WeeklyReportRequested += ViewModel_WeeklyReportRequested;
+        _viewModel.UpdateFound += ViewModel_UpdateFound;
         _appIcon = LoadTrayIcon();
         _notifyIcon = CreateNotifyIcon();
         UpdateTrayStatus();
@@ -89,7 +93,8 @@ public sealed class TrayIconManager : IDisposable
             }
 
             _viewModel.IsDashboardVisible = false;
-            GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
+            // Gives about 30 MB back to Windows. Once the window is gone, so nobody waits for it.
+            window.Dispatcher.BeginInvoke(() => GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true), DispatcherPriority.ApplicationIdle);
         };
 
         return window;
@@ -182,6 +187,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.NotificationRequested -= ViewModel_NotificationRequested;
         _viewModel.AppAlertRequested -= ViewModel_AppAlertRequested;
         _viewModel.WeeklyReportRequested -= ViewModel_WeeklyReportRequested;
+        _viewModel.UpdateFound -= ViewModel_UpdateFound;
         _appAlertWindow?.Close();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
@@ -221,6 +227,7 @@ public sealed class TrayIconManager : IDisposable
         }
 
         contextMenu.Items.Add(powerModeMenu);
+        ToolStripMenuItem saveBatteryItem = AddItem(contextMenu.Items, "Save battery", () => _viewModel.IsSavingBattery, () => _viewModel.ToggleSaveBatteryCommand.Execute(null));
         var thermalMenu = new ToolStripMenuItem();
         foreach (DellThermalProfile profile in Enum.GetValues<DellThermalProfile>())
         {
@@ -235,6 +242,7 @@ public sealed class TrayIconManager : IDisposable
             _viewModel.RefreshCurrentWindowsPowerMode();
             healthItem.Text = _viewModel.HealthBatteryPresetMenuText;
             balancedItem.Text = _viewModel.BalancedBatteryPresetMenuText;
+            saveBatteryItem.Available = _viewModel.IsSaveBatteryVisible;
             thermalMenu.Available = _viewModel.IsDellThermalControlVisible;
             thermalMenu.Text = _viewModel.IsDellThermalSyncVisible ? "Dell Thermal Profile (until next power change)" : "Dell Thermal Profile";
             ticks.ForEach(tick => tick.Item.Checked = tick.IsActive());
@@ -254,6 +262,13 @@ public sealed class TrayIconManager : IDisposable
             Visible = false
         };
 
+        icon.BalloonTipClicked += (_, _) =>
+        {
+            if (_isUpdateBalloon)
+            {
+                Process.Start(new ProcessStartInfo(UpdateCheck.ReleasesPage) { UseShellExecute = true });
+            }
+        };
         icon.MouseClick += (_, args) =>
         {
             if (args.Button == MouseButtons.Left)
@@ -289,8 +304,15 @@ public sealed class TrayIconManager : IDisposable
     {
         if (!_disposed)
         {
+            _isUpdateBalloon = false;
             _notifyIcon.ShowBalloonTip(6000, AppDisplayName, message, ToolTipIcon.Info);
         }
+    }
+
+    private void ViewModel_UpdateFound(object? sender, string message)
+    {
+        ViewModel_NotificationRequested(sender, message);
+        _isUpdateBalloon = true;
     }
 
     // Tray balloons cannot have buttons, so this one is a small window of our own.

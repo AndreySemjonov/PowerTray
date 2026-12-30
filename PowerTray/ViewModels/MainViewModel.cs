@@ -909,7 +909,7 @@ public sealed partial class MainViewModel : ObservableObject
         ? $"{process.Name}{Environment.NewLine}GPU: {process.GpuDetailText}{Environment.NewLine}CPU: {process.CpuText}{Environment.NewLine}Memory: {process.MemoryText}"
         : "No per-process GPU usage detected.";
     public string BackgroundRecordingStatusText => IsBackgroundRecordingEnabled ? "Background readings on" : "Background readings off";
-    public bool IsMonitoringPaused => !IsDashboardVisible && !IsBackgroundRecordingEnabled && !IsAppTestRunning;
+    public bool IsMonitoringPaused => !IsDashboardVisible && !IsBackgroundRecordingEnabled && !IsMeasuring;
     public string MemoryText => $"{Memory.UsedText} / {Memory.TotalText} ({Memory.UsedPercent:N0}%)";
     public bool IsAdministrator => CctkService.IsAdministrator();
 
@@ -943,6 +943,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void Stop()
     {
+        EndLesson(message: null);
         _started = false;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
@@ -1129,7 +1130,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async void OnTimerTick(object? sender, EventArgs e) => await RefreshAsync();
 
     private TimeSpan GetRefreshTimerInterval() =>
-        IsAppTestRunning ? AppTestInterval
+        IsMeasuring ? AppTestInterval
             : IsDetailedDiagnosticsActive
             ? DiagnosticProcessRefreshInterval
             : TimeSpan.FromSeconds(Math.Clamp(_settingsService.Current.SensorSampleIntervalSeconds, 1, 60));
@@ -1138,7 +1139,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsDetailedDiagnosticsActive ? DiagnosticProcessRefreshInterval : ProcessRefreshInterval;
 
     // Not during a test: reading less often costs less, and both parts have to be alike.
-    private bool IsDetailedDiagnosticsActive => IsDashboardVisible && !IsAppTestRunning && (IsUsageDetailsVisible || IsBatteryWattsDetailsVisible);
+    private bool IsDetailedDiagnosticsActive => IsDashboardVisible && !IsMeasuring && (IsUsageDetailsVisible || IsBatteryWattsDetailsVisible);
 
     public async Task<CommandResult> ApplyWindowsPowerModeAsync(object? parameter, bool saveWifiRule = true)
     {
@@ -1200,7 +1201,7 @@ public sealed partial class MainViewModel : ObservableObject
             DateTime selectedDate = SelectedBatteryUsageDate;
             DateTimeOffset now = DateTimeOffset.Now;
             bool dashboardVisible = IsDashboardVisible;
-            bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled || IsAppTestRunning;
+            bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled || IsMeasuring;
             TimeSpan processRefreshInterval = GetProcessRefreshInterval();
             bool shouldRefreshProcesses = recordActivity && (now - _lastProcessRefresh >= processRefreshInterval || (dashboardVisible && TopCpuProcesses.Count == 0));
             // Capacity and cycle count change over days and cost three slow WMI queries: hourly is enough once they are known.
@@ -1309,7 +1310,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             CpuUsagePercent = sensors.CpuUsagePercent ?? snapshot.ProcessStats?.OverallCpu ?? CpuUsagePercent;
-            GpuUsagePercent = sensors.GpuUsagePercent;
+            GpuUsagePercent = sensors.GpuUsagePercent ?? _processStatsService.GpuPercent;
             CpuTemperatureCelsius = sensors.CpuTemperatureCelsius;
             CpuPackagePowerWatts = sensors.CpuPackagePowerWatts;
             Battery = battery;
@@ -1336,7 +1337,7 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     Timestamp = snapshot.Timestamp,
                     CpuUsagePercent = sensors.CpuUsagePercent ?? snapshot.ProcessStats?.OverallCpu ?? CpuUsagePercent,
-                    GpuUsagePercent = sensors.GpuUsagePercent,
+                    GpuUsagePercent = GpuUsagePercent,
                     CpuTemperatureCelsius = sensors.CpuTemperatureCelsius,
                     CpuPackagePowerWatts = sensors.CpuPackagePowerWatts,
                     BatteryPowerWatts = Battery.ChargeRateWatts,
@@ -1353,6 +1354,8 @@ public sealed partial class MainViewModel : ObservableObject
                     CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckWeeklyReport(snapshot.Timestamp);
                     ObserveAppTest(battery.IsPluggedIn, snapshot.Timestamp);
+                    ObserveLesson(battery.IsPluggedIn, snapshot.Timestamp);
+                    _ = CheckForUpdateAsync(snapshot.Timestamp);
                 }
 
                 CheckSleepDrain(battery, snapshot.Timestamp);
@@ -1578,7 +1581,7 @@ public sealed partial class MainViewModel : ObservableObject
         && Math.Round(left.CpuPercent, 1) == Math.Round(right.CpuPercent, 1)
         && Math.Round(left.GpuPercent, 1) == Math.Round(right.GpuPercent, 1)
         && string.Equals(left.GpuEngine, right.GpuEngine, StringComparison.Ordinal)
-        && left.WorkingSetBytes / (1024 * 1024) == right.WorkingSetBytes / (1024 * 1024)
+        && left.MemoryBytes / (1024 * 1024) == right.MemoryBytes / (1024 * 1024)
         && Math.Round(left.EstimatedEnergyImpactBarPercent, 0) == Math.Round(right.EstimatedEnergyImpactBarPercent, 0)
         && Math.Round(left.EstimatedEnergyPercent, 1) == Math.Round(right.EstimatedEnergyPercent, 1);
 

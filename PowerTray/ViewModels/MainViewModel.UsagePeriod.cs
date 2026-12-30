@@ -11,11 +11,11 @@ public sealed record UsagePeriod(string Name, TimeSpan Length, TimeSpan Slot)
 }
 
 // One place in the app list. It stays while its content changes, so a click never lands on a row that was just rebuilt.
-public sealed class AppUsageItem(AppUsageRow row) : ObservableObject
+public sealed class RowItem<T>(T row) : ObservableObject
 {
-    private AppUsageRow _row = row;
+    private T _row = row;
 
-    public AppUsageRow Row
+    public T Row
     {
         get => _row;
         set => SetProperty(ref _row, value);
@@ -64,6 +64,7 @@ public sealed partial class MainViewModel
     private readonly EfficiencyModeService _efficiencyMode = new();
 
     public event EventHandler<string>? WeeklyReportRequested;
+    public event EventHandler<string>? UpdateFound;
 
     public static IReadOnlyList<UsagePeriod> UsagePeriods { get; } =
     [
@@ -255,6 +256,31 @@ public sealed partial class MainViewModel
         }
     }
 
+    // At most once a week, and only when the user turned it on.
+    private async Task CheckForUpdateAsync(DateTimeOffset now)
+    {
+        if (!_settingsService.Current.EnableUpdateCheck || (now - (_settingsService.Current.LastUpdateCheck ?? DateTimeOffset.MinValue)).Duration() < UpdateCheck.Interval)
+        {
+            return;
+        }
+
+        _settingsService.Current.LastUpdateCheck = now;
+        _settingsService.Save(_settingsService.Current);
+        try
+        {
+            if (await UpdateCheck.FindNewerAsync() is { } version)
+            {
+                UpdateFound?.Invoke(this, $"PowerTray {version} is out, you have {UpdateCheck.CurrentVersion.ToString(3)}. Click to open the download page.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _settingsService.Current.LastUpdateCheck = now - UpdateCheck.Interval + TimeSpan.FromHours(1); // Perhaps there was no network yet.
+            _settingsService.Save(_settingsService.Current);
+            LogService.Info($"No answer about new versions: {ex.Message}");
+        }
+    }
+
     private string? WhyNotSlowDown(string app)
     {
         IReadOnlyList<(int, long)> processes = _processStatsService.FindProcesses(app);
@@ -375,8 +401,8 @@ public sealed partial class MainViewModel
         }
     }
 
-    public ObservableCollection<AppUsageItem> UsageApps { get; } = [];
-    public ObservableCollection<AppUsageItem> UsageGpuApps { get; } = [];
+    public ObservableCollection<RowItem<AppUsageRow>> UsageApps { get; } = [];
+    public ObservableCollection<RowItem<AppUsageRow>> UsageGpuApps { get; } = [];
     public IReadOnlyList<double?>? UsageAppValues { get; private set; }
     public IReadOnlyList<double?> UsageCpuValues { get; private set; } = [];
     public IReadOnlyList<double?> UsageGpuValues { get; private set; } = [];
@@ -451,8 +477,13 @@ public sealed partial class MainViewModel
         UsageExtraTimeText = best.Value.Time < MinExtraTime ? string.Empty
             : Battery.IsPluggedIn ? $"On battery {best.Key} would use about {best.Value.Watts:N1} W"
             : $"Close {best.Key}: about +{AppUsageRow.FormatMinutes(best.Value.Time)}";
+        ILookup<string, AppProcess> processes = _processStatsService.Processes;
         UpdateItems(UsageApps, report.Rows.Select(row => row with
         {
+            RunningCount = row.IsApp ? processes[row.Name].Count() : 0,
+            MemoryBytes = processes[row.Name].Sum(process => process.MemoryBytes),
+            Origin = processes[row.Name].Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty,
+            IsMeasured = costs.GetValueOrDefault(row.Name).IsMeasured,
             IsEfficient = row.IsApp && _efficiencyMode.IsOn(row.Name),
             IsRemembered = row.IsApp && IsSlowedOnBattery(row.Name),
             Effect = row.IsApp ? GetEffect(row.Name, now) : null,
@@ -524,16 +555,16 @@ public sealed partial class MainViewModel
         }
 
         IReadOnlyList<UsageSlice> slices = history.GetSlices(now - AppUsageHistoryService.RecentPeriod);
-        return BatteryTimeRules.Costs(learned is { } watts ? slices.Select(watts.AsOnBattery).ToArray() : slices, now, RemainingWattHours, history.DrainModel);
+        return BatteryTimeRules.Costs(learned is { } watts ? slices.Select(watts.AsOnBattery).ToArray() : slices, now, RemainingWattHours, history.DrainModel, _settingsService.Current.AppTestResults);
     }
 
     private double RemainingWattHours =>
         (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours ?? 0) / 1000d * Battery.Percentage / 100;
 
-    private static void UpdateItems(ObservableCollection<AppUsageItem> items, IEnumerable<AppUsageRow> rows)
+    private static void UpdateItems<T>(ObservableCollection<RowItem<T>> items, IEnumerable<T> rows)
     {
         int count = 0;
-        foreach (AppUsageRow row in rows)
+        foreach (T row in rows)
         {
             if (count < items.Count)
             {
@@ -541,7 +572,7 @@ public sealed partial class MainViewModel
             }
             else
             {
-                items.Add(new AppUsageItem(row));
+                items.Add(new RowItem<T>(row));
             }
 
             count++;
@@ -557,7 +588,7 @@ public sealed partial class MainViewModel
     private void CheckAppDrainAlert(bool pluggedIn, DateTimeOffset now)
     {
         int threshold = _settingsService.Current.AppDrainAlertPercent;
-        if (threshold <= 0 || pluggedIn)
+        if (threshold <= 0 || pluggedIn || IsLessonRunning)
         {
             return;
         }

@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 using PowerTray.Services;
 using PowerTray.ViewModels;
 using PowerTray.Views;
@@ -48,6 +50,8 @@ public partial class App : System.Windows.Application
         }
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        // Drawing these small windows on the graphics card loads over 100 MB of driver and uses no less CPU.
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         base.OnStartup(e);
         AppDomain.CurrentDomain.UnhandledException += (_, args) => LogService.Error($"PowerTray crashed.{Environment.NewLine}{args.ExceptionObject}");
         DispatcherUnhandledException += (_, args) =>

@@ -13,7 +13,7 @@ public readonly record struct LearnedDrain(double IdleWatts, double WattsPerCpuP
 }
 
 // What one app uses on battery, and how much longer the battery lasts without it.
-public readonly record struct AppCost(double Watts, TimeSpan Time);
+public readonly record struct AppCost(double Watts, TimeSpan Time, bool IsMeasured = false);
 
 // Learns "idle watts + watts per 1% CPU, brightness and GPU" of this PC from minutes on battery (least squares, newer minutes count more).
 public sealed class DrainModel
@@ -45,10 +45,10 @@ public sealed class DrainModel
     [JsonIgnore]
     public bool IsUsable => Sums is { Length: Size * Size } && Minutes > 0;
 
-    public DrainModel Add(double cpuPercent, double watts, double? brightness = null, double? gpuPercent = null)
+    public DrainModel Add(double cpuPercent, double watts, double? brightness = null, double? gpuPercent = null, double weight = 1)
     {
         double[] minute = [1, cpuPercent, brightness ?? 0, gpuPercent ?? 0, watts];
-        return new DrainModel { Sums = Sums.Select((sum, i) => sum * KeepPerMinute + minute[i / Size] * minute[i % Size]).ToArray() };
+        return new DrainModel { Sums = Sums.Select((sum, i) => sum * Math.Pow(KeepPerMinute, weight) + weight * minute[i / Size] * minute[i % Size]).ToArray() };
     }
 
     // Null until there is enough varied data, or when the result makes no physical sense.

@@ -145,7 +145,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    public ObservableCollection<AppUsageItem> NowApps { get; } = [];
+    public ObservableCollection<RowItem<AppUsageRow>> NowApps { get; } = [];
     public string NowAppsTitle { get; private set; } = string.Empty;
 
     public ICommand ShowNowAppCommand => _showNowAppCommand ??= new RelayCommand(parameter =>
@@ -170,14 +170,21 @@ public sealed partial class MainViewModel
         UpdateItems(NowApps, SelectNowApps(report.Rows, costs).Select(row => row with
         {
             WattsOnBattery = Battery.IsPluggedIn ? costs.GetValueOrDefault(row.Name).Watts : 0,
+            IsMeasured = costs.GetValueOrDefault(row.Name).IsMeasured,
+            RunningCount = _processStatsService.Processes[row.Name].Count(),
+            MemoryBytes = _processStatsService.Processes[row.Name].Sum(process => process.MemoryBytes),
+            Origin = _processStatsService.Processes[row.Name].Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty,
             IsEfficient = _efficiencyMode.IsOn(row.Name),
             IsRemembered = IsSlowedOnBattery(row.Name)
         }));
-        NowAppsTitle = NowApps.Count == 0 ? "No busy apps now"
+        NowAppsTitle = _lesson is { } lesson ? $"Learning this PC: {AppUsageRow.FormatMinutes(lesson.Left(now) + TimeSpan.FromMinutes(1))} left. Leave it alone."
+            : NowApps.Count == 0 ? "No busy apps now"
             : costs.Count == 0 ? $"Busiest apps now{(Battery.IsPluggedIn && RemainingWattHours > 0 ? $" (battery cost: {history.DrainModel.LearningText})" : "")}"
             : Battery.IsPluggedIn ? "What the apps of the last 10 minutes would cost on battery"
             : "Most battery use in the last 10 minutes, and the time you gain by closing it";
         OnPropertyChanged(nameof(NowAppsTitle));
+        OnPropertyChanged(nameof(IsLessonVisible));
+        OnPropertyChanged(nameof(LessonButtonText));
     }
 
     // First the apps whose closing gains the most battery time, then the busiest. Parts of Windows cannot be closed, so they get no time.

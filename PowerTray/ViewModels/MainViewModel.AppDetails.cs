@@ -1,9 +1,28 @@
+using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Windows.Input;
 using PowerTray.Models;
 using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
+
+public sealed record AppRunRow(string TimeText, string DetailText, string EnergyText, string EnergyToolTip)
+{
+    public static AppRunRow Create(AppRun run, DateTimeOffset now, LearnedDrain? learned)
+    {
+        DateTime start = run.Start.LocalDateTime, end = run.End.LocalDateTime;
+        bool goesOn = now - run.End < TimeSpan.FromMinutes(2);
+        string day = start.Date == now.LocalDateTime.Date ? "Today" : start.ToString("ddd d MMM");
+        // Under 90% on battery the measured part would look like the whole.
+        bool isMeasured = run.WattHours > 0 && run.BatterySeconds >= run.Seconds * 0.9;
+        double? wattHours = isMeasured ? run.WattHours : learned?.WattsPerCpuPercent * run.CpuSeconds / 3600;
+        return new AppRunRow(
+            $"{day} {start:HH:mm} - {(goesOn ? "now" : end.ToString("HH:mm"))}",
+            $"{AppUsageRow.FormatMinutes(TimeSpan.FromSeconds(run.Seconds))}, avg {run.AveragePercent:N0}% CPU, max {run.MaxPercent:N0}%{(run.BatterySeconds > 0 ? ", on battery" : "")}",
+            wattHours is >= 0.05 and { } value ? $"~{value:N1} Wh" : string.Empty,
+            isMeasured ? "Estimated battery use of this run" : "What this run would use on battery");
+    }
+}
 
 // One app on the Apps tab: its last two weeks and the test of what it really costs. Also the line on Now about the time since unplugged.
 public sealed partial class MainViewModel
@@ -12,6 +31,9 @@ public sealed partial class MainViewModel
     private static readonly TimeSpan SlowTextInterval = TimeSpan.FromSeconds(30);
     private const uint KeepUntilChanged = 0x80000000, SystemRequired = 1, DisplayRequired = 2;
     private const int KeptMeasurements = 100;
+    private const int ShownProcesses = 40;
+    private const int ShownRuns = 100;
+    private int _appPageView;
     private readonly AppCloseWatch _closeWatch = new();
     private AppTest? _appTest;
     private ICommand? _toggleAppTestCommand;
@@ -47,9 +69,9 @@ public sealed partial class MainViewModel
         }
         else if (_selectedUsageApp is { } app)
         {
-            if (Battery.IsPluggedIn || _processStatsService.FindProcesses(app).Count == 0)
+            if (IsLessonRunning || Battery.IsPluggedIn || _processStatsService.FindProcesses(app).Count == 0)
             {
-                Notify(Battery.IsPluggedIn ? "Unplug the charger first: the test needs the PC on battery." : $"{app} is not running now.");
+                Notify(IsLessonRunning ? "Wait until PowerTray has learned this PC." : Battery.IsPluggedIn ? "Unplug the charger first: the test needs the PC on battery." : $"{app} is not running now.");
                 return;
             }
 
@@ -66,7 +88,7 @@ public sealed partial class MainViewModel
     {
         if (!IsAppTestRunning)
         {
-            if (pluggedIn)
+            if (pluggedIn || IsLessonRunning)
             {
                 _closeWatch.Reset();
             }
@@ -126,14 +148,65 @@ public sealed partial class MainViewModel
 
     private void OnAppTestChanged()
     {
-        // The user leaves the PC alone, so Windows would turn the screen off and with it the largest part of the watts.
-        SetThreadExecutionState(IsAppTestRunning ? KeepUntilChanged | SystemRequired | DisplayRequired : KeepUntilChanged);
-        ConfigureTimer();
-        _clearSamplesOnNextDashboardOpen |= IsMonitoringPaused;
-        foreach (string property in new[] { nameof(IsAppTestRunning), nameof(CanTestApp), nameof(AppTestButtonText), nameof(AppTestText), nameof(IsMonitoringPaused) })
+        OnMeasuringChanged();
+        foreach (string property in new[] { nameof(IsAppTestRunning), nameof(CanTestApp), nameof(AppTestButtonText), nameof(AppTestText) })
         {
             OnPropertyChanged(property);
         }
+    }
+
+    private void OnMeasuringChanged()
+    {
+        // The user leaves the PC alone, so Windows would turn the screen off and with it the largest part of the watts.
+        SetThreadExecutionState(IsMeasuring ? KeepUntilChanged | SystemRequired | DisplayRequired : KeepUntilChanged);
+        ConfigureTimer();
+        _clearSamplesOnNextDashboardOpen |= IsMonitoringPaused;
+        OnPropertyChanged(nameof(IsMonitoringPaused));
+    }
+
+    public ObservableCollection<RowItem<AppProcess>> AppProcesses { get; } = [];
+    public string AppProcessesText { get; private set; } = string.Empty;
+    public IReadOnlyList<AppRunRow> AppRuns { get; private set; } = [];
+    public string AppRunsText { get; private set; } = string.Empty;
+
+    // On the page of an app: 0 its processes, 1 its runs, 2 its history.
+    public int AppPageView
+    {
+        get => _appPageView;
+        set
+        {
+            if (value >= 0 && SetProperty(ref _appPageView, value))
+            {
+                OnPropertyChanged(nameof(IsAppProcessesView));
+                OnPropertyChanged(nameof(IsAppRunsView));
+                OnPropertyChanged(nameof(IsAppHistoryView));
+            }
+        }
+    }
+
+    public bool IsAppProcessesView => AppPageView == 0;
+    public bool IsAppRunsView => AppPageView == 1;
+    public bool IsAppHistoryView => AppPageView == 2;
+
+    private void RefreshAppProcesses(string app)
+    {
+        AppProcess[] all = _processStatsService.Processes[app].OrderByDescending(process => process.CpuPercent).ThenByDescending(process => process.MemoryBytes).ToArray();
+        UpdateItems(AppProcesses, all.Take(ShownProcesses));
+        AppProcessesText = app == ProcessUsageInfo.InterruptsName ? "Drivers answering the network, disk, screen or USB. Windows does not say which one."
+            : all.Length == 0 ? "Not running now."
+            : $"{all.Length} running, {all.Sum(process => process.CpuPercent):N1}% CPU and {AppProcess.FormatMemory(all.Sum(process => process.MemoryBytes))} together{(all.Length > ShownProcesses ? $". The {ShownProcesses} busiest:" : "")}";
+        OnPropertyChanged(nameof(AppProcessesText));
+    }
+
+    private void RefreshAppRuns(string app, DateTimeOffset now)
+    {
+        LearnedDrain? learned = _processStatsService.UsageHistory.DrainModel.Learned();
+        IReadOnlyList<AppRun> runs = _processStatsService.UsageHistory.GetRuns(app);
+        AppRuns = runs.Take(ShownRuns).Select(run => AppRunRow.Create(run, now, learned)).ToArray();
+        AppRunsText = runs.Count == 0 ? "No longer work recorded yet. A run starts when the app uses 1% CPU or more, and ends after 5 quiet minutes."
+            : $"{runs.Count} {(runs.Count == 1 ? "run" : "runs")} in the last 14 days, {AppUsageRow.FormatMinutes(TimeSpan.FromSeconds(runs.Sum(run => run.Seconds)))} together. Pauses under 5 minutes count as one run.";
+        OnPropertyChanged(nameof(AppRuns));
+        OnPropertyChanged(nameof(AppRunsText));
     }
 
     // After every refresh of the list. The two weeks change slowly and are read once a minute.
@@ -142,10 +215,16 @@ public sealed partial class MainViewModel
         AppDetailsRow = _selectedUsageApp is not { } app ? null
             : UsageApps.FirstOrDefault(item => item.Row.IsApp && item.Row.Name.Equals(app, StringComparison.OrdinalIgnoreCase))?.Row
                 ?? new AppUsageRow(app, 0, 0, TimeSpan.Zero, 0, 0, 0, true) { IsEfficient = _efficiencyMode.IsOn(app), IsRemembered = IsSlowedOnBattery(app) };
+        if (_selectedUsageApp is { } running)
+        {
+            RefreshAppProcesses(running);
+        }
+
         if (_selectedUsageApp is { } name && (name != _appHistoryApp || (now - _lastAppHistory).Duration() >= TimeSpan.FromMinutes(1)))
         {
             AppUsageHistoryService history = _processStatsService.UsageHistory;
             AppDetails = AppHistory.Build(history.GetSlices(now.AddDays(-AppHistory.ShownDays)), name, now, history.DrainModel);
+            RefreshAppRuns(name, now);
             (_appHistoryApp, _lastAppHistory) = (name, now);
             OnPropertyChanged(nameof(AppDetails));
         }

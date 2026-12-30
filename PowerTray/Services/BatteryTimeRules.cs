@@ -4,6 +4,7 @@ namespace PowerTray.Services;
 
 public static class BatteryTimeRules
 {
+    private const double MaxMeasuredFactor = 3;
     public static readonly TimeSpan BusyWindow = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan ComparedTime = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MinComparedTime = TimeSpan.FromMinutes(2);
@@ -13,8 +14,8 @@ public static class BatteryTimeRules
     private static readonly TimeSpan ShortestSession = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan IgnoredPlugIn = TimeSpan.FromMinutes(2);
 
-    // What each app uses on battery, going by the last 10 minutes.
-    public static IReadOnlyDictionary<string, AppCost> Costs(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, double remainingWattHours, DrainModel model)
+    // What each app uses on battery, going by the last 10 minutes. Measured watts replace the estimate when they are of the same size: the app may be doing something else now.
+    public static IReadOnlyDictionary<string, AppCost> Costs(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, double remainingWattHours, DrainModel model, IReadOnlyList<AppTestResult>? measured = null)
     {
         AppUsageReport report = AppUsageHistoryService.BuildReport(slices, now - AppUsageHistoryService.RecentPeriod, now, batteryOnly: true, model);
         if (report.BatteryDuration < MinTimeOnBattery || report.DrainWattHours <= 0 || remainingWattHours <= 0)
@@ -28,7 +29,10 @@ public static class BatteryTimeRules
             row =>
             {
                 double appWatts = row.WattHours / report.BatteryDuration.TotalHours;
-                return new AppCost(appWatts, TimeSpan.FromHours(remainingWattHours / (watts - appWatts) - remainingWattHours / watts));
+                double? known = measured?.FirstOrDefault(result => result.App.Equals(row.Name, StringComparison.OrdinalIgnoreCase))?.Watts;
+                bool isMeasured = known > appWatts / MaxMeasuredFactor && known < appWatts * MaxMeasuredFactor && known < watts * 0.9;
+                appWatts = isMeasured ? known!.Value : appWatts;
+                return new AppCost(appWatts, TimeSpan.FromHours(remainingWattHours / (watts - appWatts) - remainingWattHours / watts), isMeasured);
             },
             StringComparer.OrdinalIgnoreCase);
     }
