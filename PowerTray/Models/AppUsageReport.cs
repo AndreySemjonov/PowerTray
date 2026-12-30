@@ -15,7 +15,6 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
 {
     // The same app one week earlier; null when there is nothing to compare with.
     public AppUsageRow? LastWeek { get; init; }
-    public bool IsSelected { get; init; }
     public bool IsEfficient { get; init; }
 
     // For rows that are not about CPU: what they are instead.
@@ -56,7 +55,7 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         WattHours > 0 ? $"Estimated battery use: {WattHours:N2} Wh" : null,
         LastWeek is not null ? $"The 7 days before: {LastWeek.AveragePercent:N1}% average CPU, {LastWeek.WattHours:N2} Wh" : null,
         WattHours > 0 ? "Battery use is estimated from CPU and GPU use: good for ranking apps, not an exact measurement." : null,
-        IsApp ? "Click to show this app on the graph. Right-click for Efficiency mode." : null
+        IsApp ? "Click for the history of this app. Right-click for Efficiency mode." : null
     }.Where(line => line is not null));
 
     // For estimates, where seconds would only look exact.

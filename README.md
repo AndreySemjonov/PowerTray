@@ -112,19 +112,20 @@ The custom ranges can be changed in Settings.
 
 Three tabs with a quick bar below them. The window always opens on **Now**.
 
-- **Now**: battery time left, percentage, watts and health; the app that costs the most battery right now, with a *Slow down* button; and 10-minute charts for battery watts and for CPU, GPU and temperature. Click a chart for its details. In the large watts chart, click a spike (or drag over a part) to see which apps were busy at that moment.
+- **Now**: battery time left, percentage, watts and health; how long and how much since you unplugged; the app that costs the most battery right now, with a *Slow down* button; and 10-minute charts for battery watts and for CPU, GPU and temperature. Click a chart for its details. In the large watts chart, click a spike (or drag over a part) to see which apps were busy at that moment.
 - **Apps**: which apps use the CPU, the GPU and the battery. See [Apps Tab](#apps-tab).
 - **History**: battery use per day or per part of a day, every sleep, and battery health. See [History Tab](#history-tab).
 
 The **quick bar** stays at the bottom of every tab:
 
 - **Power plan**: Power efficiency, Balanced or Performance, one click each. This row is always there.
+- **Save battery**: one click sets the power plan to Power efficiency, halves the screen brightness (never below 20%), lowers the built-in screen to 60 Hz, and runs busy apps you are not using in Efficiency mode. Another click puts everything back, and so does plugging in the charger. What you changed yourself in between stays as you set it. External screens keep their brightness.
 - **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets.
 - **Charging** and **Thermal**: the Dell charge mode and thermal profile. They need Dell Command | Configure.
 
 The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), dark or light Windows, Wi-Fi profiles, and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
 
-**Hide what you do not use** under *What to show* in Settings: the dimmer, the Dell row, each block of the Now tab, the Apps and History tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
+**Hide what you do not use** under *What to show* in Settings: the *Save battery* button, the dimmer, the Dell row, each block of the Now tab, the Apps and History tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
 
 ## Apps Tab
 
@@ -132,7 +133,8 @@ The Apps tab shows which apps used the CPU, and roughly how much battery each on
 
 - **Period**: 10 minutes (default), 1, 6 or 24 hours, or 7 days. Beyond 10 minutes the graph shows averages (1 to 5 minutes, or 1 hour for 7 days), and gaps stay empty where nothing was recorded (sleep, or PowerTray closed).
 - **Drag over the CPU graph** to list the apps for exactly that time. Click the graph to go back to the whole period.
-- **Click an app** to draw its CPU use over the total. Click it again to hide the line.
+- **Click an app** to draw its CPU use over the total and to see its last two weeks: estimated battery use per day, and at what hours of the day it is busy. The arrow goes back to the list.
+- **Test this app** measures what an app really costs. See [Test an App](#test-an-app).
 - **7 d** compares each app with the 7 days before, once those are recorded.
 - **Slow down** turns on Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you click the button again. After a few minutes its row shows CPU use before and since, and a notification sums it up after 10 minutes; the app may also simply have had less to do. Right-click the button or the app for *Always use Efficiency mode on battery*, which remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. Settings lists the remembered apps. It works for your own apps, not for parts of Windows or apps running as administrator.
 - The list has four views. **Apps** is by CPU and estimated battery use. **GPU** follows the same period and selection. **Windows data** is what Windows itself recorded per app; it needs the helper service or administrator access. **Live score** ranks apps by CPU, GPU and battery watts since you last unplugged.
@@ -144,6 +146,16 @@ The Apps tab shows which apps used the CPU, and roughly how much battery each on
 
 Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use. PowerTray learns how many watts your PC uses when idle, per 1% CPU, per 1% GPU and for the screen from about 2 hours on battery with varying use and brightness; until then it uses a rule of thumb (2% of the drain per 1% CPU). Hover the line above the list to see what it has learned. External screens and other devices blur the result: good for finding the apps that drain the battery most, not an exact measurement.
 
+### Test an App
+
+The Wh and watts in the list are estimates. *Test this app* on the page of an app measures them, on battery:
+
+1. PowerTray measures the battery watts for 3 minutes with the app running. Leave the PC alone.
+2. A notification asks you to close the app. PowerTray never closes it for you.
+3. It measures 3 minutes without the app and tells you the difference, for example `Without Teams: 3.1 W less`, and how much longer the battery lasts.
+
+Each part starts with 30 seconds to let the PC calm down. PowerTray keeps the screen on during the test. It gives no number when the difference is smaller than the normal ups and downs, or when other apps or the screen brightness changed. The test stops when you plug in the charger.
+
 <img src="assets/CPU_GPU_details.png" alt="CPU and GPU usage details" width="560">
 
 ## History Tab
@@ -152,7 +164,7 @@ The switch at the top picks **Day**, **3 months** or **Battery health**.
 
 **Day** opens with the whole day. Click a battery usage block to see only that part: it stays highlighted, and the lower panel shows Windows battery impact data for that time range when elevated access or the helper service is available. The graph also shows charge, charge-hold, sleep, missing-data, power plan, average watts, and Energy saver periods.
 
-Below the chart, **Sleep** lists every sleep of a minute or more that ended on that day: when, what woke the PC, how much of it was deep sleep, and how much battery it cost. A loss of 5% or more at 0.5% per hour or faster is red. The numbers come from the Windows event log, so they are there even if PowerTray was not running. For classic sleep (S3) and hibernation Windows does not record the battery level.
+Below the chart, **Sleep** lists every sleep of a minute or more that ended on that day: when, what woke the PC, how much of it was deep sleep, and how much battery it cost. A loss of 5% or more at 0.5% per hour or faster is red. When the last three nights on battery all lost that much, a tip above the list says what may help. The numbers come from the Windows event log, so they are there even if PowerTray was not running. For classic sleep (S3) and hibernation Windows does not record the battery level.
 
 **3 months** shows one bar per day: the battery energy used that day, sleep included, going by the battery percentage. Hover a bar for the details, click it to open that day. The chart of a single day goes back 7 days.
 

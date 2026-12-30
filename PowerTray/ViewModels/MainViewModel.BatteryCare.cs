@@ -228,13 +228,14 @@ public sealed partial class MainViewModel
     private void UpdateRefreshRate(bool pluggedIn, bool force = false)
     {
         int rate = _settingsService.Current.BatteryRefreshRate;
+        bool lowerAnyway = rate <= 0 && IsSavingBattery && !pluggedIn;
         if (!force && _refreshRatePluggedIn == pluggedIn)
         {
             return;
         }
 
         _refreshRatePluggedIn = pluggedIn;
-        _ = Task.Run(() => ScreenRefreshRate.Apply(pluggedIn, rate));
+        _ = Task.Run(() => ScreenRefreshRate.Apply(pluggedIn, lowerAnyway ? ScreenRefreshRate.LowerRates().FirstOrDefault(lower => lower >= SavingRefreshRate) : rate));
     }
 
     public string KeepsAwakeText

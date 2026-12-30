@@ -317,6 +317,12 @@ SleepSession? night = SleepReport.Parse(507, System.Xml.Linq.XElement.Parse("<Ev
 Expect("one sleep: end, loss and why", night is { LostWattHours: 4, IsHighLoss: true } && Math.Abs(night.LostPercent!.Value - 5.83) < 0.01 && night.Woke.UtcDateTime == new DateTime(2026, 12, 30, 8, 13, 0) &&
     night.DetailText.Contains("something kept the PC busy") && night.DetailText.Contains($"{0.8:N1}% per hour") && night.LengthText.EndsWith(", woken by: Lid"));
 Expect("a sleep without battery numbers or on the charger", standby is { LossText: "Loss not recorded", IsHighLoss: false } && (standby with { LostPercent = -3, LostWattHours = -2 }).LossText == "Charged");
+SleepSession Night(int daysAgo, double lost, double deep, double hours = 4) => new(TimeSpan.FromHours(hours), TimeSpan.FromHours(hours * deep), "Lid") { Woke = new DateTimeOffset(DateTime.Today.AddDays(-daysAgo).AddHours(8)), LostPercent = lost };
+SleepSession[] badNights = [Night(9, 0, 1), Night(2, 4, 0.5), Night(2, 5, 0.5), Night(1, 9, 0.5), Night(0, 12, 0.5), Night(0, 0.1, 1, 0.1)];
+Expect("tip after three bad nights in a row", SleepReport.Tip(badNights).StartsWith("The last 3 nights on battery cost 10% each. Something keeps the PC busy") && SleepReport.Tip(badNights.Select(bad => bad with { DeepSleep = bad.Length })).Contains("hibernate sooner"));
+Expect("no tip when one of them was fine", SleepReport.Tip([.. badNights[..3], Night(1, 1, 1), badNights[4]]) == "" && SleepReport.Tip(badNights[3..]) == "");
+string Reason(string number, string text) => SleepReport.Parse(507, System.Xml.Linq.XElement.Parse($"<Event><EventData><Data Name='DurationInUs'>27748073865</Data><Data Name='Reason'>{number}</Data></EventData></Event>"), $"Reason: {text}.")!.WokenBy;
+Expect("wake reasons in plain words", Reason("55", "Austerity Battery Drain Budget Exceeded") == "Windows, to stop a high battery loss" && Reason("16777220", "16777220") == "" && Reason("15", "Lid") == "Lid");
 DateTime nightDay = night!.Woke.LocalDateTime.Date;
 Expect("the day's list leaves out moments and other days", SleepReport.LongerThanAMoment([night, night with { Length = TimeSpan.FromSeconds(48) }, night with { Woke = night.Woke.AddDays(1) }], nightDay).Count == 1);
 
@@ -328,6 +334,11 @@ Expect("no minutes gained without battery readings", BatteryTimeRules.ExtraTimes
 
 UsageSlice[] session = [Slice(0, 60, true, 90, 1, 1), Slice(60, 600, false, 9, 9, 1), .. Enumerable.Range(11, 8).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1140, 60, false, 5, 5, 1), .. Enumerable.Range(20, 10).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1800, 5, false, 5, 5, 1)];
 Expect("summary covers the last time on battery, over a short plug-in", BatteryTimeRules.DescribeSession(session, minute0.AddSeconds(1805), DrainModel.Empty) is { } summary && summary.StartsWith("18 min on battery, ") && summary.Contains("Top: A ") && summary.Contains(", B "));
+DateTimeOffset sessionEnd = minute0.AddSeconds(1805);
+string since = BatteryTimeRules.DescribeSinceUnplugged(session[..^1], sessionEnd, DrainModel.Empty);
+Expect("since unplugged: time and the two largest apps", since.StartsWith("18 min on battery, ") && since.EndsWith(", most by A and B") && BatteryTimeRules.DescribeSinceUnplugged([Slice(0, 60, true, 30, 10, 1)], sessionEnd, DrainModel.Empty) == "");
+Expect("charging while asleep starts a new session", BatteryTimeRules.DescribeSinceUnplugged([Slice(0, 300, true, 30, 10, 1), Slice(1200, 5, false, 5, 5, 1), Slice(1205, 595, true, 30, 10, 1)], sessionEnd, DrainModel.Empty).StartsWith("9 min on battery"));
+Expect("sleep before plugging in still ends the session with a summary", BatteryTimeRules.DescribeSession([Slice(0, 900, true, 30, 10, 1), Slice(1700, 5, false, 5, 5, 1)], sessionEnd, DrainModel.Empty) is { } slept && slept.StartsWith("15 min on battery"));
 Expect("no summary after a few minutes", BatteryTimeRules.DescribeSession(session[^4..], minute0.AddSeconds(1805), DrainModel.Empty) is null);
 
 DateTimeOffset weekEnd = minute0.AddDays(14);
@@ -340,11 +351,50 @@ Expect("weekly report: an app that is new, and too little time on battery", Week
 var monday = new DateTimeOffset(new DateTime(2026, 12, 28, 9, 0, 0));
 Expect("weekly report comes once a week, from Monday on", WeeklyReport.IsDue(null, monday) && WeeklyReport.IsDue(monday.AddDays(-1), monday) && !WeeklyReport.IsDue(monday, monday.AddDays(6)) && WeeklyReport.IsDue(monday.AddDays(6), monday.AddDays(7)));
 
+DateTimeOffset noon = new(DateTime.Today.AddHours(12.5));
+UsageSlice At(DateTimeOffset time, bool battery, double a, double b) => Slice((time - minute0).TotalSeconds, 600, battery, a, b, 0);
+AppHistory appHistory = AppHistory.Build([At(noon.AddDays(-20), true, 90, 0), At(noon.AddDays(-3), true, 30, 10), At(noon.AddDays(-1).AddHours(2), false, 40, 0), At(noon.AddDays(-1), true, 0, 10)], "A", noon.AddHours(3), DrainModel.Empty);
+Expect("history of one app: battery use on the right days", appHistory.Days.Count == 14 && appHistory.Days.Count(day => day.Value > 0) == 1 && appHistory.Days[10].Value > 0 && appHistory.Days[12].ToolTip.Contains("0% of the battery use") && appHistory.Days[13].ToolTip.EndsWith("no time on battery recorded"));
+Expect("history of one app: busy hours, also while plugged in", appHistory.Hours[14].Value == 40 && appHistory.Hours[12].Value == 15 && appHistory.Hours[3].ToolTip.EndsWith("nothing recorded") && appHistory.Summary.EndsWith("Busiest around 14:00."));
+Expect("history of an app without records", AppHistory.Build([], "A", noon, DrainModel.Empty) is { Summary: "No battery use recorded in the last 14 days." } empty && empty.Hours.All(hour => hour.Value == 0));
+
+// The app costs 3 W. A reading every 5 seconds, the app is closed after 5 minutes.
+(string Result, List<string> Told) RunTest(double otherCpuAfter = 3, double wobble = 0.2, bool plugIn = false, bool screenOff = false, bool closeEarly = false, bool reopen = false, bool neverClose = false)
+{
+    var test = new AppTest("A", minute0);
+    var readings = new List<UsageSlice>();
+    var told = new List<string>();
+    for (int i = 0; i < 600 && test.IsRunning; i++)
+    {
+        double at = i * 5;
+        bool runs = neverClose || at < (closeEarly ? 60 : 300) || (reopen && at is >= 330 and < 360);
+        double watts = (runs ? 12 : 9) + (i / (wobble > 1 ? 8 : 4) % 2 == 0 ? wobble : -wobble);
+        readings.Add(new(minute0.AddSeconds(at), 5, true, 10, 5, watts * 5 / 3600, new() { ["A"] = runs ? 50 : 0, ["B"] = (runs ? 3 : otherCpuAfter) * 5 }, null, 60, Away: screenOff && at > 100));
+        if (test.Observe(minute0.AddSeconds(at + 5), runs, plugIn && at > 100, 50, _ => readings) is { } message)
+        {
+            told.Add(message);
+        }
+    }
+
+    return (test.Describe(minute0), told);
+}
+
+(string testResult, List<string> told) = RunTest();
+Expect("app test: measures, asks to close the app, measures again", told.Count == 2 && told[0].StartsWith("Now close A") && testResult.StartsWith($"Without A: {3.0:N1} W less. {12.0:N1} W with it, {9.0:N1} W without (± ") && testResult.EndsWith("1h 23m more from now."));
+Expect("app test: opening the app again waits for the user", RunTest(reopen: true) is { Told: { Count: 3 } } again && again.Told[1].StartsWith("A is running again") && again.Result.StartsWith("Without A: "));
+Expect("app test: no claim when the watts jump around", RunTest(wobble: 8).Result.StartsWith("A makes no clear difference"));
+Expect("app test: no claim when other apps got busy", RunTest(otherCpuAfter: 20).Result.StartsWith($"No reliable result: the other apps used 17% CPU more"));
+Expect("app test: stops when it cannot work", RunTest(plugIn: true).Result.Contains("on battery") && RunTest(screenOff: true).Result.Contains("the screen went off") && RunTest(closeEarly: true).Result.Contains("closed before") && RunTest(neverClose: true).Result.Contains("still running"));
+Expect("saving battery halves the brightness but never raises it", new[] { 100, 60, 30, 20, 10, 0 }.Select(PowerTray.ViewModels.MainViewModel.SavingBrightness).SequenceEqual([50, 30, 20, 20, 10, 0]));
+
 SensorSample Watts(double secondsAgo, double watts) => new() { Timestamp = weekEnd.AddSeconds(-secondsAgo), BatteryPowerWatts = watts };
 SensorSample?[] drainSlots = PowerTray.ViewModels.MainViewModel.BuildDrainSlots([Watts(700, -9), Watts(300.9, -8), Watts(300.1, -30), Watts(299.9, -7), Watts(0, -5)], weekEnd, out DateTimeOffset drainStart);
 int spike = Array.FindIndex(drainSlots, sample => sample?.BatteryPowerWatts == -30);
 Expect("the watts graph goes by time and keeps spikes", drainSlots.Length == 300 && drainSlots.Count(sample => sample is not null) == 3 && drainSlots[^1]!.BatteryPowerWatts == -5 &&
     Math.Abs((drainStart.AddSeconds(2 * spike) - weekEnd.AddSeconds(-300.1)).TotalSeconds) <= 2);
+
+double[] counted = PowerTray.ViewModels.MainViewModel.SampleSeconds([Watts(600, -9), Watts(100, -9), Watts(98, -9), Watts(97, -9), Watts(96, -9)], 2);
+Expect("a reading counts until the next one, a pause does not", counted.SequenceEqual([5, 2, 1, 1, 0]));
 
 var chart = new System.Windows.Rect(0, 0, 200, 60);
 var labelSize = new System.Windows.Size(60, 14);

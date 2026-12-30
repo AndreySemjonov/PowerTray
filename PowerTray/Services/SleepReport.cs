@@ -34,6 +34,18 @@ public static class SleepReport
     private const int StandbyEnded = 507;
     private const int WokeFromSleep = 1;
     public const double GoodDeepSleep = 0.8;
+    public const int TipDays = 14;
+    private const int TipNights = 3;
+    private static readonly TimeSpan ShortestNight = TimeSpan.FromHours(3);
+
+    // The same in every Windows language, unlike the text.
+    private static readonly Dictionary<string, string> PlainReasons = new()
+    {
+        ["5"] = "Charger plugged in or out",
+        ["28"] = "Charger plugged in or out",
+        ["32"] = "Mouse",
+        ["55"] = "Windows, to stop a high battery loss"
+    };
 
     public static IReadOnlyList<SleepSession> Read(DateTimeOffset asleep, DateTimeOffset woke)
     {
@@ -71,8 +83,9 @@ public static class SleepReport
             .ToDictionary(element => element.Attribute("Name")!.Value, element => element.Value);
         if (eventId == StandbyEnded)
         {
-            // The text ends with "Reason: Lid."; the data has only a number for it.
+            // The text ends with "Reason: Lid."; the data has only a number for it. Where Windows has no words for the number, the text repeats it.
             string reason = text?.Split(':')[^1].Trim().TrimEnd('.') ?? "";
+            reason = PlainReasons.GetValueOrDefault(data.GetValueOrDefault("Reason") ?? "") ?? (reason.All(char.IsDigit) ? "" : reason);
             double? lost = Number("ScreenOffEnergyCapacityAtStart") - Number("BatteryRemainingCapacityOnExit");
             return Time("DurationInUs") is { } length
                 ? new SleepSession(length, Time("DripsResidencyInUs") ?? TimeSpan.Zero, reason)
@@ -104,6 +117,28 @@ public static class SleepReport
     // For the list of one day. Windows also logs many naps of a few seconds.
     public static IReadOnlyList<SleepSession> LongerThanAMoment(IEnumerable<SleepSession> sessions, DateTime day) =>
         sessions.Where(session => session.Length >= TimeSpan.FromMinutes(1) && session.Woke.LocalDateTime.Date == day).ToArray();
+
+    // What to do when the last nights all cost a lot. Empty when they did not.
+    public static string Tip(IEnumerable<SleepSession> sessions)
+    {
+        // Windows often splits one night into several sleeps.
+        var nights = sessions.Where(session => session.LostPercent is not null)
+            .GroupBy(session => session.Woke.LocalDateTime.Date)
+            .Select(night => (Day: night.Key, Lost: night.Sum(session => session.LostPercent!.Value), Hours: night.Sum(session => session.Length.TotalHours), Deep: night.Sum(session => session.DeepSleep.TotalHours)))
+            .Where(night => night.Hours >= ShortestNight.TotalHours)
+            .OrderByDescending(night => night.Day)
+            .Take(TipNights)
+            .ToArray();
+        if (nights.Length < TipNights || nights.Any(night => !SleepDrainWatch.IsHighLoss(night.Lost, TimeSpan.FromHours(night.Hours))))
+        {
+            return string.Empty;
+        }
+
+        string text = $"The last {TipNights} nights on battery cost {nights.Average(night => night.Lost):N0}% each.";
+        return nights.Sum(night => night.Deep) / nights.Sum(night => night.Hours) < GoodDeepSleep
+            ? $"{text} Something keeps the PC busy in sleep: close apps before you close the lid, or use Hibernate."
+            : $"{text} The sleep itself was deep, so let the PC hibernate sooner: Windows Settings > System > Power.";
+    }
 
     // Empty when Windows recorded nothing useful.
     public static string Describe(IReadOnlyList<SleepSession> sessions)

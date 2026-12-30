@@ -21,6 +21,7 @@ public partial class DashboardWindow : Window
         IsVisibleChanged += OnDashboardIsVisibleChanged;
         SizeChanged += OnDashboardSizeChanged;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+        _viewModel.AppTestStarted += ViewModel_AppTestStarted;
         ApplyDashboardWindowHeight();
         UpdateDashboardClip();
         _viewModel.IsDashboardVisible = IsVisible;
@@ -29,6 +30,7 @@ public partial class DashboardWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        _viewModel.AppTestStarted -= ViewModel_AppTestStarted;
         base.OnClosed(e);
     }
 
@@ -46,6 +48,14 @@ public partial class DashboardWindow : Window
         if (e.PropertyName == nameof(MainViewModel.DashboardWindowHeight))
         {
             ApplyDashboardWindowHeight();
+        }
+    }
+
+    private void ViewModel_AppTestStarted(object? sender, EventArgs e)
+    {
+        if (_viewModel.ShouldAutoHideDashboard)
+        {
+            Close();
         }
     }
 

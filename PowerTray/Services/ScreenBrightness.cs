@@ -1,3 +1,4 @@
+using System.Management;
 using System.Runtime.InteropServices;
 
 namespace PowerTray.Services;
@@ -46,6 +47,24 @@ public static class ScreenBrightness
         {
             StartOnce();
             return _isOff;
+        }
+    }
+
+    // Does nothing without a built-in screen. Slow: not for the UI thread.
+    public static void Set(int percent)
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("root\\WMI", "SELECT * FROM WmiMonitorBrightnessMethods WHERE Active = TRUE");
+            using ManagementObjectCollection screens = searcher.Get();
+            foreach (ManagementObject screen in screens.Cast<ManagementObject>())
+            {
+                screen.InvokeMethod("WmiSetBrightness", [1u, (byte)Math.Clamp(percent, 0, 100)]);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(ex, "Failed to set the screen brightness.");
         }
     }
 

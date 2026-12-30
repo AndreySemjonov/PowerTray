@@ -37,9 +37,9 @@ public sealed class SparklineControl : FrameworkElement
         DependencyProperty.Register(nameof(SecondaryStroke), typeof(MediaBrush), typeof(SparklineControl),
             new FrameworkPropertyMetadata(MediaBrushes.MediumAquamarine, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public static readonly DependencyProperty MaxPointsProperty =
-        DependencyProperty.Register(nameof(MaxPoints), typeof(int), typeof(SparklineControl),
-            new FrameworkPropertyMetadata(120, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty PositionsProperty =
+        DependencyProperty.Register(nameof(Positions), typeof(IReadOnlyList<double>), typeof(SparklineControl),
+            new FrameworkPropertyMetadata(Array.Empty<double>(), FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty FillProperty =
         DependencyProperty.Register(nameof(Fill), typeof(MediaBrush), typeof(SparklineControl),
@@ -77,10 +77,11 @@ public sealed class SparklineControl : FrameworkElement
         set => SetValue(SecondaryStrokeProperty, value);
     }
 
-    public int MaxPoints
+    // From 0 (left, 10 minutes ago) to 1 (now), one for every value.
+    public IReadOnlyList<double> Positions
     {
-        get => (int)GetValue(MaxPointsProperty);
-        set => SetValue(MaxPointsProperty, value);
+        get => (IReadOnlyList<double>)GetValue(PositionsProperty);
+        set => SetValue(PositionsProperty, value);
     }
 
     public MediaBrush? Fill
@@ -117,9 +118,8 @@ public sealed class SparklineControl : FrameworkElement
             drawingContext.DrawLine(gridPen, new WindowsPoint(Layout.LeftPadding, y), new WindowsPoint(Layout.LeftPadding + plotWidth, y));
         }
 
-        int maxPoints = Math.Max(2, MaxPoints);
-        double[] values = Values?.Where(v => v.HasValue).Select(v => v!.Value).TakeLast(maxPoints).ToArray() ?? [];
-        double[] secondaryValues = SecondaryValues?.Where(v => v.HasValue).Select(v => v!.Value).TakeLast(maxPoints).ToArray() ?? [];
+        (double[] values, double[] positions) = Visible(Values);
+        (double[] secondaryValues, double[] secondaryPositions) = Visible(SecondaryValues);
         double[] scaleValues = values.Concat(secondaryValues).ToArray();
         DrawTimeLabels(drawingContext, Layout.LeftPadding, plotWidth, Layout.TopPadding + plotHeight + 7, mutedBrush);
         if (scaleValues.Length < 2 || ActualWidth <= 1 || ActualHeight <= 1)
@@ -140,8 +140,8 @@ public sealed class SparklineControl : FrameworkElement
             max = min + 1;
         }
 
-        List<(WindowsPoint Point, double Value)> points = BuildPoints(displayValues, min, max, maxPoints, Layout.LeftPadding, plotWidth, Layout.TopPadding, plotHeight);
-        List<(WindowsPoint Point, double Value)> secondaryPoints = BuildPoints(displaySecondaryValues, min, max, maxPoints, Layout.LeftPadding, plotWidth, Layout.TopPadding, plotHeight);
+        List<(WindowsPoint Point, double Value)> points = BuildPoints(displayValues, positions, min, max, Layout.LeftPadding, plotWidth, Layout.TopPadding, plotHeight);
+        List<(WindowsPoint Point, double Value)> secondaryPoints = BuildPoints(displaySecondaryValues, secondaryPositions, min, max, Layout.LeftPadding, plotWidth, Layout.TopPadding, plotHeight);
 
         bool flatZero = values.All(v => Math.Abs(v) < 0.05);
         if (points.Count >= 2)
@@ -221,13 +221,18 @@ public sealed class SparklineControl : FrameworkElement
         DrawPeakLabel(context, points[maxIndex].Point, points[maxIndex].Value, accent, plot, usedLabels, preferAbove, textBrush, backgroundBrush);
     }
 
-    private static List<(WindowsPoint Point, double Value)> BuildPoints(double[] values, double min, double max, int maxPoints, double leftPadding, double plotWidth, double topPadding, double plotHeight)
+    private (double[] Values, double[] Positions) Visible(IEnumerable<double?>? values)
+    {
+        var visible = (values ?? []).Zip(Positions ?? [], (value, position) => (Value: value, Position: position)).Where(item => item.Value.HasValue && item.Position is >= 0 and <= 1).ToArray();
+        return (visible.Select(item => item.Value!.Value).ToArray(), visible.Select(item => item.Position).ToArray());
+    }
+
+    private static List<(WindowsPoint Point, double Value)> BuildPoints(double[] values, double[] positions, double min, double max, double leftPadding, double plotWidth, double topPadding, double plotHeight)
     {
         var points = new List<(WindowsPoint Point, double Value)>(values.Length);
         for (int i = 0; i < values.Length; i++)
         {
-            int slot = maxPoints - values.Length + i;
-            double x = leftPadding + slot * (plotWidth - 1) / (maxPoints - 1);
+            double x = leftPadding + positions[i] * (plotWidth - 1);
             double normalized = Math.Clamp((values[i] - min) / (max - min), 0, 1);
             double y = topPadding + plotHeight - normalized * (plotHeight - 4);
             points.Add((new WindowsPoint(x, y), values[i]));

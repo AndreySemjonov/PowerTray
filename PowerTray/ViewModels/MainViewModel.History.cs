@@ -11,6 +11,7 @@ public sealed partial class MainViewModel
     private int _historyList;
     private IReadOnlyList<SleepSession> _sleeps = [];
     private string _sleepsEmptyText = string.Empty;
+    private string _sleepTip = string.Empty;
     private ICommand? _openHistoryDayCommand;
 
     // 0 one day, 1 three months, 2 battery health.
@@ -85,6 +86,12 @@ public sealed partial class MainViewModel
         private set => SetProperty(ref _sleepsEmptyText, value);
     }
 
+    public string SleepTip
+    {
+        get => _sleepTip;
+        private set => SetProperty(ref _sleepTip, value);
+    }
+
     private void NotifyHistoryTitle()
     {
         OnPropertyChanged(nameof(HistoryTitle));
@@ -113,11 +120,13 @@ public sealed partial class MainViewModel
     private async Task LoadSleepsAsync(DateTime date)
     {
         Sleeps = [];
+        SleepTip = string.Empty;
         SleepsEmptyText = "Reading the sleep records of Windows...";
-        IReadOnlyList<SleepSession> sleeps = await Task.Run(() => SleepReport.Read(new DateTimeOffset(date), new DateTimeOffset(date.AddDays(1))));
+        IReadOnlyList<SleepSession> sleeps = await Task.Run(() => SleepReport.Read(new DateTimeOffset(date.AddDays(1 - SleepReport.TipDays)), new DateTimeOffset(date.AddDays(1))));
         if (date == SelectedBatteryUsageDate)
         {
             Sleeps = SleepReport.LongerThanAMoment(sleeps, date);
+            SleepTip = SleepReport.Tip(sleeps);
             SleepsEmptyText = Sleeps.Count == 0 ? "Windows has no sleep of a minute or more that ended on this day." : string.Empty;
         }
     }

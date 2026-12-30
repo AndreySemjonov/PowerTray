@@ -53,28 +53,53 @@ public static class BatteryTimeRules
     // What the time on battery that just ended cost, or null when it was too short to matter.
     public static string? DescribeSession(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model)
     {
-        DateTimeOffset start = now;
-        double pluggedSeconds = 0;
-        foreach (UsageSlice slice in slices.OrderByDescending(slice => slice.Start))
-        {
-            // A short plug-in does not split the session: chargers drop out, and this one was plugged in a moment ago.
-            pluggedSeconds = slice.OnBattery ? 0 : pluggedSeconds + slice.Seconds;
-            if (pluggedSeconds > IgnoredPlugIn.TotalSeconds)
-            {
-                break;
-            }
-
-            start = slice.OnBattery ? slice.Start : start;
-        }
-
-        AppUsageReport report = AppUsageHistoryService.BuildReport(slices, start, now, batteryOnly: true, model);
+        AppUsageReport report = ReportSession(slices, now, model);
         if (report.BatteryDuration < ShortestSession || report.DrainWattHours <= 0)
         {
             return null;
         }
 
-        string top = string.Join(", ", report.Rows.Where(row => row.IsApp && row.SharePercent >= 1).Take(2).Select(row => $"{row.Name} {row.ShareText}"));
+        string top = string.Join(", ", TopApps(report).Select(row => $"{row.Name} {row.ShareText}"));
         return $"{AppUsageRow.FormatMinutes(report.BatteryDuration)} on battery, {report.DrainWattHours:N1} Wh used.{(top.Length > 0 ? $" Top: {top}." : "")}";
+    }
+
+    // The same while it lasts. Empty until there is something to tell.
+    public static string DescribeSinceUnplugged(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model)
+    {
+        AppUsageReport report = ReportSession(slices, now, model);
+        string top = string.Join(" and ", TopApps(report).Select(row => row.Name));
+        return report.BatteryDuration < MinTimeOnBattery || report.DrainWattHours <= 0 ? string.Empty
+            : $"{AppUsageRow.FormatMinutes(report.BatteryDuration)} on battery, {report.DrainWattHours:N1} Wh{(top.Length > 0 ? $", most by {top}" : "")}";
+    }
+
+    private static IEnumerable<AppUsageRow> TopApps(AppUsageReport report) => report.Rows.Where(row => row.IsApp && row.SharePercent >= 1).Take(2);
+
+    private static AppUsageReport ReportSession(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model)
+    {
+        DateTimeOffset? start = null;
+        double pluggedSeconds = 0;
+        UsageSlice? later = null;
+        foreach (UsageSlice slice in slices.OrderByDescending(slice => slice.Start))
+        {
+            // Time without readings next to a plug-in counts as plugged in: the laptop charged while it was asleep. Not for the newest one, which only just ended the session.
+            if (start is not null && later is not null && !(slice.OnBattery && later.OnBattery))
+            {
+                pluggedSeconds += Math.Max(0, (later.Start - slice.Start).TotalSeconds - slice.Seconds);
+            }
+
+            // A short plug-in does not split the session: chargers drop out, and this one was plugged in a moment ago.
+            pluggedSeconds += slice.OnBattery ? 0 : slice.Seconds;
+            if (pluggedSeconds > IgnoredPlugIn.TotalSeconds)
+            {
+                break;
+            }
+
+            later = slice;
+            pluggedSeconds = slice.OnBattery ? 0 : pluggedSeconds;
+            start = slice.OnBattery ? slice.Start : start;
+        }
+
+        return AppUsageHistoryService.BuildReport(slices, start ?? now, now, batteryOnly: true, model);
     }
 }
 

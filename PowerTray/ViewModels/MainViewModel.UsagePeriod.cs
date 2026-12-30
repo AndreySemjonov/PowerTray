@@ -121,12 +121,12 @@ public sealed partial class MainViewModel
         RefreshUsagePeriod();
     });
 
-    // Shows the clicked app on the graph; a second click hides it.
+    // Shows the clicked app on the graph, and its history instead of the list. Without an app it goes back to the list.
     public ICommand SelectUsageAppCommand => _selectUsageAppCommand ??= new RelayCommand(parameter =>
     {
-        if (parameter is AppUsageRow { IsApp: true } app)
+        if (parameter is null or AppUsageRow { IsApp: true })
         {
-            _selectedUsageApp = IsSelectedApp(app.Name) ? null : app.Name;
+            _selectedUsageApp = (parameter as AppUsageRow)?.Name;
             RefreshUsagePeriod();
         }
     });
@@ -312,7 +312,7 @@ public sealed partial class MainViewModel
     // Below the chosen battery level: busy apps that nobody uses at the moment.
     private void UpdateSlowedWhileLow(bool pluggedIn)
     {
-        int limit = _settingsService.Current.SlowBackgroundAppsBelowPercent;
+        int limit = IsSavingBattery ? 101 : _settingsService.Current.SlowBackgroundAppsBelowPercent;
         if (pluggedIn || limit <= 0)
         {
             _slowedWhileLow.Clear();
@@ -345,7 +345,7 @@ public sealed partial class MainViewModel
         added = added.Where(_toldSlowedWhileLow.Add).ToArray(); // Once per app and time on battery.
         if (added.Length > 0)
         {
-            Notify($"Battery below {limit}%: {string.Join(", ", added)} now {(added.Length == 1 ? "runs" : "run")} in Efficiency mode while you are not using {(added.Length == 1 ? "it" : "them")}.");
+            Notify($"{(IsSavingBattery ? "Saving battery" : $"Battery below {limit}%")}: {string.Join(", ", added)} now {(added.Length == 1 ? "runs" : "run")} in Efficiency mode while you are not using {(added.Length == 1 ? "it" : "them")}.");
         }
     }
 
@@ -463,17 +463,11 @@ public sealed partial class MainViewModel
         AppUsageReport? lastWeek = isWeek && _usageSelectionTime is null
             ? AppUsageHistoryService.BuildReport(slices, from - SelectedUsagePeriod.Length, from, UsageOnBatteryOnly, history.DrainModel, allApps: true)
             : null;
-        if (!report.Rows.Any(row => IsSelectedApp(row.Name)))
-        {
-            _selectedUsageApp = null; // Without its row there is nothing to click to hide the line again.
-        }
-
         IReadOnlyDictionary<string, TimeSpan> extraTimes = GetExtraTimes(now);
         KeyValuePair<string, TimeSpan> best = BestToClose(extraTimes);
         UsageExtraTimeText = best.Value >= MinExtraTime ? $"Close {best.Key}: about +{AppUsageRow.FormatMinutes(best.Value)}" : string.Empty;
         UpdateItems(UsageApps, report.Rows.Select(row => row with
         {
-            IsSelected = IsSelectedApp(row.Name),
             IsEfficient = row.IsApp && _efficiencyMode.IsOn(row.Name),
             IsRemembered = row.IsApp && IsSlowedOnBattery(row.Name),
             Effect = row.IsApp ? GetEffect(row.Name, now) : null,
@@ -501,6 +495,7 @@ public sealed partial class MainViewModel
         }
 
         NotifyUsageDetailMetricsChanged();
+        RefreshAppDetails(now);
     }
 
     private string FormatUsageSummary(AppUsageReport report, AppUsageReport? lastWeek)
@@ -570,11 +565,11 @@ public sealed partial class MainViewModel
         }
 
         AppUsageHistoryService history = _processStatsService.UsageHistory;
-        double fullWattHours = (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours ?? 0) / 1000d;
-        return BatteryTimeRules.ExtraTimes(history.GetSlices(now - AppUsageHistoryService.RecentPeriod), now, fullWattHours * Battery.Percentage / 100, history.DrainModel);
+        return BatteryTimeRules.ExtraTimes(history.GetSlices(now - AppUsageHistoryService.RecentPeriod), now, RemainingWattHours, history.DrainModel);
     }
 
-    private bool IsSelectedApp(string name) => name.Equals(_selectedUsageApp, StringComparison.OrdinalIgnoreCase);
+    private double RemainingWattHours =>
+        (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours ?? 0) / 1000d * Battery.Percentage / 100;
 
     private static void UpdateItems(ObservableCollection<AppUsageItem> items, IEnumerable<AppUsageRow> rows)
     {

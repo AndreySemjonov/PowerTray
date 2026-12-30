@@ -40,6 +40,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableScreenDimmer;
     private bool _showAppsTab;
     private bool _showTopDrain;
+    private bool _showSaveBattery;
     private bool _showDellControls;
     private bool _showWindowBehaviorButton;
     private bool _showWifiProfilesButton;
@@ -88,6 +89,7 @@ public sealed class SettingsViewModel : ObservableObject
         _showBatteryUsageSection = settings.ShowBatteryUsageSection;
         _showAppsTab = settings.ShowAppsTab;
         _showTopDrain = settings.ShowTopDrain;
+        _showSaveBattery = settings.ShowSaveBattery;
         _showDellControls = settings.ShowDellControls;
         _showWindowBehaviorButton = settings.ShowWindowBehaviorButton;
         _showWifiProfilesButton = settings.ShowWifiProfilesButton;
@@ -331,6 +333,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showTopDrain, value);
     }
 
+    public bool ShowSaveBattery
+    {
+        get => _showSaveBattery;
+        set => SetProperty(ref _showSaveBattery, value);
+    }
+
     public bool ShowDellControls
     {
         get => _showDellControls;
@@ -566,6 +574,7 @@ public sealed class SettingsViewModel : ObservableObject
             Theme = Theme,
             ShowAppsTab = ShowAppsTab,
             ShowTopDrain = ShowTopDrain,
+            ShowSaveBattery = ShowSaveBattery,
             ShowDellControls = ShowDellControls,
             ShowWindowBehaviorButton = ShowWindowBehaviorButton,
             ShowWifiProfilesButton = ShowWifiProfilesButton,
@@ -587,7 +596,8 @@ public sealed class SettingsViewModel : ObservableObject
             EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),
             SlowBackgroundAppsBelowPercent = SlowBackgroundAppsBelowPercent,
             BatteryRefreshRate = BatteryRefreshRate,
-            ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode
+            ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode,
+            BeforeSavingBattery = _settingsService.Current.BeforeSavingBattery
         };
     }
 

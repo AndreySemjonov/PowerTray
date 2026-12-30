@@ -30,6 +30,7 @@ public sealed class AppSettings
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;
     public bool ShowTopDrain { get; set; } = true;
+    public bool ShowSaveBattery { get; set; } = true;
     public bool ShowDellControls { get; set; } = true;
     public bool ShowWindowBehaviorButton { get; set; } = true;
     public bool ShowWifiProfilesButton { get; set; } = true;
@@ -56,7 +57,12 @@ public sealed class AppSettings
     public int SlowBackgroundAppsBelowPercent { get; set; }
     public int BatteryRefreshRate { get; set; }
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
+    // Set while "Save battery" is on.
+    public BeforeSavingBattery? BeforeSavingBattery { get; set; }
 }
+
+// What "Save battery" puts back. The brightness is null when it was not lowered.
+public sealed record BeforeSavingBattery(WindowsPowerMode? PowerMode, int? Brightness, int LoweredBrightness);
 
 public enum AppTheme
 {

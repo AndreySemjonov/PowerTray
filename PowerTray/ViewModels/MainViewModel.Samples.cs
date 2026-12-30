@@ -9,6 +9,8 @@ public sealed partial class MainViewModel
 {
     private static readonly TimeSpan DrainSlot = TimeSpan.FromSeconds(2);
     private DateTimeOffset _drainGraphStart;
+    private IReadOnlyList<double> _graphPositions = [];
+    private double[] _sampleSeconds = [];
     private ICommand? _showDrainAppsCommand;
 
     private static string? GetFreshTopCpuProcessName(ProcessStatsSnapshot? processStats) =>
@@ -16,6 +18,20 @@ public sealed partial class MainViewModel
 
     private static string? GetFreshTopGpuProcessName(ProcessStatsSnapshot? processStats) =>
         processStats?.TopGpu.FirstOrDefault(process => process.GpuPercent >= 0.05)?.Name;
+
+    // Where each reading lies in the last 10 minutes, 0 to 1. Readings come at different speeds, so counting them would not match the time labels.
+    public IReadOnlyList<double> GraphPositions
+    {
+        get => _graphPositions;
+        private set => SetProperty(ref _graphPositions, value);
+    }
+
+    // The seconds each reading stands for: until the next one. A pause in the readings does not count.
+    public static double[] SampleSeconds(IReadOnlyList<SensorSample> samples, int intervalSeconds)
+    {
+        double longest = Math.Max(5, intervalSeconds * 2);
+        return samples.Select((sample, i) => i + 1 < samples.Count ? Math.Clamp((samples[i + 1].Timestamp - sample.Timestamp).TotalSeconds, 0, longest) : 0).ToArray();
+    }
 
     private void AddSample(SensorSample sample, bool updateVisibleGraphs)
     {
@@ -71,6 +87,7 @@ public sealed partial class MainViewModel
         CpuPowerGraphValues = [];
         FanGraphValues = [];
         BatteryDrainPeaks = [];
+        _sampleSeconds = [];
         ReplaceIfChanged(BatteryDrainEvents, [], AreBatteryDrainEventsEquivalent);
         CpuGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
         SystemUsageGraphSummary = "CPU cur -- | GPU cur -- | CPU avg -- | GPU avg --";
@@ -89,6 +106,9 @@ public sealed partial class MainViewModel
         }
 
         _deferredGraphRefresh = false;
+        DateTimeOffset graphStart = DateTimeOffset.Now - AppUsageHistoryService.RecentPeriod;
+        GraphPositions = _samples.Select(s => (s.Timestamp - graphStart) / AppUsageHistoryService.RecentPeriod).ToArray();
+        _sampleSeconds = SampleSeconds(_samples, _settingsService.Current.SensorSampleIntervalSeconds);
         CpuGraphValues = _samples.Select(s => (double?)s.CpuUsagePercent).ToArray();
         GpuGraphValues = _samples.Select(s => s.GpuUsagePercent).ToArray();
         TemperatureGraphValues = _samples.Select(s => s.CpuTemperatureCelsius).ToArray();
@@ -107,7 +127,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
 
         CpuGraphSummary = FormatGraphSummary(CpuGraphValues, "N1", "%");
-        SystemUsageGraphSummary = FormatUsageGraphSummary(CpuGraphValues, GpuGraphValues);
+        SystemUsageGraphSummary = FormatUsageGraphSummary(CpuGraphValues, GpuGraphValues, _sampleSeconds);
         BatteryWattsGraphSummary = FormatGraphSummary(BatteryWattsGraphValues, "N1", " W");
         CpuPowerGraphSummary = FormatGraphSummary(CpuPowerGraphValues, "N1", " W");
         TemperatureGraphSummary = FormatGraphSummary(TemperatureGraphValues, "N0", " C");
@@ -144,30 +164,34 @@ public sealed partial class MainViewModel
         }
     });
 
-    private static string FormatGraphSummary(IEnumerable<double?> values, string format, string unit)
+    // Every reading counts for the time it stands for.
+    private static double? AverageOverTime(IReadOnlyList<double?> values, double[] seconds, Func<double, bool>? counts = null)
     {
-        double[] visible = values.Where(v => v.HasValue).Select(v => v!.Value).TakeLast(120).ToArray();
+        var used = values.Zip(seconds, (value, time) => (Value: value, Time: time)).Where(item => item.Value is { } value && counts?.Invoke(value) != false).ToArray();
+        double total = used.Sum(item => item.Time);
+        return used.Length == 0 ? null : total > 0 ? used.Sum(item => item.Value!.Value * item.Time) / total : used.Average(item => item.Value);
+    }
+
+    private string FormatGraphSummary(IReadOnlyList<double?> values, string format, string unit)
+    {
+        double[] visible = values.Where(v => v.HasValue).Select(v => v!.Value).ToArray();
         if (visible.Length == 0)
         {
             return "Cur -- | Avg -- | Min -- | Max --";
         }
 
         string current = visible[^1].ToString(format);
-        string avg = visible.Average().ToString(format);
+        string avg = AverageOverTime(values, _sampleSeconds)!.Value.ToString(format);
         string min = visible.Min().ToString(format);
         string max = visible.Max().ToString(format);
         return $"Cur {current}{unit} | Avg {avg}{unit} | Min {min}{unit} | Max {max}{unit}";
     }
 
-    private static string FormatUsageGraphSummary(IEnumerable<double?> cpuValues, IEnumerable<double?> gpuValues)
+    private static string FormatUsageGraphSummary(IReadOnlyList<double?> cpu, IReadOnlyList<double?> gpu, double[] seconds)
     {
-        double[] cpu = cpuValues.Where(v => v.HasValue).Select(v => v!.Value).TakeLast(120).ToArray();
-        double[] gpu = gpuValues.Where(v => v.HasValue).Select(v => v!.Value).TakeLast(120).ToArray();
-        string cpuCurrent = cpu.Length > 0 ? $"{cpu[^1]:N0}%" : "--";
-        string cpuAverage = cpu.Length > 0 ? $"{cpu.Average():N0}%" : "--";
-        string gpuCurrent = gpu.Length > 0 ? $"{gpu[^1]:N0}%" : "--";
-        string gpuAverage = gpu.Length > 0 ? $"{gpu.Average():N0}%" : "--";
-        return $"CPU cur {cpuCurrent} | GPU cur {gpuCurrent} | CPU avg {cpuAverage} | GPU avg {gpuAverage}";
+        return $"CPU cur {Percent(cpu.LastOrDefault(v => v.HasValue))} | GPU cur {Percent(gpu.LastOrDefault(v => v.HasValue))} | CPU avg {Percent(AverageOverTime(cpu, seconds))} | GPU avg {Percent(AverageOverTime(gpu, seconds))}";
+
+        static string Percent(double? value) => value is { } percent ? $"{percent:N0}%" : "--";
     }
 
     private static TimeSpan? CalculateAverageBatteryTimeRemaining(BatteryStatus battery, double? averageDrainWatts)
@@ -524,20 +548,7 @@ public sealed partial class MainViewModel
         return visible.Length == 0 ? "--" : $"{visible.Average():N0}%";
     }
 
-    private static string FormatSignedAverageWatts(IEnumerable<double?> values)
-    {
-        double[] visible = values.Where(v => v.HasValue).Select(v => v!.Value).ToArray();
-        return visible.Length == 0 ? "--" : $"{visible.Average():N1} W";
-    }
-
-    private static string FormatAverageDrainWatts(IEnumerable<double?> values)
-    {
-        double[] visible = values
-            .Where(v => v is < -0.1)
-            .Select(v => Math.Abs(v!.Value))
-            .ToArray();
-        return visible.Length == 0 ? "--" : $"-{visible.Average():N1} W";
-    }
+    private static string FormatAverageWatts(double? watts) => watts is { } value ? $"{value:N1} W" : "--";
 
     private static string FormatMinDrainWatts(IEnumerable<double?> values)
     {
@@ -551,19 +562,8 @@ public sealed partial class MainViewModel
         return visible.Length == 0 ? "--" : $"+{visible.Max():N1} W";
     }
 
-    private static string FormatTimeAboveDrainWatts(IEnumerable<double?> values, double thresholdWatts, int sampleIntervalSeconds)
-    {
-        int count = values.Count(v => v is { } value && value <= -thresholdWatts);
-        TimeSpan duration = TimeSpan.FromSeconds(count * Math.Max(1, sampleIntervalSeconds));
-        if (duration.TotalSeconds < 1)
-        {
-            return "0s";
-        }
-
-        return duration.TotalMinutes >= 1
-            ? $"{(int)duration.TotalMinutes}m {duration.Seconds}s"
-            : $"{duration.Seconds}s";
-    }
+    private static string FormatTimeAboveDrainWatts(IReadOnlyList<double?> values, double[] seconds, double thresholdWatts) =>
+        AppUsageRow.FormatDuration(TimeSpan.FromSeconds(values.Zip(seconds, (value, time) => value <= -thresholdWatts ? time : 0).Sum()));
 
     private static string FormatTimeAbove(IEnumerable<double?> values, double threshold, TimeSpan slot) =>
         AppUsageRow.FormatDuration(values.Count(value => value > threshold) * slot);

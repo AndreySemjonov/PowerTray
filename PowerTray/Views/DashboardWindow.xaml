@@ -220,6 +220,7 @@
                                         </ToolTip>
                                     </TextBlock.ToolTip>
                             </TextBlock>
+                            <TextBlock Text="{Binding SinceUnpluggedText}" ToolTip="{Binding SinceUnpluggedText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,2,48,0" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <controls:BatteryGaugeControl Percentage="{Binding BatteryLevelPercent}" Accent="{DynamicResource AccentBrush}" Width="36" Height="54" HorizontalAlignment="Right" VerticalAlignment="Center" />
                     </Grid>
@@ -227,7 +228,7 @@
 
                 <Border Style="{StaticResource CardStyle}" Height="56" Padding="16,0,12,0" Margin="0,0,0,8" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Show" Command="{Binding ShowTopDrainCommand}" Height="28" MinWidth="58" FontSize="11" Padding="8,0" Margin="8,0,0,0" ToolTip="Show this app on the graph of the last 10 minutes" Visibility="{Binding HasTopDrain, Converter={StaticResource Vis}}" />
+                        <Button DockPanel.Dock="Right" Content="Show" Command="{Binding ShowTopDrainCommand}" Height="28" MinWidth="58" FontSize="11" Padding="8,0" Margin="8,0,0,0" ToolTip="Show the last 10 minutes and the history of this app" Visibility="{Binding HasTopDrain, Converter={StaticResource Vis}}" />
                         <Button DockPanel.Dock="Right" DataContext="{Binding TopDrain}" Style="{StaticResource SlowButtonStyle}" Command="{Binding DataContext.ToggleSlowCommand, RelativeSource={RelativeSource AncestorType=Window}}" Margin="10,0,0,0" ContextMenuOpening="UsageApp_ContextMenuOpening">
                             <Button.ContextMenu>
                                 <ContextMenu />
@@ -276,7 +277,7 @@
                                 <TextBlock Text="{Binding BatteryRateValueText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" />
                             </StackPanel>
                         </StackPanel>
-                        <controls:SparklineControl Grid.Row="1" Values="{Binding BatteryWattsGraphValues}" Stroke="{DynamicResource BatteryAccentBrush}" Fill="{DynamicResource BatteryGraphFill}" Margin="0,3,0,0" />
+                        <controls:SparklineControl Grid.Row="1" Values="{Binding BatteryWattsGraphValues}" Positions="{Binding GraphPositions}" Stroke="{DynamicResource BatteryAccentBrush}" Fill="{DynamicResource BatteryGraphFill}" Margin="0,3,0,0" />
                     </Grid>
                 </Border>
 
@@ -304,6 +305,7 @@
                         </StackPanel>
                         <controls:SparklineControl Grid.Row="1"
                                                    Values="{Binding CpuGraphValues}"
+                                                   Positions="{Binding GraphPositions}"
                                                    SecondaryValues="{Binding GpuGraphValues}"
                                                    Stroke="{DynamicResource AccentBrush}"
                                      SecondaryStroke="{DynamicResource GpuAccentBrush}"
@@ -626,8 +628,9 @@
                             <TextBlock DockPanel.Dock="Right" Text="Share of the battery use Windows recorded in this time" ToolTip="{Binding SelectedBatteryUsageImpactAuditText}" Visibility="{Binding IsHistoryApps, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" />
                             <TextBlock DockPanel.Dock="Right" Text="Every sleep of a minute or more that ended on this day" Visibility="{Binding IsHistorySleep, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" />
                         </DockPanel>
-                        <Grid Grid.Row="1" Visibility="{Binding IsHistorySleep, Converter={StaticResource Vis}}">
-                            <TextBlock Text="{Binding SleepsEmptyText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap" />
+                        <DockPanel Grid.Row="1" Visibility="{Binding IsHistorySleep, Converter={StaticResource Vis}}">
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding SleepTip}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource ThermalAccentBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding SleepsEmptyText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap" />
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <ItemsControl ItemsSource="{Binding Sleeps}" Margin="0,0,14,0">
                                     <ItemsControl.ItemTemplate>
@@ -659,7 +662,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                        </Grid>
+                        </DockPanel>
                         <Grid Grid.Row="1" Visibility="{Binding IsHistoryApps, Converter={StaticResource Vis}}">
                             <TextBlock Text="{Binding SelectedWindowsBatteryUsageEmptyText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Top" Margin="0,8,0,0" TextWrapping="Wrap" />
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -768,10 +771,12 @@
                                 <ListBoxItem Content="Windows data" ToolTip="Battery use of the last 24 hours as Windows recorded it. It counts differently, so the numbers differ from the other list." />
                                 <ListBoxItem Content="Live score" ToolTip="Processes and services ranked by CPU, GPU and battery watts since you last unplugged" />
                             </ListBox>
-                            <CheckBox DockPanel.Dock="Right" Content="Away" IsChecked="{Binding UsageAwayOnly}" FontSize="11" Margin="0" VerticalAlignment="Center" Visibility="{Binding IsRecordedView, Converter={StaticResource Vis}}" ToolTip="Count only time with the screen off or Windows locked" />
-                            <CheckBox DockPanel.Dock="Right" Content="On battery" IsChecked="{Binding UsageOnBatteryOnly}" FontSize="11" Margin="0,0,14,0" VerticalAlignment="Center" Visibility="{Binding IsRecordedView, Converter={StaticResource Vis}}" ToolTip="Rank apps by estimated battery use, counting only time without the charger" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsUsageListVisible, Converter={StaticResource Vis}}">
+                            <CheckBox Content="On battery" IsChecked="{Binding UsageOnBatteryOnly}" FontSize="11" Margin="0,0,14,0" VerticalAlignment="Center" Visibility="{Binding IsRecordedView, Converter={StaticResource Vis}}" ToolTip="Rank apps by estimated battery use, counting only time without the charger" />
+                            <CheckBox Content="Away" IsChecked="{Binding UsageAwayOnly}" FontSize="11" Margin="0" VerticalAlignment="Center" Visibility="{Binding IsRecordedView, Converter={StaticResource Vis}}" ToolTip="Count only time with the screen off or Windows locked" />
+                            </StackPanel>
                         </DockPanel>
-                        <Grid Grid.Row="1" Margin="0,8,0,6">
+                        <Grid Grid.Row="1" Margin="0,8,0,6" Visibility="{Binding IsUsageListVisible, Converter={StaticResource Vis}}">
                             <DockPanel Visibility="{Binding IsRecordedView, Converter={StaticResource Vis}}">
                                 <TextBlock DockPanel.Dock="Right" Text="{Binding UsageExtraTimeText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="12" FontWeight="SemiBold" Margin="12,0,0,0" ToolTip="How much longer the battery would last without this app, going by the last 10 minutes" />
                                 <TextBlock Text="{Binding UsageSummaryText}" ToolTip="{Binding UsageSummaryToolTip}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" />
@@ -780,7 +785,41 @@
                             <TextBlock Text="Since you last unplugged, by CPU, GPU and battery watts together." Visibility="{Binding IsLiveView, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
                         </Grid>
 
-                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <!-- One app instead of the list -->
+                        <ScrollViewer x:Name="AppDetailsScroll" Grid.Row="1" Grid.RowSpan="2" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsAppDetailsVisible, Converter={StaticResource Vis}}">
+                        <DockPanel MinHeight="{Binding ViewportHeight, ElementName=AppDetailsScroll}">
+                            <DockPanel DockPanel.Dock="Top">
+                                <Button Content="&#xE72B;" Command="{Binding SelectUsageAppCommand}" FontFamily="Segoe MDL2 Assets" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Margin="0,0,10,0" ToolTip="Back to the list" AutomationProperties.Name="Back to the list" />
+                                <Button DockPanel.Dock="Right" DataContext="{Binding AppDetailsRow}" Style="{StaticResource SlowButtonStyle}" Command="{Binding DataContext.ToggleSlowCommand, RelativeSource={RelativeSource AncestorType=Window}}" Margin="10,0,0,0" ContextMenuOpening="UsageApp_ContextMenuOpening">
+                                    <Button.ContextMenu>
+                                        <ContextMenu />
+                                    </Button.ContextMenu>
+                                </Button>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding AppDetailsName}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding AppDetails.Summary}" ToolTip="{Binding AppDetails.Summary}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                                <Button DockPanel.Dock="Right" Content="{Binding AppTestButtonText}" Command="{Binding ToggleAppTestCommand}" IsEnabled="{Binding CanTestApp}" Width="104" Height="28" FontSize="11" Padding="4,0" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding AppTestText}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Estimated battery use per day" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" Margin="0,0,0,2" />
+                                <controls:BarChartControl Grid.Row="1" Bars="{Binding AppDetails.Days}" Unit="Wh" MinHeight="70" Fill="{DynamicResource BatteryAccentBrush}" />
+                                <TextBlock Grid.Row="2" Text="Average CPU use by hour of the day" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" Margin="0,6,0,2" />
+                                <controls:BarChartControl Grid.Row="3" Bars="{Binding AppDetails.Hours}" Unit="%" MinHeight="70" Fill="{DynamicResource AccentBrush}" />
+                            </Grid>
+                        </DockPanel>
+                        </ScrollViewer>
+
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsUsageListVisible, Converter={StaticResource Vis}}">
                             <Grid Margin="0,0,6,0">
                                 <ItemsControl ItemsSource="{Binding UsageApps}" Visibility="{Binding IsAppsView, Converter={StaticResource Vis}}">
                                     <ItemsControl.ItemTemplate>
@@ -827,10 +866,6 @@
                                                                             <Trigger Property="IsMouseOver" Value="True">
                                                                                 <Setter TargetName="AppName" Property="Foreground" Value="{DynamicResource AccentBrush}" />
                                                                             </Trigger>
-                                                                            <DataTrigger Binding="{Binding Row.IsSelected}" Value="True">
-                                                                                <Setter Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
-                                                                                <Setter TargetName="AppName" Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
-                                                                            </DataTrigger>
                                                                         </ControlTemplate.Triggers>
                                                                     </ControlTemplate>
                                                                 </Setter.Value>
@@ -926,7 +961,26 @@
             <!-- Quick bar: on every page -->
             <Border x:Name="QuickBar" Grid.Row="2" Background="{DynamicResource TopBarBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,1,0,0" CornerRadius="0,0,11,11" Padding="12,8">
                 <StackPanel>
-                    <Border Background="{DynamicResource ButtonPanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="7" Height="36" ToolTip="{Binding PowerModeButtonToolTip}">
+                    <DockPanel Height="36">
+                    <Border DockPanel.Dock="Right" Width="132" Margin="8,0,0,0" Background="{DynamicResource ButtonPanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="7" Visibility="{Binding ShowSaveBattery, Converter={StaticResource Vis}}">
+                        <Button Content="{Binding SaveBatteryText}" Command="{Binding ToggleSaveBatteryCommand}" IsEnabled="{Binding CanSaveBattery}" ToolTip="{Binding SaveBatteryToolTip}" ToolTipService.ShowOnDisabled="True">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PlanButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSavingBattery}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="0.45" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </Border>
+                    <Border Background="{DynamicResource ButtonPanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="7" ToolTip="{Binding PowerModeButtonToolTip}">
                         <UniformGrid Columns="3">
                             <Button Content="Power efficiency" Command="{Binding ApplyWindowsPowerModeCommand}" CommandParameter="BestPowerEfficiency" AutomationProperties.Name="{Binding PowerEfficiencyMenuText}">
                                 <Button.Style>
@@ -969,6 +1023,7 @@
                             </Button>
                         </UniformGrid>
                     </Border>
+                    </DockPanel>
 
                     <DockPanel Height="30" Margin="0,8,0,0" Visibility="{Binding IsScreenDimmerEnabled, Converter={StaticResource Vis}}">
                         <Button Content="&#xE706;" Command="{Binding Dimmer.ToggleCommand}" ContextMenuOpening="ContextMenu_Opening" ToolTip="{Binding Dimmer.ToggleToolTip}" AutomationProperties.Name="Screen dimmer on or off">

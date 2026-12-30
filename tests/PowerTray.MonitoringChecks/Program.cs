@@ -61,6 +61,15 @@ internal static class Program
             viewModel.IsDashboardVisible = false;
             Check("closing diagnostics stops polling when background is off", !timer.IsEnabled);
 
+            SetField(viewModel, "_appTest", new AppTest("fixture", DateTimeOffset.Now));
+            viewModel.IsDashboardVisible = true;
+            viewModel.ShowUsageDetailsCommand.Execute(null);
+            Check("an app test reads at one steady speed, whatever is open", timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(2));
+            viewModel.IsDashboardVisible = false;
+            Check("an app test goes on with the dashboard closed", timer.IsEnabled && !viewModel.IsMonitoringPaused);
+            viewModel.ToggleAppTestCommand.Execute(null);
+            Check("stopping the test stops the readings again", !timer.IsEnabled && viewModel.IsMonitoringPaused);
+
             viewModel.ToggleBackgroundRecordingCommand.Execute(null);
             Check("enabling background readings starts hidden sampling", timer.IsEnabled && viewModel.IsBackgroundRecordingEnabled && timer.Interval == TimeSpan.FromSeconds(2));
             Check("tray toggle saves enabled preference", new SettingsService(settingsPath).Load().EnableBackgroundReadings);
@@ -158,6 +167,7 @@ internal static class Program
 
         service.Current.EnableScreenDimmer = service.Current.ExtendBrightnessKeysWithDimmer = true; // The second needs the first.
         service.Current.LastWeeklyReport = DateTimeOffset.Now;
+        service.Current.BeforeSavingBattery = new BeforeSavingBattery(WindowsPowerMode.Balanced, 80, 40);
         service.Current.StartWithWindows = false; // Read from Windows, not from the file.
         var window = new SettingsViewModel(service, new StartupService());
         AppSettings saved = (AppSettings)typeof(SettingsViewModel).GetMethod("BuildSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [service.Current.EncryptedBiosSetupPassword])!;

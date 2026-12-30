@@ -223,6 +223,8 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsRecordedView));
                 OnPropertyChanged(nameof(IsCpuGraphVisible));
                 OnPropertyChanged(nameof(UsageStatsText));
+                OnPropertyChanged(nameof(IsAppDetailsVisible));
+                OnPropertyChanged(nameof(IsUsageListVisible));
                 RefreshWindowsListIfShown();
             }
         }
@@ -277,6 +279,7 @@ public sealed partial class MainViewModel : ObservableObject
 
             ResetBatteryUsageDateOnDashboardOpen();
             RefreshTopDrain(DateTimeOffset.Now);
+            RefreshSinceUnplugged(DateTimeOffset.Now);
             RefreshUsagePeriod();
             _ = RefreshAsync();
         }
@@ -323,6 +326,7 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(BatteryTimeText));
                 OnPropertyChanged(nameof(BatteryUsageRemainingText));
                 OnPropertyChanged(nameof(BatteryUsageRuntimeSummaryText));
+                OnPropertyChanged(nameof(CanSaveBattery));
                 OnPropertyChanged(nameof(BatteryPowerText));
                 NotifyTopCardsChanged();
                 OnPropertyChanged(nameof(BatteryHealthText));
@@ -852,13 +856,13 @@ public sealed partial class MainViewModel : ObservableObject
     public string CpuRecordedDetailText => FormatTimeAbove(UsageCpuValues, -1, SelectedUsagePeriod.Slot);
     public string GpuRecordedDetailText => FormatTimeAbove(UsageGpuValues, -1, SelectedUsagePeriod.Slot);
     public string BatteryWattsNowDetailText => BatteryPowerWatts is { } value ? $"{value:N1} W" : "--";
-    public string BatteryWattsAverageDetailText => FormatSignedAverageWatts(BatteryWattsGraphValues);
+    public string BatteryWattsAverageDetailText => FormatAverageWatts(AverageOverTime(BatteryWattsGraphValues, _sampleSeconds));
     public string BatteryWattsMinDrainDetailText => FormatMinDrainWatts(BatteryWattsGraphValues);
     public string BatteryWattsMaxChargeDetailText => FormatMaxChargeWatts(BatteryWattsGraphValues);
     public string BatteryWattsRateDetailText => CalculateBatteryPercentRateText(Battery, _averageBatteryDischargeWatts);
     public string BatteryWattsRuntimeDetailText => BatteryTimeText.Replace(" remaining", "", StringComparison.Ordinal);
-    public string BatteryDrainAverageDetailText => FormatAverageDrainWatts(BatteryWattsGraphValues);
-    public string BatteryDrainTimeAbove12Text => FormatTimeAboveDrainWatts(BatteryWattsGraphValues, 12, _settingsService.Current.SensorSampleIntervalSeconds);
+    public string BatteryDrainAverageDetailText => FormatAverageWatts(AverageOverTime(BatteryWattsGraphValues, _sampleSeconds, watts => watts < -0.1));
+    public string BatteryDrainTimeAbove12Text => FormatTimeAboveDrainWatts(BatteryWattsGraphValues, _sampleSeconds, 12);
     public string BatteryDrainSamplesDetailText => FormatSampleCount(BatteryWattsGraphValues);
     public string BatteryDrainEventsEmptyText => BatteryDrainEvents.Count == 0 ? "Collecting battery drain events..." : string.Empty;
 
@@ -985,7 +989,7 @@ public sealed partial class MainViewModel : ObservableObject
         ? $"{process.Name}{Environment.NewLine}GPU: {process.GpuDetailText}{Environment.NewLine}CPU: {process.CpuText}{Environment.NewLine}Memory: {process.MemoryText}"
         : "No per-process GPU usage detected.";
     public string BackgroundRecordingStatusText => IsBackgroundRecordingEnabled ? "Background readings on" : "Background readings off";
-    public bool IsMonitoringPaused => !IsDashboardVisible && !IsBackgroundRecordingEnabled;
+    public bool IsMonitoringPaused => !IsDashboardVisible && !IsBackgroundRecordingEnabled && !IsAppTestRunning;
     public string MemoryText => $"{Memory.UsedText} / {Memory.TotalText} ({Memory.UsedPercent:N0}%)";
     public bool IsAdministrator => CctkService.IsAdministrator();
 
@@ -1081,6 +1085,7 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateRefreshRate(status.IsPluggedIn);
         if (status.IsPluggedIn)
         {
+            _ = StopSavingBatteryAsync(pluggedIn: true);
             UpdateEfficiencyMode(pluggedIn: true); // At once, also while readings are paused.
         }
 
@@ -1198,14 +1203,16 @@ public sealed partial class MainViewModel : ObservableObject
     private async void OnTimerTick(object? sender, EventArgs e) => await RefreshAsync();
 
     private TimeSpan GetRefreshTimerInterval() =>
-        IsDetailedDiagnosticsActive
+        IsAppTestRunning ? AppTestInterval
+            : IsDetailedDiagnosticsActive
             ? DiagnosticProcessRefreshInterval
             : TimeSpan.FromSeconds(Math.Clamp(_settingsService.Current.SensorSampleIntervalSeconds, 1, 60));
 
     private TimeSpan GetProcessRefreshInterval() =>
         IsDetailedDiagnosticsActive ? DiagnosticProcessRefreshInterval : ProcessRefreshInterval;
 
-    private bool IsDetailedDiagnosticsActive => IsDashboardVisible && (IsUsageDetailsVisible || IsBatteryWattsDetailsVisible);
+    // Not during a test: reading less often costs less, and both parts have to be alike.
+    private bool IsDetailedDiagnosticsActive => IsDashboardVisible && !IsAppTestRunning && (IsUsageDetailsVisible || IsBatteryWattsDetailsVisible);
 
     public async Task<CommandResult> ApplyWindowsPowerModeAsync(object? parameter, bool saveWifiRule = true)
     {
@@ -1267,7 +1274,7 @@ public sealed partial class MainViewModel : ObservableObject
             DateTime selectedDate = SelectedBatteryUsageDate;
             DateTimeOffset now = DateTimeOffset.Now;
             bool dashboardVisible = IsDashboardVisible;
-            bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled;
+            bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled || IsAppTestRunning;
             TimeSpan processRefreshInterval = GetProcessRefreshInterval();
             bool shouldRefreshProcesses = recordActivity && (now - _lastProcessRefresh >= processRefreshInterval || (dashboardVisible && TopCpuProcesses.Count == 0));
             // Capacity and cycle count change over days and cost three slow WMI queries: hourly is enough once they are known.
@@ -1362,6 +1369,7 @@ public sealed partial class MainViewModel : ObservableObject
                     EnergyImpactColumnHeader = processStats.EnergyImpactColumnHeader;
 
                     RefreshTopDrain(snapshot.Timestamp);
+                    RefreshSinceUnplugged(snapshot.Timestamp);
                     RefreshUsagePeriod(force: false);
                     ReplaceIfChanged(TopCpuProcesses, processStats.TopCpu, AreProcessRowsEquivalent);
                     ReplaceIfChanged(TopMemoryProcesses, processStats.TopMemory, AreProcessRowsEquivalent);
@@ -1417,6 +1425,7 @@ public sealed partial class MainViewModel : ObservableObject
                     CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckWeeklyReport(snapshot.Timestamp);
+                    ObserveAppTest(battery.IsPluggedIn, snapshot.Timestamp);
                 }
 
                 CheckSleepDrain(battery, snapshot.Timestamp);
@@ -1713,7 +1722,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         foreach (string property in new[]
         {
-            nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowTopDrain), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
+            nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowTopDrain), nameof(ShowSaveBattery), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
             nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
             nameof(BatteryWattsTileVisibility), nameof(CpuGpuUsageTileVisibility), nameof(BatteryWattsTileColumnWidth),
             nameof(CpuGpuUsageTileColumnWidth), nameof(DashboardTileGapWidth), nameof(DashboardWindowHeight)

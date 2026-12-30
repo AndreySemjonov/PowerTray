@@ -114,6 +114,7 @@
                             <StackPanel Margin="0,0,8,0">
                                 <TextBlock Text="Hiding only takes it out of view: everything is still recorded." Style="{StaticResource Note}" />
                                 <TextBlock Text="Quick bar" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" />
                                 <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" ToolTip="Off also stops the dimming and the brightness keys below the minimum." />
                                 <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" ToolTip="Needs Dell Command | Configure." />
                                 <TextBlock Text="Now tab" Style="{StaticResource GroupTitle}" />
