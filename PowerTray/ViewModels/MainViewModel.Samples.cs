@@ -33,6 +33,10 @@ public sealed partial class MainViewModel
         _samples.RemoveAll(s => s.Timestamp < cutoff);
 
         AddBatteryAverageSample(sample.Timestamp, sample.BatteryPowerWatts);
+        if (sample.IsCpuSlowedByHeat == true)
+        {
+            _slowedByHeat = (sample.Timestamp, sample.TopCpuProcessName ?? _slowedByHeat?.App);
+        }
 
         if (!updateVisibleGraphs)
         {

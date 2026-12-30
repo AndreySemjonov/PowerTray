@@ -58,9 +58,13 @@ public sealed partial class MainViewModel
     private readonly HashSet<string> _effectsReported = new(StringComparer.OrdinalIgnoreCase);
     private ForegroundWatch? _foreground;
     private DateTimeOffset _lastForgottenCheck;
+    private IReadOnlyDictionary<string, double>? _networkUse;
+    private (UsagePeriod, (DateTimeOffset, DateTimeOffset)?)? _networkUseOf;
+    private DateTimeOffset _networkUseAsked;
     private bool _usageAwayOnly;
     private string? _selectedUsageApp;
     private DateTimeOffset _nextWeeklyReportCheck;
+    private DateTimeOffset _nextBatteryChangeCheck;
     private static readonly TimeSpan AppDrainAlertCooldown = TimeSpan.FromHours(2);
     private readonly Dictionary<string, DateTimeOffset> _lastAppDrainAlerts = new(StringComparer.OrdinalIgnoreCase);
     private readonly EfficiencyModeService _efficiencyMode = new();
@@ -141,8 +145,8 @@ public sealed partial class MainViewModel
 
         if (_efficiencyMode.IsOn(app.Name))
         {
-            _slowedByHand.Remove(app.Name);
-            if (_slowedWhileLow.Remove(app.Name))
+            bool byHand = _slowedByHand.Remove(app.Name);
+            if (_slowedWhileLow.Remove(app.Name) || !byHand)
             {
                 _keptFast.Add(app.Name);
             }
@@ -192,8 +196,42 @@ public sealed partial class MainViewModel
     {
         ICommand command = parameter is AppUsageRow { IsRemembered: true } ? ToggleEfficiencyOnBatteryCommand : ToggleEfficiencyModeCommand;
         command.Execute(parameter);
+        if (parameter is AppUsageRow app)
+        {
+            SlowScriptsLike(app.Name);
+        }
+
         RefreshProcesses();
     });
+
+    // The scripts started in an app do the same as the app.
+    private void SlowScriptsLike(string app)
+    {
+        bool isOn = _efficiencyMode.IsOn(app);
+        foreach (string script in ScriptsOf(app).Where(name => !ProcessUsageInfo.IsSystemName(name) && _efficiencyMode.IsOn(name) != isOn && !IsSlowedOnBattery(name)))
+        {
+            if (isOn && WhyNotSlowDown(script) is null)
+            {
+                _slowedByHand.Add(script);
+                SlowDown(script);
+            }
+            else if (!isOn && _slowedByHand.Remove(script))
+            {
+                _efficiencyMode.Restore(script);
+                _slowedAt.Remove(script);
+            }
+        }
+    }
+
+    // The scripts running in an app now. None when Settings show them by themselves.
+    private IEnumerable<string> ScriptsOf(string app) => !GroupsScripts ? [] : ProcessRows.Group(_processStatsService.Usage, isGrouped: true)
+        .Where(group => group.Key.Equals(app, StringComparison.OrdinalIgnoreCase)).SelectMany(group => group)
+        .Where(process => process.Started != default && !process.Name.Equals(app, StringComparison.OrdinalIgnoreCase)).Select(process => process.Name).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private IReadOnlyList<UsageSlice> Grouped(IReadOnlyList<UsageSlice> slices) => GroupsScripts ? AppUsageHistoryService.GroupScripts(slices) : slices;
+
+    // The page of a script that counts for its terminal in the lists still shows the script itself.
+    private IReadOnlyList<UsageSlice> GroupedFor(string app, IReadOnlyList<UsageSlice> slices) => slices.Any(slice => slice.Starters?.ContainsKey(app) == true) ? slices : Grouped(slices);
 
     public bool IsSlowedOnBattery(string app) => _settingsService.Current.EfficiencyModeAppsOnBattery.Contains(app, StringComparer.OrdinalIgnoreCase);
 
@@ -257,6 +295,26 @@ public sealed partial class MainViewModel
         }
     }
 
+    // Also at most once a week. The hour in between keeps it cheap: it adds up two weeks.
+    private void CheckBatteryChange(DateTimeOffset now)
+    {
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        // Two cards at once would hide each other.
+        if (!_settingsService.Current.EnableBatteryChangeAlert || now < _nextBatteryChangeCheck || now - _settingsService.Current.LastBatteryChange < WeeklyReport.Period ||
+            now - _lastAlert < TimeSpan.FromMinutes(2) || history.GetSlices(now - TimeSpan.FromMinutes(1)).LastOrDefault() is not { Away: false })
+        {
+            return;
+        }
+
+        _nextBatteryChangeCheck = now.AddHours(1);
+        if (BatteryChange.Describe(history.GetSlices(now - BatteryChange.Period), now, history.DrainModel) is { } change)
+        {
+            _settingsService.Current.LastBatteryChange = now;
+            _settingsService.Save(_settingsService.Current);
+            ShowAlert(new Alert("The battery lasts shorter than before", change, TimeSpan.FromMinutes(1), [new("Show", "Open the Apps tab with the last 7 days on battery", ShowWeek, OpensDashboard: true)]));
+        }
+    }
+
     // At most once a week, and only when the user turned it on.
     private async Task CheckForUpdateAsync(DateTimeOffset now)
     {
@@ -295,7 +353,8 @@ public sealed partial class MainViewModel
     private void UpdateEfficiencyMode(bool pluggedIn)
     {
         UpdateSlowedWhileLow(pluggedIn);
-        string[] wanted = _slowedByHand.Concat(_slowedWhileLow).Concat(pluggedIn ? [] : _settingsService.Current.EfficiencyModeAppsOnBattery).ToArray();
+        List<string> onBattery = pluggedIn ? [] : _settingsService.Current.EfficiencyModeAppsOnBattery;
+        string[] wanted = [.. _slowedByHand, .. _slowedWhileLow, .. onBattery, .. onBattery.SelectMany(ScriptsOf).Where(script => !_keptFast.Contains(script) && !ProcessUsageInfo.IsSystemName(script))];
         foreach (string app in _efficiencyMode.Apps.Except(wanted, StringComparer.OrdinalIgnoreCase))
         {
             _efficiencyMode.Restore(app);
@@ -365,7 +424,7 @@ public sealed partial class MainViewModel
         added = added.Where(_toldSlowedWhileLow.Add).ToArray(); // Once per app and time on battery.
         if (added.Length > 0)
         {
-            Notify($"{(saving ? "Saving battery" : $"Battery below {limit}%")}: {string.Join(", ", added)} now {(added.Length == 1 ? "runs" : "run")} in Efficiency mode while you are not using {(added.Length == 1 ? "it" : "them")}.");
+            Warn("Background apps slowed", $"{(saving ? "Saving battery" : $"Battery below {limit}%")}: {string.Join(", ", added)} now {(added.Length == 1 ? "runs" : "run")} in Efficiency mode while you are not using {(added.Length == 1 ? "it" : "them")}.");
         }
     }
 
@@ -419,15 +478,20 @@ public sealed partial class MainViewModel
                 return;
             }
 
-            if (value == GpuCard ? IsAppsView : IsGpuView)
+            if (value == CpuCard ? IsGpuView : IsAppsView)
             {
-                SelectedUsageView = value == GpuCard ? 1 : 0;
+                SelectedUsageView = value == CpuCard ? 0 : 1;
             }
+
+            OnPropertyChanged(nameof(SecondUsageViewText));
+            OnPropertyChanged(nameof(IsUsageFilterVisible));
 
             RefreshUsagePeriod();
         }
     }
 
+    // GPU, disk or network: the list by what the graph shows.
+    public string SecondUsageViewText => SelectedUsageGraph == CpuCard ? GpuCard : SelectedUsageGraph;
     private bool IsSpeedGraph => SelectedUsageGraph is DiskCard or NetworkCard;
     public IReadOnlyList<double?> UsageGraphValues { get; private set; } = [];
     public IReadOnlyList<UsagePeakInfo> UsageGraphPeaks { get; private set; } = [];
@@ -457,15 +521,19 @@ public sealed partial class MainViewModel
                 $"Now {(now is { } value ? Format(value) : "--")}",
                 $"Average {Format(known.Average())}",
                 $"Highest {Format(known.Max())}",
-                IsSpeedGraph ? $"Together about {FormatMegabytes(known.Sum() * SelectedUsagePeriod.Slot.TotalSeconds)}" : $"Above 50%: {AppUsageRow.FormatDuration(known.Count(percent => percent > 50) * SelectedUsagePeriod.Slot)}",
+                IsSpeedGraph ? $"Together about {AppUsageHistoryService.FormatMegabytes(known.Sum() * SelectedUsagePeriod.Slot.TotalSeconds)}" : $"Above 50%: {AppUsageRow.FormatDuration(known.Count(percent => percent > 50) * SelectedUsagePeriod.Slot)}",
                 $"Recorded: {AppUsageRow.FormatDuration(known.Length * SelectedUsagePeriod.Slot)}");
 
             string Format(double number) => IsSpeedGraph ? $"{number:#,0.0#} MB/s" : $"{number:N0}%";
         }
     }
 
-    private static string FormatMegabytes(double megabytes) => megabytes >= 1000 ? $"{megabytes / 1000:N1} GB" : $"{megabytes:N0} MB";
-    public string UsageGpuEmptyText => UsageGpuApps.Count == 0 ? "No GPU use by apps recorded here." : string.Empty;
+    public string UsageGpuEmptyText => UsageGpuApps.Count > 0 ? string.Empty : SelectedUsageGraph switch
+    {
+        DiskCard => "No disk use by apps recorded here. Recording it began with version 0.23.0.",
+        NetworkCard => _networkUse is null ? "Asking Windows, this takes a few seconds..." : "Windows counted no network use here.",
+        _ => "No GPU use by apps recorded here."
+    };
     public string UsageExtraTimeText { get; private set; } = string.Empty;
     public string UsageRangeText { get; private set; } = string.Empty;
     public string UsageSummaryText { get; private set; } = string.Empty;
@@ -489,9 +557,10 @@ public sealed partial class MainViewModel
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         bool isWeek = SelectedUsagePeriod.Length > AppUsageHistoryService.MinutesPeriod;
         IReadOnlyList<UsageSlice> allSlices = history.GetSlices(isWeek ? _usageStart - SelectedUsagePeriod.Length : _usageStart);
-        IReadOnlyList<UsageSlice> slices = allSlices;
+        // The peaks of the graph name the script, the lists the terminal it was started in.
+        IReadOnlyList<UsageSlice> slices = Grouped(allSlices);
 
-        SensorSample?[] slots = AppUsageHistoryService.BuildSlots(slices, _usageStart, slot, UsageSlotCount);
+        SensorSample?[] slots = AppUsageHistoryService.BuildSlots(allSlices, _usageStart, slot, UsageSlotCount);
         Func<SensorSample, double?> valueOf = SelectedUsageGraph switch
         {
             GpuCard => sample => sample.GpuUsagePercent,
@@ -531,12 +600,13 @@ public sealed partial class MainViewModel
         AppUsageReport? lastWeek = isWeek && _usageSelectionTime is null
             ? AppUsageHistoryService.BuildReport(slices, from - SelectedUsagePeriod.Length, from, UsageOnBatteryOnly, history.DrainModel, allApps: true)
             : null;
-        IReadOnlyDictionary<string, AppCost> costs = GetAppCosts(now);
+        IReadOnlyDictionary<string, AppCost> costs = GetAppCosts(now, GroupsScripts);
         KeyValuePair<string, AppCost> best = costs.Where(app => !ProcessUsageInfo.IsSystemName(app.Key)).DefaultIfEmpty().MaxBy(app => app.Value.Time);
         UsageExtraTimeText = best.Value.Time < MinExtraTime ? string.Empty
             : Battery.IsPluggedIn ? $"On battery {best.Key} would use about {best.Value.Watts:N1} W"
             : $"Close {best.Key}: about +{AppUsageRow.FormatMinutes(best.Value.Time)}";
-        ILookup<string, AppProcess> processes = _processStatsService.Processes;
+        ILookup<string, ProcessUsageInfo> processes = ProcessRows.Group(_processStatsService.Usage, GroupsScripts)
+            .SelectMany(app => app.Where(process => process.Started != default).Select(process => (app.Key, process))).ToLookup(item => item.Key, item => item.process, StringComparer.OrdinalIgnoreCase);
         UpdateItems(UsageApps, report.Rows.Select(row => row with
         {
             RunningCount = row.IsApp ? processes[row.Name].Count() : 0,
@@ -553,8 +623,18 @@ public sealed partial class MainViewModel
                 ? lastWeek.Rows.FirstOrDefault(old => old.Name.Equals(row.Name, StringComparison.OrdinalIgnoreCase)) ?? new AppUsageRow(row.Name, 0, 0, TimeSpan.Zero, 0, 0, 0, true)
                 : null
         }));
-        UpdateItems(UsageGpuApps, AppUsageHistoryService.BuildGpuRows(slices, from, to, UsageOnBatteryOnly));
-        UsageAppValues = SelectedUsageGraph == CpuCard && _selectedUsageApp is { } app ? AppUsageHistoryService.BuildAppSlots(allSlices, _usageStart, slot, UsageSlotCount, app) : null;
+        UpdateItems(UsageGpuApps, SelectedUsageGraph switch
+        {
+            DiskCard => AppUsageHistoryService.BuildTrafficRows(AppUsageHistoryService.SumDisk(slices, from, to, UsageOnBatteryOnly)),
+            NetworkCard => _networkUse is null ? [] : AppUsageHistoryService.BuildTrafficRows(_networkUse),
+            _ => AppUsageHistoryService.BuildGpuRows(slices, from, to, UsageOnBatteryOnly)
+        });
+        if (SelectedUsageGraph == NetworkCard)
+        {
+            _ = ReadNetworkUseAsync(from, to < now ? to : now);
+        }
+
+        UsageAppValues = SelectedUsageGraph == CpuCard && _selectedUsageApp is { } app ? AppUsageHistoryService.BuildAppSlots(GroupedFor(app, allSlices), _usageStart, slot, UsageSlotCount, app) : null;
         string timeFormat = slot < TimeSpan.FromMinutes(1) ? "HH:mm:ss" : isWeek ? "ddd HH:mm" : "HH:mm";
         UsageRangeText = _usageSelectionTime is null
             ? $"Last {SelectedUsagePeriod.Name}"
@@ -574,8 +654,45 @@ public sealed partial class MainViewModel
         RefreshAppDetails(now);
     }
 
+    // Asked again once a minute, and at once for another time.
+    private async Task ReadNetworkUseAsync(DateTimeOffset from, DateTimeOffset to)
+    {
+        var wanted = (SelectedUsagePeriod, _usageSelectionTime);
+        if (wanted != _networkUseOf)
+        {
+            _networkUse = null;
+        }
+        else if ((DateTimeOffset.Now - _networkUseAsked).Duration() < TimeSpan.FromMinutes(1))
+        {
+            return;
+        }
+
+        (_networkUseOf, _networkUseAsked) = (wanted, DateTimeOffset.Now);
+        IReadOnlyDictionary<string, double> use;
+        try
+        {
+            use = await Task.Run(() => AppNetworkUse.ReadAsync(from, to, _processStatsService.FindName));
+        }
+        catch (Exception ex) // Without the Windows service that counts.
+        {
+            LogService.Info($"No network use per app from Windows: {ex.Message}");
+            use = new Dictionary<string, double>();
+        }
+
+        if (wanted == _networkUseOf) // Not when the user chose another time meanwhile.
+        {
+            _networkUse = use;
+            RefreshUsagePeriod();
+        }
+    }
+
     private string FormatUsageSummary(AppUsageReport report, AppUsageReport? lastWeek)
     {
+        if (IsGpuView && SelectedUsageGraph == NetworkCard)
+        {
+            return "Counted by Windows, also while PowerTray was closed. What goes through a VPN counts twice: for the app and for the VPN.";
+        }
+
         if (report.Duration == TimeSpan.Zero)
         {
             return UsageAwayOnly ? $"No time away{(UsageOnBatteryOnly ? " on battery" : "")} recorded here (screen off or Windows locked)." : UsageOnBatteryOnly ? "No time on battery recorded here." : "Nothing recorded here yet.";
@@ -604,7 +721,7 @@ public sealed partial class MainViewModel
     }
 
     // While plugged in it is what they would use on battery, once the watts of this PC are known.
-    private IReadOnlyDictionary<string, AppCost> GetAppCosts(DateTimeOffset now)
+    private IReadOnlyDictionary<string, AppCost> GetAppCosts(DateTimeOffset now, bool isGrouped = false)
     {
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         LearnedDrain? learned = Battery.IsPluggedIn ? history.DrainModel.Learned() : null;
@@ -614,6 +731,7 @@ public sealed partial class MainViewModel
         }
 
         IReadOnlyList<UsageSlice> slices = history.GetSlices(now - AppUsageHistoryService.RecentPeriod);
+        slices = isGrouped ? AppUsageHistoryService.GroupScripts(slices) : slices;
         return BatteryTimeRules.Costs(learned is { } watts ? slices.Select(watts.AsOnBattery).ToArray() : slices, now, RemainingWattHours, history.DrainModel, _settingsService.Current.AppTestResults);
     }
 
@@ -695,6 +813,11 @@ public sealed partial class MainViewModel
         if (CanSlowDown(app))
         {
             buttons.Add(new("Slow down", "Windows' Efficiency mode: the app runs slower and uses less power until it closes", () => SlowDownApp(app)));
+        }
+
+        if (PausedApps.IsSupported && !ProcessUsageInfo.IsSystemName(app))
+        {
+            buttons.Add(new("Pause", "Stops it where it is, without losing work, until you continue it on the Live tab or PowerTray closes", () => PauseProcesses(app, _processStatsService.FindProcesses(app))));
         }
 
         if (!ProcessUsageInfo.IsSystemName(app))

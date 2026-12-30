@@ -27,6 +27,8 @@ public sealed partial class MainViewModel
     private bool? _refreshRatePluggedIn;
     private bool _wasOnBattery;
     private const int ShownSessionApps = 5;
+    private readonly AlertLog _alertLog = new(System.IO.Path.Combine(LogService.AppDataRoot, "alerts.jsonl"));
+    private DateTimeOffset _lastAlert;
 
     public event EventHandler<string>? NotificationRequested;
     // Like NotificationRequested, but with buttons.
@@ -150,11 +152,11 @@ public sealed partial class MainViewModel
             {
                 DellChargeSetting = restoreMode;
                 await RefreshChargeReadbackAfterWriteAsync();
-                Notify($"{reason}. Dell charge mode is back to {label}.");
+                Warn("One full charge", $"{reason}. Dell charge mode is back to {label}.");
             }
             else
             {
-                Notify($"{reason}, but switching back to {label} failed: {result.Message} Pick it again from the battery menu.");
+                Warn("One full charge", $"{reason}, but switching back to {label} failed: {result.Message} Pick it again from the battery menu.");
             }
         }
         finally
@@ -199,7 +201,7 @@ public sealed partial class MainViewModel
         }
 
         _lastDrainAlert = now;
-        Notify(message);
+        Warn("High battery drain", message);
     }
 
     // Sums up the time on battery when the charger comes back.
@@ -209,7 +211,7 @@ public sealed partial class MainViewModel
         _wasOnBattery = !pluggedIn;
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         if (ended && _settingsService.Current.EnableBatterySummary &&
-            BatteryTimeRules.SummarizeSession(history.GetSlices(now - AppUsageHistoryService.MinutesPeriod), now, history.DrainModel) is { } session)
+            BatteryTimeRules.SummarizeSession(Grouped(history.GetSlices(now - AppUsageHistoryService.MinutesPeriod)), now, history.DrainModel) is { } session)
         {
             ShowAlert(DescribeSession(session));
         }
@@ -253,7 +255,7 @@ public sealed partial class MainViewModel
     }
 
     private async Task NotifySleepLossAsync(SleepLoss loss) =>
-        Notify(loss.Text + await Task.Run(() => SleepReport.Describe(SleepReport.Read(loss.Asleep, loss.Woke))));
+        Warn("Battery loss during sleep", loss.Text + await Task.Run(() => SleepReport.Describe(SleepReport.Read(loss.Asleep, loss.Woke))));
 
     // Lowers the screen's refresh rate when unplugged. Only on a change, so a rate the user picks meanwhile stays.
     private void UpdateRefreshRate(bool pluggedIn, bool force = false)
@@ -308,14 +310,30 @@ public sealed partial class MainViewModel
         }
 
         _lastChargerAlert = now;
-        Notify(message);
+        Warn("Charger", message);
     }
 
     private void ShowAlert(Alert alert)
     {
         LogService.Info(alert.PlainText);
         StatusMessage = alert.PlainText;
+        Remember(alert.Title, alert.Apps is not { Count: > 0 } apps ? alert.Message : $"{alert.Message} {string.Join(", ", apps.Select(app => $"{app.Name}: {app.Detail}"))}.");
         AlertRequested?.Invoke(this, alert);
+    }
+
+    // A message that comes by itself, not as the answer to a click: it can be read again on the History tab.
+    private void Warn(string title, string message)
+    {
+        Remember(title, message);
+        Notify(message);
+    }
+
+    private void Remember(string title, string message)
+    {
+        _lastAlert = DateTimeOffset.Now;
+        _alertLog.Add(new PastAlert(_lastAlert, title, message));
+        OnPropertyChanged(nameof(PastAlerts));
+        OnPropertyChanged(nameof(PastAlertsText));
     }
 
     private void Notify(string message)

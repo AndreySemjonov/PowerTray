@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
+using PowerTray.Controls;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -29,6 +30,7 @@ public sealed class ProcessStatsService
     private EnergyHistoryState _energyState = new();
     private bool _energyStateLoaded;
     private readonly object _energySync = new();
+    private readonly List<(DateTimeOffset At, Dictionary<int, float> Percents)> _recentCpu = [];
     private bool _gpuCountersUnavailableLogged;
     private bool? _lastPluggedIn;
 
@@ -53,6 +55,16 @@ public sealed class ProcessStatsService
     // Every line of the last reading: one per process, one for the hardware, and what processes did that ended meanwhile (without a start time).
     public IReadOnlyList<ProcessUsageInfo> Usage { get; private set; } = [];
     public int ThreadCount { get; private set; }
+
+    // CPU use of single processes in the last 10 minutes, for the graph of a chosen one.
+    public IReadOnlyList<GraphPoint> GetRecentCpu(IReadOnlySet<int> processIds, DateTime since)
+    {
+        lock (_recentCpu)
+        {
+            // Windows reuses process numbers: before its start it was another one.
+            return _recentCpu.Where(reading => reading.At >= since).Select(reading => new GraphPoint(reading.At, processIds.Sum(id => (double)reading.Percents.GetValueOrDefault(id)))).ToArray();
+        }
+    }
 
     // Set by the owner: only a program with a window hears from Windows about locking.
     public bool IsLocked { get; set; }
@@ -120,6 +132,7 @@ public sealed class ProcessStatsService
             usage.Add(new ProcessUsageInfo
             {
                 ProcessId = process.Id,
+                ParentId = process.ParentId,
                 Name = name,
                 CpuPercent = cpuPercent,
                 GpuPercent = gpuUsage.Percent,
@@ -159,6 +172,15 @@ public sealed class ProcessStatsService
         }
 
         Usage = usage;
+        lock (_recentCpu)
+        {
+            _recentCpu.RemoveAll(reading => reading.At < now - AppUsageHistoryService.RecentPeriod || reading.At > now);
+            if (hasBaseline)
+            {
+                _recentCpu.Add((now, usage.Where(process => process.Started != default && process.CpuPercent >= 0.05).ToDictionary(process => process.ProcessId, process => (float)process.CpuPercent)));
+            }
+        }
+
         ThreadCount = processes.Sum(process => process.Threads);
         double overallCpu = hasBaseline ? Math.Clamp((busyTicks - _previousBusyTicks) / tickSpan * 100d, 0, 100) : 0;
         _previousProcesses = current;
@@ -206,7 +228,15 @@ public sealed class ProcessStatsService
             .Where(process => process.GpuPercent > 0)
             .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(app => app.Key, app => Math.Min(100, app.Sum(process => process.GpuPercent)) * seconds, StringComparer.OrdinalIgnoreCase);
-        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent, WattsEstimated: battery.IsWattsEstimated);
+        Dictionary<string, double> diskApps = usage
+            .Where(process => process.DiskSpeed > 0)
+            .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(app => app.Key, app => app.Sum(process => process.DiskSpeed) * seconds, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> starters = ProcessRows.Group(usage.Where(process => process.CpuPercent > 0 || process.Starter.Length == 0).ToArray(), isGrouped: true)
+            .SelectMany(app => app.Where(process => process.Name != app.Key).Select(process => (process.Name, app.Key)))
+            .DistinctBy(script => script.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(script => script.Name, script => script.Key, StringComparer.OrdinalIgnoreCase);
+        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent, WattsEstimated: battery.IsWattsEstimated, AppDiskMegabytes: diskApps, Starters: starters.Count > 0 ? starters : null);
     }
 
     // The running processes behind one name in the lists, with their start time because Windows reuses process numbers.

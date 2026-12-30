@@ -198,7 +198,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    // The list on the Apps tab: 0 apps, 1 GPU, 2 Windows data, 3 live score, 4 measured.
+    // The list on the Apps tab: 0 apps, 1 GPU, disk or network, 2 Windows data, 3 live score, 4 measured.
     public int SelectedUsageView
     {
         get => _selectedUsageView;
@@ -212,10 +212,11 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsLiveView));
                 OnPropertyChanged(nameof(IsMeasuredView));
                 OnPropertyChanged(nameof(IsRecordedView));
+                OnPropertyChanged(nameof(IsUsageFilterVisible));
                 OnPropertyChanged(nameof(IsAppDetailsVisible));
                 OnPropertyChanged(nameof(IsUsageListVisible));
-                // The GPU list and the GPU graph belong together.
-                SelectedUsageGraph = IsGpuView ? GpuCard : SelectedUsageGraph == GpuCard ? CpuCard : SelectedUsageGraph;
+                // The second list belongs to the graph of the GPU, disk or network.
+                SelectedUsageGraph = !IsGpuView ? IsAppsView ? CpuCard : SelectedUsageGraph : SelectedUsageGraph == CpuCard ? GpuCard : SelectedUsageGraph;
                 RefreshWindowsListIfShown();
             }
         }
@@ -227,6 +228,8 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsLiveView => SelectedUsageView == 3;
     public bool IsMeasuredView => SelectedUsageView == 4;
     public bool IsRecordedView => IsAppsView || IsGpuView;
+    // Windows counts the network without telling whether the charger was in or the screen on.
+    public bool IsUsageFilterVisible => IsRecordedView && !(IsGpuView && SelectedUsageGraph == NetworkCard);
 
     private void RefreshWindowsListIfShown()
     {
@@ -892,6 +895,7 @@ public sealed partial class MainViewModel : ObservableObject
         _batteryUsageService.Flush();
         _processStatsService.Flush();
         _efficiencyMode.RestoreAll();
+        _pausedApps.Dispose();
     }
 
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -1034,7 +1038,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (IsDellChargeModeAvailable)
         {
-            _ = RefreshDellChargeAsync();
+            _ = RefreshDellChargeAsync(allowElevation: false); // No administrator prompt only for reading it.
             if (_settingsService.Current.DellThermalControlMode == DellThermalControlMode.Off)
             {
                 DellThermalSetting = "Unavailable";
@@ -1309,6 +1313,7 @@ public sealed partial class MainViewModel : ObservableObject
                     NetworkSpeed = _diskAndNetwork.Network?.Total,
                     CorePercents = snapshot.Cores,
                     CpuTemperatureCelsius = sensors.CpuTemperatureCelsius,
+                    IsCpuSlowedByHeat = sensors.IsCpuSlowedByHeat,
                     CpuPackagePowerWatts = sensors.CpuPackagePowerWatts,
                     BatteryPowerWatts = Battery.ChargeRateWatts,
                     IsPluggedIn = battery.IsPluggedIn,
@@ -1324,11 +1329,13 @@ public sealed partial class MainViewModel : ObservableObject
                     CheckForgottenApps(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckWeeklyReport(snapshot.Timestamp);
+                    CheckBatteryChange(snapshot.Timestamp);
                     ObserveAppTest(battery.IsPluggedIn, snapshot.Timestamp);
                     ObserveLesson(battery.IsPluggedIn, snapshot.Timestamp);
                     _ = CheckForUpdateAsync(snapshot.Timestamp);
                 }
 
+                RefreshLastUntil(snapshot.Timestamp);
                 CheckSleepDrain(battery, snapshot.Timestamp);
                 NotifyChargerProblem(ChargerAlertRules.CheckPower(_samples, snapshot.Timestamp, battery.Percentage));
             }

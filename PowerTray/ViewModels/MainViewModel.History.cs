@@ -4,7 +4,14 @@ using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-// What the History tab shows: one day, one bar per day, or battery health.
+public sealed record PastAlertRow(PastAlert Alert)
+{
+    public string TimeText => Alert.At.LocalDateTime.Date == DateTime.Today ? $"Today {Alert.At.LocalDateTime:HH:mm}" : $"{Alert.At.LocalDateTime:ddd d MMM HH:mm}";
+    public string Title => Alert.Title;
+    public string Text => Alert.Text;
+}
+
+// What the History tab shows: one day, one bar per day, battery health, or past alerts.
 public sealed partial class MainViewModel
 {
     private int _historyView;
@@ -14,7 +21,7 @@ public sealed partial class MainViewModel
     private string _sleepTip = string.Empty;
     private ICommand? _openHistoryDayCommand;
 
-    // 0 one day, 1 three months, 2 battery health.
+    // 0 one day, 1 three months, 2 battery health, 3 past alerts.
     public int HistoryView
     {
         get => _historyView;
@@ -25,6 +32,7 @@ public sealed partial class MainViewModel
                 OnPropertyChanged(nameof(IsHistoryDay));
                 OnPropertyChanged(nameof(IsHistoryMonths));
                 OnPropertyChanged(nameof(IsHistoryHealth));
+                OnPropertyChanged(nameof(IsHistoryAlerts));
                 NotifyHistoryTitle();
             }
         }
@@ -33,6 +41,9 @@ public sealed partial class MainViewModel
     public bool IsHistoryDay => HistoryView == 0;
     public bool IsHistoryMonths => HistoryView == 1;
     public bool IsHistoryHealth => HistoryView == 2;
+    public bool IsHistoryAlerts => HistoryView == 3;
+    public IReadOnlyList<PastAlertRow> PastAlerts => _alertLog.NewestFirst.Select(alert => new PastAlertRow(alert)).ToArray();
+    public string PastAlertsText => PastAlerts.Count == 0 ? "PowerTray has not told you anything yet. Settings > Alerts says what it looks for." : string.Empty;
 
     // The list below the day: 0 apps, 1 sleep.
     public int HistoryList
@@ -55,6 +66,7 @@ public sealed partial class MainViewModel
     {
         1 => "Battery used per day",
         2 => "Battery health",
+        3 => "Past alerts",
         _ => SelectedBatteryUsageTitle
     };
 
@@ -62,6 +74,7 @@ public sealed partial class MainViewModel
     {
         1 => "The last three months, sleep included. Click a day to open it.",
         2 => BatteryHealthTrendText,
+        3 => "What PowerTray told you by itself, newest first. The last 100 are kept.",
         _ => SelectedBatteryUsageSummary
     };
 

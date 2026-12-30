@@ -42,7 +42,7 @@ public sealed partial class MainViewModel
         if (!IsSavingBattery && !_isSwitchingSaveBattery && !IsMeasuring && !Battery.IsPluggedIn &&
             BatteryTimeRules.ShouldSaveBattery(status.IsPluggedIn, status.Percentage, limit, _saveBatteryTurnedOff))
         {
-            Notify($"Battery below {limit}%: Save battery is on. The \"Saving battery\" button or the charger puts everything back.");
+            Warn("Save battery", $"Battery below {limit}%: Save battery is on. The \"Saving battery\" button or the charger puts everything back.");
             _ = StartSavingBatteryAsync();
         }
     }

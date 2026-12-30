@@ -25,6 +25,7 @@ public sealed partial class MainViewModel
     private bool _isOverallCpu;
     private int _livePeriodIndex;
     private int? _unpluggedAtPercent;
+    private (DateTimeOffset At, string? App)? _slowedByHeat;
     private ICommand? _showCardDetailsCommand;
 
     private TimeSpan? BatteryTimeLeft => _averageBatteryTimeRemaining ?? Battery.EstimatedTimeRemaining;
@@ -234,7 +235,7 @@ public sealed partial class MainViewModel
         }
 
         LiveFacts = SelectedLiveCard is { } card ? DescribeCard(card.Row).Where(fact => fact.Text.Length > 0).ToArray() : [];
-        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveFacts), nameof(SavesPower) })
+        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveFacts), nameof(SavesPower), nameof(IsLastUntilVisible) })
         {
             OnPropertyChanged(property);
         }
@@ -272,8 +273,8 @@ public sealed partial class MainViewModel
                 yield return new("Up time", AppUsageRow.FormatUpTime(TimeSpan.FromMilliseconds(Environment.TickCount64)));
                 break;
             case TemperatureCard:
-                yield return new("Too hot from", $"{HotCelsius:N0} °C");
-                yield return new("CPU power", CpuPackagePowerWatts is { } heat ? $"{heat:N1} W" : "");
+                yield return new("Behind the heat", DescribeHeat());
+                yield return new("Slowed itself down", DescribeSlowedByHeat());
                 break;
             case GpuCard:
                 yield return new("Busiest app", TopGpuProcesses.FirstOrDefault(process => process.GpuPercent >= 0.05) is { } busiest ? $"{busiest.Name}, {busiest.GpuDetailText}" : "none");
@@ -295,6 +296,19 @@ public sealed partial class MainViewModel
                 break;
         }
     }
+
+    // The CPU work of the last 10 minutes, which is what warms the CPU.
+    private string DescribeHeat()
+    {
+        DateTimeOffset now = DateTimeOffset.Now;
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        AppUsageReport report = AppUsageHistoryService.BuildReport(history.GetSlices(now - AppUsageHistoryService.RecentPeriod), now - AppUsageHistoryService.RecentPeriod, now, batteryOnly: false, history.DrainModel);
+        return string.Join(", ", report.Rows.Where(row => row.IsApp && row.SharePercent >= 5).Take(3).Select(row => $"{row.Name} {row.ShareText}"));
+    }
+
+    // Empty when the sensor does not tell. The time is that of the last reading, also from longer ago.
+    private string DescribeSlowedByHeat() => _slowedByHeat is { } last ? $"{last.At:HH:mm}{(last.App is null ? "" : $", {last.App}")}"
+        : _samples.Any(sample => sample.IsCpuSlowedByHeat is not null) ? "no" : string.Empty;
 
     private static string FormatGigabytes(ulong bytes) => $"{bytes / (double)(1UL << 30):N1} GB";
 }

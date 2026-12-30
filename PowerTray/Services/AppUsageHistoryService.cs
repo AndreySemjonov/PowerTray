@@ -18,17 +18,20 @@ public sealed record UsageSlice(
     bool Away = false, // The screen was off or Windows was locked.
     bool WattsEstimated = false, // Good for totals, too smooth to learn from or to compare.
     double? DiskSpeed = null, // In megabytes per second, both directions together.
-    double? NetworkSpeed = null);
+    double? NetworkSpeed = null,
+    Dictionary<string, double>? AppDiskMegabytes = null, // Read and written.
+    Dictionary<string, string>? Starters = null); // Scripts with the terminal or editor they were started in.
 
 public sealed class AppUsageHistoryService
 {
     public const string OtherName = "Other / short-lived";
-    private const string ScreenName = "Screen";
-    private const string OtherHardwareName = "Other hardware";
+    public const string ScreenName = "Screen";
+    public const string OtherHardwareName = "Other hardware";
     private const int MaxRows = 15;
     private const double SmallestRowShare = 0.005;
     private const double ActivePercent = 1;
     private const double SmallestShownPercent = 0.05;
+    private const double SmallestMegabytes = 0.1;
     private static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(5);
 
     public static readonly TimeSpan RecentPeriod = TimeSpan.FromMinutes(10);
@@ -60,12 +63,13 @@ public sealed class AppUsageHistoryService
         _modelPath = Path.Combine(folder, "drain-model.json");
     }
 
-    public IReadOnlyList<AppRun> GetRuns(string app)
+    // With isGrouped also those of the scripts started in it.
+    public IReadOnlyList<AppRun> GetRuns(string app, bool isGrouped = false)
     {
         lock (_sync)
         {
             EnsureLoaded();
-            return _runs.Of(app);
+            return _runs.Of(app, isGrouped);
         }
     }
 
@@ -251,6 +255,42 @@ public sealed class AppUsageHistoryService
             isApp);
     }
 
+    // The same time with every script counted for the terminal or editor it was started in, as in the process list.
+    public static IReadOnlyList<UsageSlice> GroupScripts(IReadOnlyList<UsageSlice> slices)
+    {
+        return slices.Select(slice => slice.Starters is not { Count: > 0 } starters ? slice : slice with
+        {
+            AppCpuSeconds = Group(slice.AppCpuSeconds, starters)!,
+            AppGpuSeconds = Group(slice.AppGpuSeconds, starters),
+            AppDiskMegabytes = Group(slice.AppDiskMegabytes, starters)
+        }).ToArray();
+
+        static Dictionary<string, double>? Group(Dictionary<string, double>? apps, Dictionary<string, string> starters) =>
+            apps?.GroupBy(app => starters.GetValueOrDefault(app.Key, app.Key), StringComparer.OrdinalIgnoreCase).ToDictionary(app => app.Key, app => app.Sum(part => part.Value), StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static Dictionary<string, double> SumDisk(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly) => slices
+        .Where(slice => slice.AppDiskMegabytes is not null && (!batteryOnly || slice.OnBattery))
+        .Select(slice => (Apps: slice.AppDiskMegabytes!, Part: OverlapSeconds(slice, start, end) / slice.Seconds))
+        .Where(slice => slice.Part > 0)
+        .SelectMany(slice => slice.Apps.Select(app => (app.Key, Megabytes: app.Value * slice.Part)))
+        .GroupBy(app => app.Key, StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(app => app.Key, app => app.Sum(part => part.Megabytes), StringComparer.OrdinalIgnoreCase);
+
+    // The largest first, with what each one moved.
+    public static IReadOnlyList<AppUsageRow> BuildTrafficRows(IReadOnlyDictionary<string, double> megabytes)
+    {
+        double whole = megabytes.Values.Sum(), largest = megabytes.Values.DefaultIfEmpty(0).Max();
+        return megabytes
+            .Where(app => app.Value >= SmallestMegabytes)
+            .OrderByDescending(app => app.Value)
+            .Take(MaxRows)
+            .Select(app => new AppUsageRow(app.Key, 0, 0, TimeSpan.Zero, 0, app.Value / whole * 100, app.Value / largest * 100, true) { Note = $"{FormatMegabytes(app.Value)}, {app.Value / whole * 100:N0}%" })
+            .ToArray();
+    }
+
+    public static string FormatMegabytes(double megabytes) => megabytes >= 1000 ? $"{megabytes / 1000:N1} GB" : megabytes >= 10 ? $"{megabytes:N0} MB" : $"{megabytes:N1} MB";
+
     // Apps by their part of all GPU use. There is no "other" row: Windows gives GPU use per process only.
     public static IReadOnlyList<AppUsageRow> BuildGpuRows(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly)
     {
@@ -357,7 +397,10 @@ public sealed class AppUsageHistoryService
             a.Away,
             a.WattsEstimated || b.WattsEstimated,
             Average(a.DiskSpeed, b.DiskSpeed),
-            Average(a.NetworkSpeed, b.NetworkSpeed));
+            Average(a.NetworkSpeed, b.NetworkSpeed),
+            a.AppDiskMegabytes is null ? b.AppDiskMegabytes : b.AppDiskMegabytes is null ? a.AppDiskMegabytes : Add(a.AppDiskMegabytes, b.AppDiskMegabytes),
+            // shortcut: a script started in two terminals counts for the later one, keep both if that ever matters.
+            a.Starters is null ? b.Starters : b.Starters is null ? a.Starters : a.Starters.Concat(b.Starters).GroupBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(script => script.Key, script => script.Last().Value, StringComparer.OrdinalIgnoreCase));
 
         double? Average(double? first, double? second) =>
             first is { } x && second is { } y ? (x * a.Seconds + y * b.Seconds) / seconds : first ?? second;
@@ -433,7 +476,8 @@ public sealed class AppUsageHistoryService
         return slice with
         {
             AppCpuSeconds = apps,
-            AppGpuSeconds = slice.AppGpuSeconds?.Where(app => app.Value >= smallest).ToDictionary(app => app.Key, app => Math.Round(app.Value, 3), StringComparer.OrdinalIgnoreCase)
+            AppGpuSeconds = slice.AppGpuSeconds?.Where(app => app.Value >= smallest).ToDictionary(app => app.Key, app => Math.Round(app.Value, 3), StringComparer.OrdinalIgnoreCase),
+            AppDiskMegabytes = slice.AppDiskMegabytes?.Where(app => app.Value >= SmallestMegabytes).ToDictionary(app => app.Key, app => Math.Round(app.Value, 2), StringComparer.OrdinalIgnoreCase)
         };
     }
 

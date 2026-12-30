@@ -73,6 +73,7 @@ public sealed class SensorService
             Status = $"{primaryReadings.Status}; {readings.Status}",
             CpuUsagePercent = readings.CpuUsagePercent ?? primaryReadings.CpuUsagePercent,
             CpuTemperatureCelsius = readings.CpuTemperatureCelsius,
+            IsCpuSlowedByHeat = readings.IsCpuSlowedByHeat,
             CpuPackagePowerWatts = readings.CpuPackagePowerWatts,
             GpuUsagePercent = readings.GpuUsagePercent,
             BatteryPowerWatts = readings.BatteryPowerWatts,

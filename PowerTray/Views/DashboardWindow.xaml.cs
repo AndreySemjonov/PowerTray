@@ -119,6 +119,17 @@ public partial class DashboardWindow : Window
             Command = _viewModel.ToggleEfficiencyOnBatteryCommand,
             CommandParameter = app
         });
+        if (process is not null && (process.IsPaused || MainViewModel.CanPause(process)))
+        {
+            element.ContextMenu.Items.Add(new MenuItem
+            {
+                Header = $"{(process.IsPaused ? "Continue" : "Pause")} {(process.IsProcess ? $"process {process.ProcessId}" : process.Name)}",
+                ToolTip = _viewModel.PauseToolTip,
+                Command = _viewModel.PauseProcessCommand,
+                CommandParameter = process
+            });
+        }
+
         if (process is { CanEnd: true })
         {
             var end = new MenuItem { Header = process.IsProcess ? $"End process {process.ProcessId}" : $"End {process.Name}" };
@@ -164,6 +175,17 @@ public partial class DashboardWindow : Window
         e.Handled = true;
     }
 
+    private void OpenProcessFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.ProcessFile is { } file)
+        {
+            ShowInFolder(file);
+        }
+    }
+
+    // explorer.exe does not take the path as one argument of its own.
+    private static void ShowInFolder(string file) => System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{file}\"").Dispose();
+
     private void EndProcess_Click(object sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedProcess?.Row is { } row)
@@ -205,8 +227,7 @@ public partial class DashboardWindow : Window
 
         if (MainViewModel.FindFile(row) is { } file)
         {
-            // explorer.exe does not take the path as one argument of its own.
-            Add("Open file location", () => System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{file}\"").Dispose());
+            Add("Open file location", () => ShowInFolder(file));
         }
 
         bool isConnection = row.First.Length > 0 && _viewModel.SystemViewIndex == (int)SystemView.Connections;

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -21,13 +20,15 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
 
     public SensorReadings Read()
     {
-        double? temperature = ReadTemperature();
+        (double Degrees, bool? IsSlowed)? heat = ReadTemperature();
+        double? temperature = heat?.Degrees;
         return new SensorReadings
         {
             IsAvailable = true,
             Status = temperature is null ? $"{StatusName} partial: no CPU temperature, {_temperatureProblem}" : $"{StatusName} active",
             CpuUsagePercent = ReadCpuUsage(),
             CpuTemperatureCelsius = temperature,
+            IsCpuSlowedByHeat = heat?.IsSlowed,
             CpuPackagePowerWatts = ReadPackageWatts()
         };
     }
@@ -44,7 +45,7 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
     public static double? Watts(long picowattHours, long milliseconds) =>
         picowattHours > 0 && milliseconds > 0 ? picowattHours / 1e12 * 3_600_000 / milliseconds : null;
 
-    private double? ReadTemperature()
+    private (double Degrees, bool? IsSlowed)? ReadTemperature()
     {
         if (DateTimeOffset.Now < _nextTemperatureTry)
         {
@@ -52,9 +53,9 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
         }
 
         CommandResult? result = _helper.TryGetCpuTemperatureAsync().GetAwaiter().GetResult();
-        if (result is { Success: true } && double.TryParse(result.StandardOutput, CultureInfo.InvariantCulture, out double degrees))
+        if (result is { Success: true } && CpuTemperature.Parse(result.StandardOutput) is { } heat)
         {
-            return degrees;
+            return heat;
         }
 
         _nextTemperatureTry = DateTimeOffset.Now + TemperatureRetry;

@@ -19,3 +19,26 @@ jobs:
       - run: dotnet run --project tests/PowerTray.ThermalChecks -c Release --no-build
       # DimmerChecks needs a real display, so it is not run here.
       - run: dotnet run --project tests/PowerTray.MonitoringChecks -c Release --no-build
+
+  # The setup on a Windows without .NET. Signed with a certificate made for this run, so that signing is checked too.
+  setup:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Inno Setup when the runner has none
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --yes --no-progress }
+      - name: Build and sign the setup
+        run: |
+          $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PowerTray CI" -CertStoreLocation Cert:\CurrentUser\My
+          .\installer\build-installer.ps1 -CertificateThumbprint $certificate.Thumbprint
+          foreach ($file in ".private\dist\PowerTraySetup.exe", ".private\installer-publish\PowerTray\PowerTray.exe") {
+              if ((Get-AuthenticodeSignature $file).SignerCertificate.Thumbprint -ne $certificate.Thumbprint) { throw "$file is not signed." }
+          }
+      - name: Install, check and remove it
+        run: .\installer\check-setup.ps1 -Setup (Resolve-Path .private\dist\PowerTraySetup.exe).Path

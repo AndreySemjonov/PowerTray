@@ -222,6 +222,7 @@
                                 <CheckBox Content="Charger problems" IsChecked="{Binding EnableChargerAlert}" ToolTip="Notify when the charger keeps dropping out, or when the battery drains or barely charges for 10 minutes while plugged in." />
                                 <CheckBox Content="Battery loss during sleep" IsChecked="{Binding EnableSleepDrainAlert}" ToolTip="Notify when the battery lost 5% or more in an hour or more of sleep, at 0.5% per hour or faster." />
                                 <CheckBox Content="Summary when plugged in" IsChecked="{Binding EnableBatterySummary}" ToolTip="After at least 10 minutes on battery: how long it was, how much it used, and the five apps that used the most, each with a button to slow it down on battery." />
+                                <CheckBox Content="Battery lasts shorter than before" IsChecked="{Binding EnableBatteryChangeAlert}" ToolTip="At most once a week: when the last 3 days on battery used clearly more than the 11 days before, and which app or part is the likely reason." />
                                 <CheckBox Content="Weekly report" IsChecked="{Binding EnableWeeklyReport}" ToolTip="Once a week: the five apps that used the most battery, compared with the week before." />
                             </StackPanel>
                         </ScrollViewer>

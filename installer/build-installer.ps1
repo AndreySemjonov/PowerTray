@@ -1,3 +1,8 @@
+param(
+    # A code signing certificate in the store of this user. Without it nothing is signed.
+    [string]$CertificateThumbprint
+)
+
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -81,9 +86,18 @@ dotnet publish (Join-Path $repoRoot "PowerTray.Service\PowerTray.Service.csproj"
     -o $servicePublish
 
 $iscc = Find-InnoCompiler
+$isccArguments = @("/DAppVersion=$appVersion", $issPath)
+if ($CertificateThumbprint) {
+    $signScript = Join-Path $PSScriptRoot "sign.ps1"
+    $ownFiles = Get-ChildItem $appPublish, $servicePublish -File | Where-Object { $_.Name -match '^PowerTray.*\.(exe|dll)$' }
+    & $signScript $CertificateThumbprint $ownFiles.FullName
+    # Inno Setup signs the setup and its uninstaller itself. In its command $q is a quote and $f the file.
+    $isccArguments = @("/Ssign=powershell.exe -NoProfile -ExecutionPolicy Bypass -File `$q$signScript`$q $CertificateThumbprint `$f", "/DSign") + $isccArguments
+}
+
 # An antivirus that looks at the new file can hold it for a moment, and the compiler then gives up.
 for ($try = 1; ; $try++) {
-    & $iscc "/DAppVersion=$appVersion" $issPath
+    & $iscc $isccArguments
     if ($LASTEXITCODE -eq 0) {
         break
     }

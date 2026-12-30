@@ -415,6 +415,92 @@ reloaded.Save(DateTimeOffset.Now);
 Expect("runs: kept over a restart, none twice", reloaded.Of("A").Count == 2 && File.ReadAllLines(runsPath).Length == 2);
 Directory.Delete(runsFolder, recursive: true);
 
+// Scripts count for the terminal they were started in, and stay readable by themselves.
+UsageSlice[] scripts = [Slice(0, 60, true, 30, 10, 0) with { Starters = new() { ["A"] = "Terminal" }, AppDiskMegabytes = new() { ["A"] = 500, ["B"] = 1500 } }, Slice(60, 60, true, 5, 30, 5) with { AppDiskMegabytes = new() { ["B"] = 200, ["C"] = 0.01 } }];
+IReadOnlyList<UsageSlice> groupedScripts = AppUsageHistoryService.GroupScripts(scripts);
+Expect("script groups: the script counts for its terminal, and only while it was started there", groupedScripts[0].AppCpuSeconds["Terminal"] == 1800 && !groupedScripts[0].AppCpuSeconds.ContainsKey("A") && groupedScripts[0].AppGpuSeconds!["Terminal"] == 240 && groupedScripts[0].AppDiskMegabytes!["Terminal"] == 500 && groupedScripts[1].AppCpuSeconds["A"] == 300 && scripts[0].AppCpuSeconds.ContainsKey("A"));
+var scriptRuns = new AppRunLog(Path.Combine(checksRoot, "script-runs.jsonl"));
+scriptRuns.Add(scripts[0], DrainModel.Empty);
+Expect("script groups: the terminal's page lists the runs of its scripts, with their names", scriptRuns.Of("Terminal").Count == 0 && scriptRuns.Of("Terminal", isGrouped: true) is [{ App: "A", Starter: "Terminal" }] && scriptRuns.Of("A").Count == 1);
+Dictionary<string, double> diskUse = AppUsageHistoryService.SumDisk(scripts, minute0.AddSeconds(30), minute0.AddSeconds(120), batteryOnly: false);
+IReadOnlyList<AppUsageRow> diskRows = AppUsageHistoryService.BuildTrafficRows(diskUse);
+Expect("disk use per app: only the chosen part, largest first, tiny use left out", diskUse["B"] == 950 && diskUse["A"] == 250 && diskRows is [{ Name: "B", BarPercent: 100 }, { Name: "A" }] && Math.Abs(diskRows[1].SharePercent - 250 / 1200.01 * 100) < 0.01 && AppUsageHistoryService.BuildTrafficRows(new Dictionary<string, double>()).Count == 0);
+
+// The battery lasts shorter: who is to blame.
+var changeNow = minute0.AddMinutes(30);
+UsageSlice DayHour(double daysAgo, double watts, double brightness, params (string App, double Cpu)[] apps) => new(changeNow.AddDays(-daysAgo), 3600, true, apps.Sum(app => app.Cpu), 0, watts, apps.ToDictionary(app => app.App, app => app.Cpu * 3600), Brightness: brightness);
+UsageSlice[] usual = Enumerable.Range(4, 6).Select(day => DayHour(day, 8, 40, ("Browser", 4), ("Mail", 1))).ToArray();
+string? Change(params UsageSlice[] recent) => BatteryChange.Describe([.. usual, .. recent], changeNow, DrainModel.Empty);
+string? newApp = Change(DayHour(1, 16, 40, ("Browser", 4), ("Mail", 1), ("Miner", 25)), DayHour(2, 16, 40, ("Browser", 4), ("Mail", 1), ("Miner", 25)));
+Expect($"battery change: names the new app ({newApp})", newApp is not null && newApp.Contains("Miner, which is new") && newApp.Contains("50% shorter") && !newApp.Contains("Mail"));
+string? brighter = Change(DayHour(1, 14, 90, ("Browser", 4), ("Mail", 1)), DayHour(2, 14, 90, ("Browser", 4), ("Mail", 1)));
+Expect($"battery change: a brighter screen ({brighter})", brighter?.Contains("90% bright instead of 40%") == true);
+Expect("battery change: nothing to tell when it is the same, better, too short to know, or away", Change(DayHour(1, 8.5, 40, ("Browser", 4)), DayHour(2, 9, 40, ("Browser", 4))) is null && Change(DayHour(1, 4, 40, ("Browser", 4)), DayHour(2, 4, 40, ("Browser", 4))) is null &&
+    Change(DayHour(1, 20, 40, ("Miner", 25)) with { Seconds = 1800 }) is null && Change(DayHour(1, 20, 40, ("Miner", 25)) with { Away = true }, DayHour(2, 20, 40, ("Miner", 25)) with { Away = true }) is null && BatteryChange.Describe([], changeNow, DrainModel.Empty) is null);
+
+// Make it last until a time: 40 Wh of 60, of which 3 stay, so 37 can be used.
+var planCosts = new Dictionary<string, AppCost> { ["Mail"] = new(1, TimeSpan.Zero), ["Browser"] = new(3, TimeSpan.Zero), ["Tiny"] = new(0.1, TimeSpan.Zero), ["System"] = new(9, TimeSpan.Zero) };
+BatteryPlan? Plan(double hours, double watts, double? light = 80) => BatteryPlan.Create(minute0, minute0.AddHours(hours), 60, 40, watts, light, 0.05, planCosts);
+Expect($"last until: enough ({Plan(3, 10)?.Text})", Plan(3, 10) is { IsEnough: true } enough && Math.Abs((enough.RunsOut - minute0).TotalHours - 3.7) < 0.001);
+Expect($"last until: first the screen, only as far as needed ({Plan(4, 10)?.Text})", Plan(4, 10) is { IsEnough: false } dim && dim.Text.Contains("from 80% to 65% (") && !dim.Text.Contains("close") && dim.Text.Contains("Enough would be"));
+Expect($"last until: then the largest apps, never Windows ({Plan(5, 10)?.Text})", Plan(5, 10) is { IsEnough: false } close && close.Text.Contains("to 40%") && close.Text.Contains("close Browser") && !close.Text.Contains("System") && !close.Text.Contains("close Mail"));
+Expect($"last until: says so when nothing is enough ({Plan(20, 10)?.Text})", Plan(20, 10)!.Text.Contains("Even then only until") && BatteryPlan.Create(minute0, minute0.AddHours(9), 60, 40, 10, null, 0, new Dictionary<string, AppCost>())!.Text.Contains("Nothing large"));
+Expect("last until: unknown watts or a past time give no answer", Plan(3, 0) is null && Plan(-1, 10) is null && Plan(1, 10, null) is { IsEnough: true });
+
+// Heat, also from a helper service of before 0.23.0.
+Expect("heat: slowed down by heat, over the pipe and back", CpuTemperature.Parse(CpuTemperature.Format(99, true)) == (99, true) && CpuTemperature.Parse(CpuTemperature.Format(61, false)) == (61, false) && CpuTemperature.Parse("61") == (61, null) && CpuTemperature.Parse("") is null && CpuTemperature.Parse("none") is null);
+Expect("heat: bit 0 of the package status, not the log bit beside it", CpuTemperature.IsSlowedByHeat(0x88000003) && !CpuTemperature.IsSlowedByHeat(0x88000002));
+
+// Past alerts: kept over a restart, newest first, not without end.
+string alertsPath = Path.Combine(checksRoot, "alerts.jsonl");
+var alertLog = new AlertLog(alertsPath);
+Expect("past alerts: none yet", alertLog.NewestFirst.Count == 0);
+for (int i = 0; i < 250; i++) alertLog.Add(new PastAlert(minute0.AddMinutes(i), "Title", $"alert {i}"));
+IReadOnlyList<PastAlert> pastAlerts = new AlertLog(alertsPath).NewestFirst;
+Expect("past alerts: the last 100 are there after a restart, newest first", pastAlerts.Count == 100 && pastAlerts[0].Text == "alert 249" && pastAlerts[^1].Text == "alert 150" && File.ReadAllLines(alertsPath).Length <= 250);
+
+// A run on the graph.
+AppRun RunAt(double hoursAgo, double minutes) => new("A", changeNow.AddHours(-hoursAgo), minutes * 60, minutes * 6, 20, 0, 0);
+var onGraph = PowerTray.ViewModels.MainViewModel.FindOnGraph(RunAt(3, 20), changeNow);
+var longAgo = PowerTray.ViewModels.MainViewModel.FindOnGraph(RunAt(100, 90), changeNow);
+Expect("run on the graph: the shortest period that holds it, whole points around it", onGraph.Period.Length > TimeSpan.FromHours(3) && onGraph.Period.Length < longAgo.Period.Length && longAgo.Period.Length >= TimeSpan.FromHours(100) &&
+    new[] { (onGraph, RunAt(3, 20)), (longAgo, RunAt(100, 90)) }.All(item => item.Item1.Start <= item.Item2.Start && item.Item1.End >= item.Item2.End && item.Item1.Start.UtcTicks % item.Item1.Period.Slot.Ticks == 0 && item.Item1.End - item.Item2.End <= item.Item1.Period.Slot));
+
+// Names in the network use of Windows.
+Expect("network use: names of programs, Store apps and Windows itself", AppNetworkUse.NameOf(@"\device\harddiskvolume3\x\foo.exe", name => name == "foo" ? "Foo App" : null) == "Foo App" && AppNetworkUse.NameOf(@"\device\harddiskvolume3\x\gone.exe", _ => null) == "gone" &&
+    AppNetworkUse.NameOf("Maker.Music_abc123", _ => null) == "Music" && AppNetworkUse.NameOf(@"System\IPv6 Control Message", _ => null) == "System" && AppNetworkUse.NameOf("", _ => null) == "Other");
+
+// Pausing a program of our own: it stops, goes on, and also goes on when PowerTray forgets it.
+if (PausedApps.IsSupported)
+{
+    using var busyProgram = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -Command \"$end = (Get-Date).AddSeconds(40); while ((Get-Date) -lt $end) { }\"") { CreateNoWindow = true, UseShellExecute = false })!;
+    try
+    {
+        (int, long) target = (busyProgram.Id, busyProgram.StartTime.ToFileTime());
+        await Task.Delay(1500);
+        async Task<double> CpuOf(int milliseconds) { busyProgram.Refresh(); double before = busyProgram.TotalProcessorTime.TotalMilliseconds; await Task.Delay(milliseconds); busyProgram.Refresh(); return busyProgram.TotalProcessorTime.TotalMilliseconds - before; }
+        double free = await CpuOf(1000);
+        using var paused = new PausedApps();
+        bool wrongTime = paused.Add([(target.Item1, target.Item2 - 1)]) == 0;
+        int count = paused.Add([target, (Environment.ProcessId, System.Diagnostics.Process.GetCurrentProcess().StartTime.ToFileTime())]);
+        await Task.Delay(200);
+        double stopped = await CpuOf(1000);
+        bool isPaused = paused.IsPaused(target.Item1, target.Item2) && !busyProgram.HasExited;
+        paused.Remove([target]);
+        double resumed = await CpuOf(1000);
+        paused.Add([target]);
+        paused.Dispose();
+        double afterClosing = await CpuOf(1000);
+        Expect($"pause: stops, goes on, and goes on when PowerTray closes ({free:N0}, {stopped:N0}, {resumed:N0}, {afterClosing:N0} ms of CPU)", free > 200 && stopped < 20 && resumed > 200 && afterClosing > 200 && isPaused && wrongTime && count == 1);
+
+        Expect("priority: read and changed", EfficiencyModeService.GetPriority(target) == 0x20 && EfficiencyModeService.SetPriority(target, 0x4000) && EfficiencyModeService.GetPriority(target) == 0x4000 && EfficiencyModeService.GetPriority((target.Item1, target.Item2 - 1)) == 0);
+    }
+    finally
+    {
+        busyProgram.Kill();
+    }
+}
+
 // The lesson finds the watts of a made-up PC, also on a noisy one; a charger stops it.
 var lessonNoise = new Random(5);
 (DrainModel? Model, int Changes) RunLesson(double pluggedAfterSeconds, double wattsPerCpu)

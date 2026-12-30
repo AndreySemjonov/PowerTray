@@ -44,6 +44,7 @@ public sealed class ProcessUsageInfo
     };
 
     public int ProcessId { get; init; }
+    public int ParentId { get; init; }
     public string Name { get; init; } = string.Empty;
     public double CpuPercent { get; init; }
     public double GpuPercent { get; init; }

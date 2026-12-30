@@ -6,9 +6,10 @@ using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-public sealed record AppRunRow(string TimeText, string DetailText, string EnergyText, string EnergyToolTip)
+public sealed record AppRunRow(string TimeText, string DetailText, string EnergyText, string EnergyToolTip, AppRun Run, bool CanShow)
 {
-    public static AppRunRow Create(AppRun run, DateTimeOffset now, LearnedDrain? learned)
+    // With the name of the run when it is a script on the page of its terminal.
+    public static AppRunRow Create(AppRun run, DateTimeOffset now, LearnedDrain? learned, string page)
     {
         DateTime start = run.Start.LocalDateTime, end = run.End.LocalDateTime;
         bool goesOn = now - run.End < TimeSpan.FromMinutes(2);
@@ -18,9 +19,11 @@ public sealed record AppRunRow(string TimeText, string DetailText, string Energy
         double? wattHours = isMeasured ? run.WattHours : learned?.WattsPerCpuPercent * run.CpuSeconds / 3600;
         return new AppRunRow(
             $"{day} {start:HH:mm} - {(goesOn ? "now" : end.ToString("HH:mm"))}",
-            $"{AppUsageRow.FormatMinutes(TimeSpan.FromSeconds(run.Seconds))}, avg {run.AveragePercent:N0}% CPU, max {run.MaxPercent:N0}%{(run.BatterySeconds > 0 ? ", on battery" : "")}",
+            $"{(run.App.Equals(page, StringComparison.OrdinalIgnoreCase) ? "" : $"{run.App}: ")}{AppUsageRow.FormatMinutes(TimeSpan.FromSeconds(run.Seconds))}, avg {run.AveragePercent:N0}% CPU, max {run.MaxPercent:N0}%{(run.BatterySeconds > 0 ? ", on battery" : "")}",
             wattHours is >= 0.05 and { } value ? $"~{value:N1} Wh" : string.Empty,
-            isMeasured ? "Estimated battery use of this run" : "What this run would use on battery");
+            isMeasured ? "Estimated battery use of this run" : "What this run would use on battery",
+            run,
+            now - run.Start < MainViewModel.UsagePeriods[^1].Length);
     }
 }
 
@@ -37,6 +40,7 @@ public sealed partial class MainViewModel
     private readonly AppCloseWatch _closeWatch = new();
     private AppTest? _appTest;
     private ICommand? _toggleAppTestCommand;
+    private ICommand? _showRunCommand;
     private string? _appHistoryApp;
     private DateTimeOffset _lastAppHistory;
     private DateTimeOffset _lastSinceUnplugged;
@@ -190,7 +194,7 @@ public sealed partial class MainViewModel
 
     private void RefreshAppProcesses(string app)
     {
-        AppProcess[] all = _processStatsService.Processes[app].OrderByDescending(process => process.CpuPercent).ThenByDescending(process => process.MemoryBytes).ToArray();
+        AppProcess[] all = _processStatsService.Processes[app].Concat(ScriptsOf(app).SelectMany(script => _processStatsService.Processes[script].Select(process => process with { Script = script }))).OrderByDescending(process => process.CpuPercent).ThenByDescending(process => process.MemoryBytes).ToArray();
         UpdateItems(AppProcesses, all.Take(ShownProcesses));
         AppProcessesText = app == ProcessUsageInfo.InterruptsName ? "Drivers answering the network, disk, screen or USB. Windows does not say which one."
             : all.Length == 0 ? "Not running now."
@@ -201,13 +205,30 @@ public sealed partial class MainViewModel
     private void RefreshAppRuns(string app, DateTimeOffset now)
     {
         LearnedDrain? learned = _processStatsService.UsageHistory.DrainModel.Learned();
-        IReadOnlyList<AppRun> runs = _processStatsService.UsageHistory.GetRuns(app);
-        AppRuns = runs.Take(ShownRuns).Select(run => AppRunRow.Create(run, now, learned)).ToArray();
+        IReadOnlyList<AppRun> runs = _processStatsService.UsageHistory.GetRuns(app, GroupsScripts);
+        AppRuns = runs.Take(ShownRuns).Select(run => AppRunRow.Create(run, now, learned, app)).ToArray();
         AppRunsText = runs.Count == 0 ? "No longer work recorded yet. A run starts when the app uses 1% CPU or more, and ends after 5 quiet minutes."
-            : $"{runs.Count} {(runs.Count == 1 ? "run" : "runs")} in the last 14 days, {AppUsageRow.FormatMinutes(TimeSpan.FromSeconds(runs.Sum(run => run.Seconds)))} together. Pauses under 5 minutes count as one run.";
+            : $"{runs.Count} {(runs.Count == 1 ? "run" : "runs")} in the last 14 days, {AppUsageRow.FormatMinutes(TimeSpan.FromSeconds(runs.Sum(run => run.Seconds)))} together. Pauses under 5 minutes count as one run. Click one to see it on the graph.";
         OnPropertyChanged(nameof(AppRuns));
         OnPropertyChanged(nameof(AppRunsText));
     }
+
+    // Whole points of the graph, in the shortest period that still holds the run.
+    public static (UsagePeriod Period, DateTimeOffset Start, DateTimeOffset End) FindOnGraph(AppRun run, DateTimeOffset now)
+    {
+        UsagePeriod period = UsagePeriods.FirstOrDefault(period => now - run.Start < period.Length - period.Slot, UsagePeriods[^1]);
+        long slot = period.Slot.Ticks;
+        return (period, new DateTimeOffset(run.Start.UtcTicks / slot * slot, TimeSpan.Zero).ToLocalTime(), new DateTimeOffset((run.End.UtcTicks / slot + 1) * slot, TimeSpan.Zero).ToLocalTime());
+    }
+
+    public ICommand ShowRunCommand => _showRunCommand ??= new RelayCommand(parameter =>
+    {
+        if (parameter is AppRunRow { CanShow: true } row && _selectedUsageApp is { } app)
+        {
+            (UsagePeriod period, DateTimeOffset start, DateTimeOffset end) = FindOnGraph(row.Run, DateTimeOffset.Now);
+            ShowUsage(period, app, (start, end));
+        }
+    });
 
     // After every refresh of the list. The two weeks change slowly and are read once a minute.
     private void RefreshAppDetails(DateTimeOffset now)
@@ -223,7 +244,7 @@ public sealed partial class MainViewModel
         if (_selectedUsageApp is { } name && (name != _appHistoryApp || (now - _lastAppHistory).Duration() >= TimeSpan.FromMinutes(1)))
         {
             AppUsageHistoryService history = _processStatsService.UsageHistory;
-            AppDetails = AppHistory.Build(history.GetSlices(now.AddDays(-AppHistory.ShownDays)), name, now, history.DrainModel);
+            AppDetails = AppHistory.Build(GroupedFor(name, history.GetSlices(now.AddDays(-AppHistory.ShownDays))), name, now, history.DrainModel);
             RefreshAppRuns(name, now);
             (_appHistoryApp, _lastAppHistory) = (name, now);
             OnPropertyChanged(nameof(AppDetails));
@@ -250,7 +271,7 @@ public sealed partial class MainViewModel
             unpluggedAt = _batteryUsageService.GetUnpluggedAtPercent();
             _lastSinceUnplugged = now;
             AppUsageHistoryService history = _processStatsService.UsageHistory;
-            string used = BatteryTimeRules.DescribeSinceUnplugged(history.GetSlices(now - AppUsageHistoryService.MinutesPeriod), now, history.DrainModel);
+            string used = BatteryTimeRules.DescribeSinceUnplugged(Grouped(history.GetSlices(now - AppUsageHistoryService.MinutesPeriod)), now, history.DrainModel);
             text = used.Length == 0 ? used : $"{(IsBackgroundRecordingEnabled ? "Since unplugged" : "Recorded since unplugged")}: {used}";
         }
 

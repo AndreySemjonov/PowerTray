@@ -63,6 +63,7 @@ public sealed class SettingsViewModel : ObservableObject
     private int _forgottenAppMinutes;
     private bool _enableChargerAlert;
     private bool _enableBatterySummary;
+    private bool _enableBatteryChangeAlert;
     private bool _enableSleepDrainAlert;
     private bool _enableWeeklyReport;
     private int _saveBatteryBelowPercent;
@@ -133,6 +134,7 @@ public sealed class SettingsViewModel : ObservableObject
         _forgottenAppMinutes = settings.ForgottenAppMinutes;
         _enableChargerAlert = settings.EnableChargerAlert;
         _enableBatterySummary = settings.EnableBatterySummary;
+        _enableBatteryChangeAlert = settings.EnableBatteryChangeAlert;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
         _enableWeeklyReport = settings.EnableWeeklyReport;
         _saveBatteryBelowPercent = settings.SaveBatteryBelowPercent;
@@ -529,6 +531,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _enableBatterySummary, value);
     }
 
+    public bool EnableBatteryChangeAlert
+    {
+        get => _enableBatteryChangeAlert;
+        set => SetProperty(ref _enableBatteryChangeAlert, value);
+    }
+
     public bool EnableSleepDrainAlert
     {
         get => _enableSleepDrainAlert;
@@ -775,6 +783,8 @@ public sealed class SettingsViewModel : ObservableObject
             LearnReminderShown = _settingsService.Current.LearnReminderShown,
             EnableChargerAlert = EnableChargerAlert,
             EnableBatterySummary = EnableBatterySummary,
+            EnableBatteryChangeAlert = EnableBatteryChangeAlert,
+            LastBatteryChange = _settingsService.Current.LastBatteryChange,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
             EnableWeeklyReport = EnableWeeklyReport,
             LastWeeklyReport = _settingsService.Current.LastWeeklyReport,

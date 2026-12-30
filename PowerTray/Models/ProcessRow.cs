@@ -40,6 +40,7 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     public IReadOnlyList<string> Apps { get; init; } = [];
     public bool IsEfficient { get; init; }
     public bool IsRemembered { get; init; }
+    public bool IsPaused { get; init; }
     public ImageSource? Icon { get; init; }
     public string Origin { get; init; } = string.Empty;
     public string FileName { get; init; } = string.Empty;
@@ -64,7 +65,7 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     public MediaBrush NetworkHeat => HeatOf(Network ?? 0, Math.Max(0.1, Totals.Network ?? 0));
 
     // For screen readers.
-    public string Label => $"{Name} {CountText}, {WattsText}, CPU {CpuText}, GPU {GpuText}, {MemoryText}, disk {DiskText}{(Network is null ? "" : $", network {NetworkText}")}";
+    public string Label => $"{Name} {CountText}{(IsPaused ? ", paused" : "")}, {WattsText}, CPU {CpuText}, GPU {GpuText}, {MemoryText}, disk {DiskText}{(Network is null ? "" : $", network {NetworkText}")}";
 
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
@@ -73,6 +74,7 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
         Origin.Length > 0 ? $"Started by {Origin}" : null,
         ScriptCount > 0 ? $"With {ScriptCount} {(ScriptCount == 1 ? "script" : "scripts")} started in it" : null,
         TimeText.Length > 0 ? $"Closing it now: about {AppUsageRow.FormatMinutes(ExtraTime)} more on battery" : null,
+        IsPaused ? "Paused: it does nothing until you continue it" : null,
         IsRemembered ? "Runs in Efficiency mode on battery" : IsEfficient ? "Runs in Efficiency mode" : null,
         IsHardware ? "Drivers answering the network, disk, screen or USB" : IsProcess ? null : "Double-click for its history. Right-click for more."
     }.Where(line => line is not null));

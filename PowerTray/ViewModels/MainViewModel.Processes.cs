@@ -26,9 +26,9 @@ public sealed partial class MainViewModel
     // Only while closing apps gains time, so not on the charger.
     public bool IsTimeColumnVisible { get; private set; }
     public bool ShowWattsColumn => _settingsService.Current.ShowWattsColumn;
-    public bool ShowGpuColumn => _settingsService.Current.ShowGpuColumn;
+    public bool ShowGpuColumn => _settingsService.Current.ShowGpuColumn && !IsProcessDetailsOpen;
     public bool ShowMemoryColumn => _settingsService.Current.ShowMemoryColumn;
-    public bool ShowDiskColumn => _settingsService.Current.ShowDiskColumn;
+    public bool ShowDiskColumn => _settingsService.Current.ShowDiskColumn && !IsProcessDetailsOpen;
     // Not without the helper service.
     public bool IsNetworkColumnVisible { get; private set; }
     private bool GroupsScripts => _settingsService.Current.GroupScripts;
@@ -53,6 +53,7 @@ public sealed partial class MainViewModel
             if (SetProperty(ref _selectedProcess, value))
             {
                 NotifySelectedProcessChanged();
+                RefreshProcessDetails();
             }
         }
     }
@@ -99,29 +100,10 @@ public sealed partial class MainViewModel
 
     public ICommand SlowProcessCommand => _slowProcessCommand ??= new RelayCommand(() =>
     {
-        if (SelectedProcess?.Row is not { } row || row.ToApp() is not { CanSlow: true } app)
+        if (SelectedProcess?.Row.ToApp() is { CanSlow: true } app)
         {
-            return;
+            ToggleSlowCommand.Execute(app);
         }
-
-        ToggleSlowCommand.Execute(app);
-        // The scripts started in it do the same as the app.
-        bool isOn = _efficiencyMode.IsOn(row.Name);
-        foreach (string script in row.Apps.Where(name => name != row.Name && !ProcessUsageInfo.IsSystemName(name) && _efficiencyMode.IsOn(name) != isOn && !IsSlowedOnBattery(name)))
-        {
-            if (isOn && WhyNotSlowDown(script) is null)
-            {
-                _slowedByHand.Add(script);
-                SlowDown(script);
-            }
-            else if (!isOn && _slowedByHand.Remove(script))
-            {
-                _efficiencyMode.Restore(script);
-                _slowedAt.Remove(script);
-            }
-        }
-
-        RefreshProcesses();
     });
 
     // Ends one process, or every process of an app. The window asks first.
@@ -132,9 +114,7 @@ public sealed partial class MainViewModel
             return;
         }
 
-        EndProcesses(row.Name, row.IsProcess ? [(row.ProcessId, row.StartFileTime)]
-            : ProcessRows.Group(_processStatsService.Usage, GroupsScripts).Where(app => app.Key.Equals(row.Name, StringComparison.OrdinalIgnoreCase)).SelectMany(app => app)
-                .Where(process => process.Started != default).Select(process => (process.ProcessId, process.Started.ToFileTime())).ToArray());
+        EndProcesses(row.Name, ProcessesOf(row));
     }
 
     private void EndProcesses(string name, IReadOnlyList<(int Id, long StartFileTime)> processes)
@@ -163,7 +143,7 @@ public sealed partial class MainViewModel
             : GetAppCosts(now).Where(cost => !ProcessUsageInfo.IsSystemName(cost.Key)).ToDictionary(cost => cost.Key, cost => cost.Value.Time, StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
         IsTimeColumnVisible = extraTimes.Count > 0;
-        IsNetworkColumnVisible = _settingsService.Current.ShowNetworkColumn && usage.Any(process => process.NetworkSpeed.HasValue);
+        IsNetworkColumnVisible = _settingsService.Current.ShowNetworkColumn && !IsProcessDetailsOpen && usage.Any(process => process.NetworkSpeed.HasValue);
         bool isSortVisible = _processSort switch
         {
             ProcessColumn.Watts => ShowWattsColumn,
@@ -176,8 +156,14 @@ public sealed partial class MainViewModel
         };
         ProcessColumn sort = isSortVisible ? _processSort : ProcessColumn.Cpu;
         IReadOnlyList<ProcessRow> rows = ProcessRows.Build(usage, wattsOf, extraTimes, sort, _isProcessSortAscending, ProcessFilter, _expandedApps, _processesCpuPercent, GroupsScripts);
+        if (_pausedApps.Count > 0)
+        {
+            _pausedApps.Keep(usage.Where(process => process.Started != default).Select(process => (process.ProcessId, process.Started.ToFileTime())).ToHashSet());
+        }
+
         SyncItems(Processes, rows.Select(row => row with
         {
+            IsPaused = _pausedApps.Count > 0 && ProcessesOf(row).Any(process => _pausedApps.IsPaused(process.Id, process.StartFileTime)),
             Icon = _icons.Find(row.Name),
             IsEfficient = _efficiencyMode.IsOn(row.Name),
             IsRemembered = IsSlowedOnBattery(row.Name),
@@ -196,6 +182,7 @@ public sealed partial class MainViewModel
         }
 
         NotifySelectedProcessChanged();
+        RefreshProcessDetails();
         _ = LoadIconsAsync(usage);
     }
 
@@ -236,7 +223,7 @@ public sealed partial class MainViewModel
 
     private void NotifySelectedProcessChanged()
     {
-        foreach (string property in new[] { nameof(CanEndSelected), nameof(CanSlowSelected), nameof(CanShowSelected), nameof(SlowSelectedText) })
+        foreach (string property in new[] { nameof(CanEndSelected), nameof(CanSlowSelected), nameof(CanShowSelected), nameof(SlowSelectedText), nameof(CanPauseSelected), nameof(PauseSelectedText) })
         {
             OnPropertyChanged(property);
         }

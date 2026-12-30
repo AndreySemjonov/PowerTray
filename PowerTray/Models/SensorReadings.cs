@@ -6,6 +6,8 @@ public sealed class SensorReadings
     public string Status { get; init; } = "HWiNFO shared memory not available";
     public double? CpuUsagePercent { get; init; }
     public double? CpuTemperatureCelsius { get; init; }
+    // Null when the source does not tell.
+    public bool? IsCpuSlowedByHeat { get; init; }
     public double? CpuPackagePowerWatts { get; init; }
     public double? GpuUsagePercent { get; init; }
     public double? BatteryPowerWatts { get; init; }

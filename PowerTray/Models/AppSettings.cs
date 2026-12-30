@@ -80,6 +80,8 @@ public sealed class AppSettings
     public bool EnableSleepDrainAlert { get; set; } = true;
     public bool EnableWeeklyReport { get; set; } = true;
     public DateTimeOffset? LastWeeklyReport { get; set; }
+    public bool EnableBatteryChangeAlert { get; set; } = true;
+    public DateTimeOffset? LastBatteryChange { get; set; }
     // Off, because it goes online.
     public bool EnableUpdateCheck { get; set; }
     public DateTimeOffset? LastUpdateCheck { get; set; }

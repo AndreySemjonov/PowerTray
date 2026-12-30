@@ -53,6 +53,16 @@ public sealed class EfficiencyModeService
 
     public static bool CanChange(IReadOnlyList<(int Id, long StartFileTime)> processes) => processes.Any(process => WithProcess(process, _ => true));
 
+    // 0 when Windows does not tell.
+    public static uint GetPriority((int Id, long StartFileTime) process)
+    {
+        uint priority = 0;
+        WithProcess(process, handle => (priority = GetPriorityClass(handle)) > 0, ProcessQueryLimitedInformation);
+        return priority;
+    }
+
+    public static bool SetPriority((int Id, long StartFileTime) process, uint priority) => WithProcess(process, handle => SetPriorityClass(handle, priority));
+
     private static bool IsSame(string left, string right) => left.Equals(right, StringComparison.OrdinalIgnoreCase);
 
     private void TurnOn(string app, (int Id, long StartFileTime) process, uint? inherited) => WithProcess(process, handle =>
@@ -74,9 +84,9 @@ public sealed class EfficiencyModeService
         _changed.Remove(process);
     }
 
-    private static bool WithProcess((int Id, long StartFileTime) process, Func<IntPtr, bool> action)
+    private static bool WithProcess((int Id, long StartFileTime) process, Func<IntPtr, bool> action, int access = ProcessSetInformation | ProcessQueryLimitedInformation)
     {
-        IntPtr handle = OpenProcess(ProcessSetInformation | ProcessQueryLimitedInformation, false, process.Id);
+        IntPtr handle = OpenProcess(access, false, process.Id);
         if (handle == IntPtr.Zero)
         {
             return false;

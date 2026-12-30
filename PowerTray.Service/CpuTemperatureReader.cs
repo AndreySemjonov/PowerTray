@@ -1,4 +1,3 @@
-using System.Globalization;
 using LibreHardwareMonitor.PawnIo;
 using PowerTray.Models;
 using PowerTray.Services;
@@ -17,7 +16,7 @@ internal static class CpuTemperatureReader
             return registers.ReadMsr(CpuTemperature.TemperatureTargetRegister, out ulong target) &&
                 registers.ReadMsr(CpuTemperature.PackageThermalStatusRegister, out ulong status) &&
                 CpuTemperature.FromRegisters(target, status) is { } degrees
-                    ? new CommandResult { Success = true, StandardOutput = degrees.ToString(CultureInfo.InvariantCulture) }
+                    ? new CommandResult { Success = true, StandardOutput = CpuTemperature.Format(degrees, CpuTemperature.IsSlowedByHeat(status)) }
                     : new CommandResult { Success = false, ExitCode = -1, Message = "needs an Intel processor and the PawnIO driver" };
         }
         finally

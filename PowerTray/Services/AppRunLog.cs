@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace PowerTray.Services;
 
 // One stretch of time in which an app was busy, short pauses included. CPU is stored as percent x seconds, like in UsageSlice.
-public sealed record AppRun(string App, DateTimeOffset Start, double Seconds, double CpuSeconds, double MaxPercent, double BatterySeconds, double WattHours)
+public sealed record AppRun(string App, DateTimeOffset Start, double Seconds, double CpuSeconds, double MaxPercent, double BatterySeconds, double WattHours, string? Starter = null)
 {
     [JsonIgnore]
     public DateTimeOffset End => Start.AddSeconds(Seconds);
@@ -65,15 +65,16 @@ public sealed class AppRunLog(string path)
                 CpuSeconds = run.CpuSeconds + cpuSeconds,
                 MaxPercent = Math.Max(run.MaxPercent, percent),
                 BatterySeconds = run.BatterySeconds + (minute.OnBattery ? minute.Seconds : 0),
-                WattHours = run.WattHours + cpuWattHours * cpuSeconds / allCpuSeconds
+                WattHours = run.WattHours + cpuWattHours * cpuSeconds / allCpuSeconds,
+                Starter = minute.Starters?.GetValueOrDefault(app) ?? run.Starter
             };
         }
     }
 
     // Newest first, the one still going on included.
-    public IReadOnlyList<AppRun> Of(string app) => _done
+    public IReadOnlyList<AppRun> Of(string app, bool isGrouped = false) => _done
         .Concat(_open.Values.Where(run => run.CpuSeconds >= SmallestCpuSeconds && !IsKnown(run)))
-        .Where(run => run.App.Equals(app, StringComparison.OrdinalIgnoreCase))
+        .Where(run => run.App.Equals(app, StringComparison.OrdinalIgnoreCase) || (isGrouped && app.Equals(run.Starter, StringComparison.OrdinalIgnoreCase)))
         .OrderByDescending(run => run.Start)
         .ToArray();
 

@@ -12,6 +12,7 @@ public sealed class SensorSample
     // Of every processor by itself.
     public IReadOnlyList<double> CorePercents { get; init; } = [];
     public double? CpuTemperatureCelsius { get; init; }
+    public bool? IsCpuSlowedByHeat { get; init; }
     public double? CpuPackagePowerWatts { get; init; }
     public double? BatteryPowerWatts { get; init; }
     public bool IsPluggedIn { get; init; }
