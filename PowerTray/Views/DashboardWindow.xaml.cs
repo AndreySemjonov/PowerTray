@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using PowerTray.Models;
 using PowerTray.ViewModels;
@@ -51,7 +52,13 @@ public partial class DashboardWindow : Window
     }
 
     // Minimized nobody sees it, so the graphs and the quick readings stop.
-    private void UpdateDashboardVisible() => _viewModel.IsDashboardVisible = IsVisible && WindowState != WindowState.Minimized;
+    private void UpdateDashboardVisible()
+    {
+        bool isVisible = IsVisible && WindowState != WindowState.Minimized;
+        // Without the graphics card the moving graphs take half a processor core.
+        RenderOptions.ProcessRenderMode = isVisible ? RenderMode.Default : RenderMode.SoftwareOnly;
+        _viewModel.IsDashboardVisible = isVisible;
+    }
 
     private void ViewModel_AppTestStarted(object? sender, EventArgs e)
     {

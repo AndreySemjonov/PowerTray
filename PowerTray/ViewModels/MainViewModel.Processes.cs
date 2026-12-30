@@ -232,10 +232,10 @@ public sealed partial class MainViewModel
     // Unlike UpdateItems the lines keep their item when they change places, so the chosen app stays chosen.
     public static void SyncItems<T>(ObservableCollection<RowItem<T>> items, IReadOnlyList<T> rows, Func<T, string> keyOf)
     {
-        var wanted = rows.Select(keyOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> wanted = rows.Select((row, i) => (Key: keyOf(row), Index: i)).ToDictionary(row => row.Key, row => row.Index, StringComparer.OrdinalIgnoreCase);
         for (int i = items.Count - 1; i >= 0; i--)
         {
-            if (!wanted.Contains(keyOf(items[i].Row)))
+            if (!wanted.ContainsKey(keyOf(items[i].Row)))
             {
                 items.RemoveAt(i);
             }
@@ -248,6 +248,12 @@ public sealed partial class MainViewModel
             {
                 items.Insert(i, new RowItem<T>(rows[i]));
                 continue;
+            }
+
+            // One that dropped goes down itself, instead of all below it going up.
+            if (!ReferenceEquals(items[i], item) && ReferenceEquals(items[i + 1], item))
+            {
+                items.Move(i, Math.Min(wanted[keyOf(items[i].Row)], items.Count - 1));
             }
 
             if (!ReferenceEquals(items[i], item))

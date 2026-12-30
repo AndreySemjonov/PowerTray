@@ -105,9 +105,9 @@ public sealed class LiveGraphControl : FrameworkElement
         return delay < ShortestDelay ? ShortestDelay : delay > LongestDelay ? LongestDelay : delay;
     }
 
-    // About one screen pixel per picture; more would cost power and look the same.
-    public static int FramesPerSecond(double pixelsPerSecond, bool savesPower) =>
-        (int)Math.Clamp(Math.Ceiling(pixelsPerSecond * 2), 4, savesPower ? 15 : 30);
+    // One picture per screen pixel; more would cost power and look the same.
+    public static int FramesPerSecond(double screenPixelsPerSecond, bool savesPower) =>
+        (int)Math.Clamp(Math.Ceiling(screenPixelsPerSecond), 4, savesPower ? 15 : 30);
 
     private double PixelsPerSecond => ActualWidth / Period.TotalSeconds;
 
@@ -147,7 +147,7 @@ public sealed class LiveGraphControl : FrameworkElement
         }
 
         var glide = new DoubleAnimation(0, -speed * GlideTime.TotalSeconds, GlideTime);
-        Timeline.SetDesiredFrameRate(glide, FramesPerSecond(speed, SavesPower));
+        Timeline.SetDesiredFrameRate(glide, FramesPerSecond(speed * scale, SavesPower));
         _glide.BeginAnimation(TranslateTransform.XProperty, glide);
     }
 

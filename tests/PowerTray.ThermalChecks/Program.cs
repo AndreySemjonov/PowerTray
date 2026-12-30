@@ -597,6 +597,7 @@ Expect("processes: the disk column adds up an app, and sorts", Rows(ProcessColum
 Expect("processes: every column sorts, and turns around", Rows(ProcessColumn.Memory)[0].Name == "Small" && Rows(ProcessColumn.Time)[0].Name == "Small" && Rows(ProcessColumn.Cpu, isAscending: true)[0].Name == "Small" && Rows(ProcessColumn.Name, isAscending: true)[0].Name == "Big");
 Expect("processes: an open app shows its own below it, by the same column", Rows(expanded: "Big").Select(row => row.ProcessId).SequenceEqual([0, 21, 20, 0, 0]) && Rows(expanded: "Small").Count == 3);
 Expect("processes: the filter finds names and numbers", Rows(filter: " sma").Single().Name == "Small" && Rows(filter: "21").Select(row => (row.Name, row.ProcessId)).SequenceEqual([("Big", 0), ("Big", 21)]) && Rows(filter: "nothing").Count == 0);
+Expect("processes: apps that do next to nothing stay in place, a busy one does not", ProcessRows.Build([Process("Alpha", 41, 0.01), Process("Beta", 42, 0.09), Process("Busy", 43, 3)], (_, _) => 0, gains, ProcessColumn.Watts, false, "", new HashSet<string>(), 20).Select(row => row.Name).SequenceEqual(["Busy", "Alpha", "Beta"]));
 ProcessUsageInfo[] online = [new() { Name = "Sync", ProcessId = 31, NetworkSpeed = 2.5, Started = DateTime.Today }, new() { Name = "Sync", ProcessId = 32, NetworkSpeed = 0.5, Started = DateTime.Today }, new() { Name = "Mail", ProcessId = 33, NetworkSpeed = 0.02, Started = DateTime.Today }, new() { Name = "Idle", ProcessId = 34, NetworkSpeed = 0, Started = DateTime.Today }];
 IReadOnlyList<ProcessRow> byNetwork = ProcessRows.Build(online, CpuWatts.OfApp(null, 0.5, null), new Dictionary<string, TimeSpan>(), ProcessColumn.Network, false, "", new HashSet<string>(), 0);
 Expect("processes: the network column adds up an app, and sorts", byNetwork.Select(row => row.NetworkText).SequenceEqual([$"{3.0:N1} MB/s", "20 KB/s", "0 KB/s"]) && byNetwork[0].Totals.Network is > 3.01 and < 3.03 && Rows()[0].Network is null && Rows()[0].NetworkText == "");
@@ -612,6 +613,20 @@ PowerTray.ViewModels.MainViewModel.SyncItems(items, Rows(), row => row.Key);
 PowerTray.ViewModels.RowItem<ProcessRow> small = items[2];
 PowerTray.ViewModels.MainViewModel.SyncItems(items, Rows(ProcessColumn.Memory, expanded: "Big"), row => row.Key);
 Expect("processes: a line keeps its item when it moves", items[0] == small && items.Select(item => item.Row.Key).SequenceEqual(Rows(ProcessColumn.Memory, expanded: "Big").Select(row => row.Key)));
+var letters = new System.Collections.ObjectModel.ObservableCollection<PowerTray.ViewModels.RowItem<string>>();
+int letterMoves = 0;
+int MovesTo(string order)
+{
+    letterMoves = 0;
+    PowerTray.ViewModels.MainViewModel.SyncItems(letters, order.Select(letter => letter.ToString()).ToArray(), row => row);
+    return string.Concat(letters.Select(item => item.Row)) == order ? letterMoves : -1;
+}
+
+MovesTo("ABCDEFGH");
+letters.CollectionChanged += (_, _) => letterMoves++;
+var shuffle = new Random(1);
+Expect("processes: one app that drops or climbs is one move, and any order comes out right", MovesTo("BCDEFGHA") == 1 && MovesTo("ABCDEFGH") == 1 && MovesTo("ACDEBFGH") == 1 && MovesTo("ACDEBFGH") == 0
+    && Enumerable.Range(0, 500).All(_ => MovesTo(string.Concat("ABCDEFGHIJKL".OrderBy(_ => shuffle.Next()).Take(shuffle.Next(13)))) >= 0));
 using (var victim = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 60 127.0.0.1") { CreateNoWindow = true, RedirectStandardOutput = true })!)
 {
     long started = victim.StartTime.ToFileTime();
@@ -722,7 +737,7 @@ Expect("cores: Windows tells every one", ProcessReader.ReadProcessorTicks().Leng
 
 GraphPoint[] Every(double seconds, int count) => Enumerable.Range(0, count).Select(i => new GraphPoint(minute0.AddSeconds(i * seconds), i % 7)).ToArray();
 Expect("graphs: the newest reading waits a little longer than the time between readings", LiveGraphControl.DelayFor(Every(2, 20)) == TimeSpan.FromSeconds(3) && LiveGraphControl.DelayFor([]) == TimeSpan.FromSeconds(1.2) && LiveGraphControl.DelayFor(Every(60, 5)) == TimeSpan.FromSeconds(6));
-Expect("graphs: small ones and those on battery need fewer pictures", LiveGraphControl.FramesPerSecond(1, false) == 4 && LiveGraphControl.FramesPerSecond(12, false) == 24 && LiveGraphControl.FramesPerSecond(12, true) == 15);
+Expect("graphs: small ones and those on battery need fewer pictures", LiveGraphControl.FramesPerSecond(1, false) == 4 && LiveGraphControl.FramesPerSecond(16.5, false) == 17 && LiveGraphControl.FramesPerSecond(16.5, true) == 15 && LiveGraphControl.FramesPerSecond(99, false) == 30);
 IReadOnlyList<GraphPoint> thin = LiveGraphControl.Thin(Every(1, 100), TimeSpan.FromSeconds(10));
 Expect("graphs: fewer points keep every peak and the pauses", thin.Count is >= 10 and <= 11 && thin.Skip(1).SkipLast(1).All(point => point.Value == 6)
     && LiveGraphControl.Thin([.. Every(1, 10), new(minute0.AddSeconds(10), null), .. Every(1, 30).Skip(11)], TimeSpan.FromSeconds(100)).Count(point => point.Value is null) == 1);

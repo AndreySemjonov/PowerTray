@@ -158,7 +158,8 @@ public static class ProcessRows
         };
 
         return (isAscending ? items.OrderBy(Value) : items.OrderByDescending(Value))
-            .ThenByDescending(item => column == ProcessColumn.Cpu ? 0 : Math.Round(rowOf(item).Cpu, 1))
+            // Whole percents: the many apps that do next to nothing would swap places all the time.
+            .ThenByDescending(item => column == ProcessColumn.Cpu ? 0 : Math.Round(rowOf(item).Cpu))
             .ThenBy(item => rowOf(item).Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => rowOf(item).ProcessId);
     }

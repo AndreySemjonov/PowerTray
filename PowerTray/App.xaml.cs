@@ -50,7 +50,7 @@ public partial class App : System.Windows.Application
         }
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        // Drawing these small windows on the graphics card loads over 100 MB of driver and uses no less CPU.
+        // The graphics card costs about 80 MB more memory, so only the dashboard with its moving graphs uses it, while it is open.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         base.OnStartup(e);
         AppDomain.CurrentDomain.UnhandledException += (_, args) => LogService.Error($"PowerTray crashed.{Environment.NewLine}{args.ExceptionObject}");
