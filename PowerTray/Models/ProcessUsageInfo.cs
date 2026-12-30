@@ -51,9 +51,13 @@ public sealed class ProcessUsageInfo
     public long MemoryBytes { get; init; }
     // Read and written, in megabytes per second.
     public double DiskSpeed { get; init; }
+    // Sent and received, in megabytes per second. Only the helper service can tell.
+    public double? NetworkSpeed { get; init; }
     public DateTime Started { get; init; }
     // The programs that started it, first one first.
     public string Origin { get; init; } = string.Empty;
+    // For PowerShell, Python, Node.js and so on: the terminal, editor or other app it was started in. Empty for all others.
+    public string Starter { get; init; } = string.Empty;
     public double EstimatedEnergyImpact { get; init; }
     public double EstimatedEnergyImpactBarPercent { get; init; }
     public double EstimatedEnergyPercent { get; init; }

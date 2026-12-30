@@ -233,8 +233,10 @@ public sealed partial class MainViewModel
     private static IReadOnlyList<UsagePeakInfo> BuildUsagePeaks(
         IReadOnlyList<SensorSample?> samples,
         Func<SensorSample, double?> valueSelector,
-        Func<SensorSample, string?> processSelector,
-        bool includeProcessName)
+        Func<SensorSample, string?>? processSelector,
+        double highest = 100,
+        string format = "N0",
+        string unit = "%")
     {
         DateTimeOffset now = DateTimeOffset.Now;
         var values = samples
@@ -249,7 +251,7 @@ public sealed partial class MainViewModel
             {
                 item.Sample,
                 item.Index,
-                Value = Math.Clamp(item.Value!.Value, 0, 100)
+                Value = Math.Clamp(item.Value!.Value, 0, highest)
             })
             .ToArray();
 
@@ -315,7 +317,9 @@ public sealed partial class MainViewModel
                 Index = item.Index,
                 Timestamp = item.Sample.Timestamp,
                 Value = item.Value,
-                ProcessName = includeProcessName ? processSelector(item.Sample) : null,
+                ProcessName = processSelector?.Invoke(item.Sample),
+                ValueFormat = format,
+                ValueUnit = unit,
                 TimeAgoText = FormatTimeAgo(now - item.Sample.Timestamp)
             })
             .ToArray();
@@ -326,8 +330,7 @@ public sealed partial class MainViewModel
         IReadOnlyList<UsagePeakInfo> peaks = BuildUsagePeaks(
             samples,
             sample => sample.BatteryPowerWatts is < -0.1 ? Math.Abs(sample.BatteryPowerWatts.Value) : 0,
-            sample => sample.TopCpuProcessName,
-            includeProcessName: true);
+            sample => sample.TopCpuProcessName);
 
         return peaks
             .Where(peak => peak.Value > 0.1)
@@ -486,18 +489,6 @@ public sealed partial class MainViewModel
 
             current.Clear();
         }
-    }
-
-    private static string FormatMaxPercent(IEnumerable<double?> values)
-    {
-        double[] visible = values.Where(v => v.HasValue).Select(v => v!.Value).ToArray();
-        return visible.Length == 0 ? "--" : $"{visible.Max():N0}%";
-    }
-
-    private static string FormatAveragePercent(IEnumerable<double?> values)
-    {
-        double[] visible = values.Where(v => v.HasValue).Select(v => v!.Value).ToArray();
-        return visible.Length == 0 ? "--" : $"{visible.Average():N0}%";
     }
 
     private static string FormatAverageWatts(double? watts) => watts is { } value ? $"{value:N1} W" : "--";

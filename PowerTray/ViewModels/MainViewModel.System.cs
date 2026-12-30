@@ -37,7 +37,8 @@ public sealed partial class MainViewModel
     public string SwitchSelectedToolTip => _systemView == SystemView.Startup
         ? "From the next sign-in on. Apps for everyone and from the Store can only be switched in Windows settings."
         : "Windows asks for an administrator. Some services cannot be stopped or started.";
-    public string OpenInWindowsText => _systemView == SystemView.Startup ? "Windows settings" : "Windows services";
+    public string OpenInWindowsText => _systemView != SystemView.Startup ? "Windows services" : IsTaskSelected ? "Task Scheduler" : "Windows settings";
+    private bool IsTaskSelected => _systemView == SystemView.Startup && SelectedSystemRow?.Row.First == ScheduledTasks.Source;
 
     public int SystemViewIndex
     {
@@ -115,13 +116,30 @@ public sealed partial class MainViewModel
     {
         try
         {
-            Process.Start(new ProcessStartInfo(_systemView == SystemView.Startup ? "ms-settings:startupapps" : "services.msc") { UseShellExecute = true })?.Dispose();
+            Process.Start(new ProcessStartInfo(_systemView != SystemView.Startup ? "services.msc" : IsTaskSelected ? "taskschd.msc" : "ms-settings:startupapps") { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) // Also when the administrator question is answered with No.
         {
             StatusMessage = ex.Message;
         }
     });
+
+    // The file behind a line, or null when Windows does not tell or it is gone.
+    public static string? FindFile(SystemRow row)
+    {
+        string? path = row.FilePath.Length > 0 ? row.FilePath : row.ProcessId > 0 ? ProcessReader.ReadImagePath(row.ProcessId) : null;
+        return File.Exists(path) ? path : null;
+    }
+
+    public bool CanShowProcess(int processId) => ShowTopDrain && _processStatsService.FindName(processId) is not null;
+
+    // On the Live tab: the app with only this process below it.
+    public void ShowProcess(int processId)
+    {
+        ShowPage(DashboardPage.Live);
+        ProcessFilter = processId.ToString();
+        SelectedProcess = Processes.FirstOrDefault(item => item.Row.ProcessId == processId) ?? Processes.FirstOrDefault();
+    }
 
     // Switches a startup app, or starts or stops a service. The window asks first where that can hurt.
     public async Task SwitchSystemRowAsync(SystemRow row)
@@ -213,6 +231,7 @@ public sealed partial class MainViewModel
                 _processStatsService.FindName(Path.GetFileNameWithoutExtension(app.Path)) is { } name && cpu.Contains(name) ? CpuText(cpu[name].Sum()) : string.Empty, app.IsOn ? "On" : "Off", app.IsOn)
             {
                 Icon = app.Path.Length > 0 ? _icons.FindFile(app.Path) : null,
+                FilePath = app.Path,
                 Action = !app.CanSwitch ? string.Empty : app.IsOn ? "Turn off" : "Turn on"
             }).ToArray();
         return (rows, $"{rows.Count(row => row.IsOn)} of {rows.Length} start when you sign in");
@@ -226,6 +245,7 @@ public sealed partial class MainViewModel
             .Select(service => new SystemRow(service.Id, service.Name, service.Id == service.Name ? string.Empty : service.Id, service.Start, service.ProcessId > 0 ? service.ProcessId.ToString() : string.Empty,
                 processes.TryGetValue(service.ProcessId, out ProcessUsageInfo? process) ? CpuText(process.CpuPercent) : string.Empty, service.StateText, service.IsRunning)
             {
+                ProcessId = service.ProcessId,
                 Action = service.CanStop ? "Stop" : service.CanStart ? "Start" : string.Empty
             }).ToArray();
         return (rows, $"{rows.Count(row => row.IsOn)} of {rows.Length} are running");
@@ -240,7 +260,7 @@ public sealed partial class MainViewModel
                 string name = processes.TryGetValue(connection.ProcessId, out ProcessUsageInfo? process) ? process.Name : connection.ProcessId == 4 ? "System" : "Unknown";
                 string place = connection.IsWaiting ? System.Net.IPAddress.IsLoopback(connection.Local.Address) ? "Only this PC" : "Any" : TcpConnections.PlaceOf(connection.Remote.Address);
                 return (connection, new SystemRow($"{connection.ProcessId} {connection.Local} {connection.Remote}", name, $"PID {connection.ProcessId}", connection.IsWaiting ? string.Empty : connection.Remote.ToString(), place,
-                    connection.Local.Port.ToString(), connection.StateText, connection.IsConnected) { Icon = _icons.Find(name) });
+                    connection.Local.Port.ToString(), connection.StateText, connection.IsConnected) { Icon = _icons.Find(name), ProcessId = connection.ProcessId });
             })
             // Two sockets can wait at the same address.
             .DistinctBy(item => item.Item2.Key)
@@ -270,7 +290,7 @@ public sealed partial class MainViewModel
             _ => ["App", "Other side", "Where", "Port here", "Status"]
         };
         SystemHeaders = Enum.GetValues<SystemColumn>().ToDictionary(column => column.ToString(), column => names[(int)column] + (column != _systemSort ? "" : _isSystemSortAscending ? " ↑" : " ↓"));
-        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(OpenInWindowsText) })
+        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions) })
         {
             OnPropertyChanged(property);
         }
@@ -280,7 +300,7 @@ public sealed partial class MainViewModel
 
     private void NotifySystemSelectionChanged()
     {
-        foreach (string property in new[] { nameof(CanSwitchSelected), nameof(SwitchSelectedText), nameof(SwitchSelectedToolTip) })
+        foreach (string property in new[] { nameof(OpenInWindowsText), nameof(CanSwitchSelected), nameof(SwitchSelectedText), nameof(SwitchSelectedToolTip) })
         {
             OnPropertyChanged(property);
         }

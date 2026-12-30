@@ -483,6 +483,7 @@
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem">
                                     <Setter Property="AutomationProperties.Name" Value="{Binding Row.Label}" />
+                                    <EventSetter Event="ContextMenuOpening" Handler="SystemRow_ContextMenuOpening" />
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="ListBoxItem">
@@ -645,7 +646,7 @@
                                 <TextBlock Text="{Binding SelectedLiveCard.Row.Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding SelectedLiveCard.Row.ValueText}" Foreground="{Binding BorderBrush, ElementName=LargeGraph}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0" />
                                 <TextBlock Text="{Binding CoreScaleText}" Visibility="{Binding AreCoresVisible, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="12,2,0,0" />
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0" Visibility="{Binding HasCardDetails, Converter={StaticResource Vis}}">
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0">
                                     <Hyperlink Command="{Binding ShowCardDetailsCommand}" Foreground="{DynamicResource AccentBrush}" TextDecorations="None" ToolTip="Earlier times, and what was busy then.">Details</Hyperlink>
                                 </TextBlock>
                                 <ListBox DockPanel.Dock="Right" Style="{StaticResource SegmentListStyle}" SelectedIndex="{Binding LivePeriodIndex}" VerticalAlignment="Center" AutomationProperties.Name="Time shown">
@@ -748,6 +749,7 @@
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="76" Content="{Binding ProcessHeaders[Gpu]}" CommandParameter="Gpu" Visibility="{Binding ShowGpuColumn, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="90" Content="{Binding ProcessHeaders[Memory]}" CommandParameter="Memory" ToolTip="What only this app uses. The total also counts Windows itself." Visibility="{Binding ShowMemoryColumn, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="90" Content="{Binding ProcessHeaders[Disk]}" CommandParameter="Disk" ToolTip="What it reads from and writes to the disks right now." Visibility="{Binding ShowDiskColumn, Converter={StaticResource Vis}}" />
+                                <Button Style="{StaticResource ColumnHeaderStyle}" Width="90" Content="{Binding ProcessHeaders[Network]}" CommandParameter="Network" ToolTip="What it sends and receives right now, also inside this PC." Visibility="{Binding IsNetworkColumnVisible, Converter={StaticResource Vis}}" />
                             </StackPanel>
                             <Button Style="{StaticResource ColumnHeaderStyle}" HorizontalAlignment="Left" Padding="46,0,8,0" Content="{Binding ProcessHeaders[Name]}" CommandParameter="Name" />
                         </DockPanel>
@@ -797,6 +799,9 @@
                                             </Border>
                                             <Border Style="{StaticResource HeatCellStyle}" Width="90" Background="{Binding Row.DiskHeat}" Visibility="{Binding DataContext.ShowDiskColumn, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Vis}}">
                                                 <TextBlock Text="{Binding Row.DiskText}" FontSize="12" />
+                                            </Border>
+                                            <Border Style="{StaticResource HeatCellStyle}" Width="90" Background="{Binding Row.NetworkHeat}" Visibility="{Binding DataContext.IsNetworkColumnVisible, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Vis}}">
+                                                <TextBlock Text="{Binding Row.NetworkText}" FontSize="12" />
                                             </Border>
                                         </StackPanel>
                                         <Button x:Name="Chevron" Style="{StaticResource ChevronStyle}" Command="{Binding DataContext.ExpandProcessCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding Row}" />
@@ -1225,26 +1230,14 @@
                             <RowDefinition Height="20" />
                         </Grid.RowDefinitions>
                         <DockPanel LastChildFill="False">
-                            <TextBlock FontSize="15" FontWeight="SemiBold" VerticalAlignment="Top">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Text" Value="CPU use" />
-                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsGpuView}" Value="True">
-                                                <Setter Property="Text" Value="GPU use" />
-                                                <Setter Property="Foreground" Value="{DynamicResource GpuAccentBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                            <ListBox VerticalAlignment="Top" ItemsSource="{Binding UsageGraphs}" SelectedItem="{Binding SelectedUsageGraph}" AutomationProperties.Name="Graph" Style="{StaticResource SegmentListStyle}" />
                             <TextBlock Text="{Binding UsageRangeText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" Margin="10,4,0,0" VerticalAlignment="Top" />
                             <ListBox DockPanel.Dock="Right" VerticalAlignment="Top" ItemsSource="{Binding UsagePeriods}" SelectedItem="{Binding SelectedUsagePeriod}" AutomationProperties.Name="Graph period" Style="{StaticResource SegmentListStyle}" />
                         </DockPanel>
 
-                        <controls:UsageDetailGraphControl Grid.Row="1" Visibility="{Binding IsCpuGraphVisible, Converter={StaticResource Vis}}"
-                                                          Values="{Binding UsageCpuValues}"
+                        <controls:UsageDetailGraphControl Grid.Row="1"
+                                                          Values="{Binding UsageGraphValues}"
+                                                          Maximum="{Binding UsageGraphMaximum}"
                                                           MaxPoints="{Binding UsageSlotCount}"
                                                           TimeLabels="{Binding UsageTimeLabels}"
                                                           BreakAtGaps="True"
@@ -1253,21 +1246,34 @@
                                                           Selection="{Binding UsageSelection}"
                                                           SelectCommand="{Binding SelectUsageRangeCommand}"
                                                           Cursor="Cross"
-                                                          Peaks="{Binding UsageCpuPeaks}"
-                                                          Stroke="{DynamicResource AccentBrush}"
-                                                          Fill="{DynamicResource CpuGraphFill}"
+                                                          Peaks="{Binding UsageGraphPeaks}"
                                                           SmoothLine="True"
-                                                          Margin="0,4,0,0" />
-                        <controls:UsageDetailGraphControl Grid.Row="1" Visibility="{Binding IsGpuView, Converter={StaticResource Vis}}"
-                                                          Values="{Binding UsageGpuValues}"
-                                                          MaxPoints="{Binding UsageSlotCount}"
-                                                          TimeLabels="{Binding UsageTimeLabels}"
-                                                          BreakAtGaps="True"
-                                                          Peaks="{Binding UsageGpuPeaks}"
-                               Stroke="{DynamicResource GpuAccentBrush}"
-                                                          Fill="{DynamicResource GpuGraphFill}"
-                                                          SmoothLine="True"
-                                                          Margin="0,4,0,0" />
+                                                          Margin="0,4,0,0">
+                            <controls:UsageDetailGraphControl.Style>
+                                <Style TargetType="controls:UsageDetailGraphControl">
+                                    <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+                                    <Setter Property="Fill" Value="{DynamicResource CpuGraphFill}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedUsageGraph}" Value="GPU">
+                                            <Setter Property="Stroke" Value="{DynamicResource GpuAccentBrush}" />
+                                            <Setter Property="Fill" Value="{DynamicResource GpuGraphFill}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SelectedUsageGraph}" Value="Disk">
+                                            <Setter Property="Stroke" Value="{DynamicResource GoodAccentBrush}" />
+                                            <Setter Property="Fill" Value="{DynamicResource GoodAccentBrush}" />
+                                            <Setter Property="AxisUnit" Value="" />
+                                            <Setter Property="AxisFormat" Value="#,0.###" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SelectedUsageGraph}" Value="Network">
+                                            <Setter Property="Stroke" Value="{DynamicResource NetworkAccentBrush}" />
+                                            <Setter Property="Fill" Value="{DynamicResource NetworkAccentBrush}" />
+                                            <Setter Property="AxisUnit" Value="" />
+                                            <Setter Property="AxisFormat" Value="#,0.###" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </controls:UsageDetailGraphControl.Style>
+                        </controls:UsageDetailGraphControl>
                         <TextBlock Grid.Row="2" Text="{Binding UsageStatsText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis" />
                     </Grid>
                 </Border>

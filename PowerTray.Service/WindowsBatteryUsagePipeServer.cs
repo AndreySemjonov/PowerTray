@@ -46,6 +46,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
 
     public void Dispose()
     {
+        NetworkMeter.StopShared();
         Task[] tasks;
         lock (_clientTasks)
         {
@@ -79,6 +80,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
                     WindowsBatteryUsageIpc.CctkWriteRequestType => await ApplyCctkWriteAsync(request),
                     WindowsBatteryUsageIpc.PowerRequestsRequestType => PowerRequests.Run(),
                     WindowsBatteryUsageIpc.CpuTemperatureRequestType => CpuTemperatureReader.Read(),
+                    WindowsBatteryUsageIpc.NetworkUseRequestType => NetworkMeter.Read(),
                     _ when request?.RangeStart is { } start && request.RangeEnd is { } end => _batteryUsageService.GetSnapshot(start, end),
                     _ => _batteryUsageService.GetSnapshot()
                 };

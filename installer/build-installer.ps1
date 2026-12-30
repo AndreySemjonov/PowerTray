@@ -81,6 +81,19 @@ dotnet publish (Join-Path $repoRoot "PowerTray.Service\PowerTray.Service.csproj"
     -o $servicePublish
 
 $iscc = Find-InnoCompiler
-& $iscc "/DAppVersion=$appVersion" $issPath
+# An antivirus that looks at the new file can hold it for a moment, and the compiler then gives up.
+for ($try = 1; ; $try++) {
+    & $iscc "/DAppVersion=$appVersion" $issPath
+    if ($LASTEXITCODE -eq 0) {
+        break
+    }
+
+    if ($try -eq 5) {
+        throw "The installer could not be built (ISCC exit code $LASTEXITCODE)."
+    }
+
+    Write-Host "Trying again in 3 seconds..."
+    Start-Sleep -Seconds 3
+}
 
 Get-Item (Join-Path $repoRoot ".private\dist\PowerTraySetup.exe")

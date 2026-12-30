@@ -47,8 +47,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.OpenWindowsThemeSettingsRequested += (_, _) => ShowWindowsThemeSettings();
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _viewModel.NotificationRequested += ViewModel_NotificationRequested;
-        _viewModel.AppAlertRequested += ViewModel_AppAlertRequested;
-        _viewModel.WeeklyReportRequested += ViewModel_WeeklyReportRequested;
+        _viewModel.AlertRequested += ViewModel_AlertRequested;
         _viewModel.UpdateFound += ViewModel_UpdateFound;
         _appIcon = LoadTrayIcon();
         _notifyIcon = CreateNotifyIcon();
@@ -185,8 +184,7 @@ public sealed class TrayIconManager : IDisposable
         UnregisterHotKey(0, OpenShortcutId);
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _viewModel.NotificationRequested -= ViewModel_NotificationRequested;
-        _viewModel.AppAlertRequested -= ViewModel_AppAlertRequested;
-        _viewModel.WeeklyReportRequested -= ViewModel_WeeklyReportRequested;
+        _viewModel.AlertRequested -= ViewModel_AlertRequested;
         _viewModel.UpdateFound -= ViewModel_UpdateFound;
         _appAlertWindow?.Close();
         _notifyIcon.Visible = false;
@@ -315,8 +313,7 @@ public sealed class TrayIconManager : IDisposable
         _isUpdateBalloon = true;
     }
 
-    // Tray balloons cannot have buttons, so this one is a small window of our own.
-    private void ViewModel_AppAlertRequested(object? sender, (string Message, string App) alert)
+    private void ViewModel_AlertRequested(object? sender, Alert alert)
     {
         if (_disposed)
         {
@@ -326,52 +323,13 @@ public sealed class TrayIconManager : IDisposable
         if (!AppAlertWindow.CanShowNow())
         {
             // During a full-screen game or presentation Windows decides what happens with the balloon.
-            ViewModel_NotificationRequested(sender, alert.Message);
+            ViewModel_NotificationRequested(sender, alert.PlainText);
             return;
         }
 
-        ShowAlertWindow(new AppAlertWindow(
-            "High CPU use on battery",
-            alert.Message,
-            slowDown: _viewModel.CanSlowDown(alert.App) ? () => _viewModel.SlowDownApp(alert.App) : null,
-            show: () =>
-            {
-                ShowDashboard();
-                _viewModel.ShowAppUsage(alert.App);
-            },
-            TimeSpan.FromSeconds(20)));
-    }
-
-    private void ViewModel_WeeklyReportRequested(object? sender, string report)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        if (!AppAlertWindow.CanShowNow())
-        {
-            ViewModel_NotificationRequested(sender, report);
-            return;
-        }
-
-        ShowAlertWindow(new AppAlertWindow(
-            "Battery use of the last 7 days",
-            report,
-            slowDown: null,
-            show: () =>
-            {
-                ShowDashboard();
-                _viewModel.ShowWeek();
-            },
-            TimeSpan.FromMinutes(1)));
-    }
-
-    private void ShowAlertWindow(AppAlertWindow window)
-    {
         _appAlertWindow?.Close();
-        _appAlertWindow = window;
-        window.Show();
+        _appAlertWindow = new AppAlertWindow(alert, ShowDashboard);
+        _appAlertWindow.Show();
     }
 
     private void UpdateOpenShortcut()

@@ -179,13 +179,56 @@ public partial class DashboardWindow : Window
             return;
         }
 
-        string what = row.IsProcess ? $"process {row.ProcessId} of {row.Name}" : row.Count > 1 ? $"{row.Name} with its {row.Count} processes" : row.Name;
+        string what = row.IsProcess ? $"process {row.ProcessId} of {row.Name}" : row.Count > 1 ? $"{row.Name} with its {row.Count} processes{(row.ScriptCount > 0 ? $", {row.ScriptCount} of them scripts started in it" : "")}" : row.Name;
         _keepsOpen = true;
         MessageBoxResult answer = System.Windows.MessageBox.Show(this, $"End {what}?\n\nWork that is not saved will be lost.", "PowerTray", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
         _keepsOpen = false;
         if (answer == MessageBoxResult.OK)
         {
             _viewModel.EndProcesses(row);
+        }
+    }
+
+    private void SystemRow_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { DataContext: RowItem<SystemRow> { Row: var row } } element)
+        {
+            return;
+        }
+
+        var menu = new ContextMenu();
+        if (_viewModel.CanShowProcess(row.ProcessId))
+        {
+            Add("Show its process", () => _viewModel.ShowProcess(row.ProcessId));
+        }
+
+        if (MainViewModel.FindFile(row) is { } file)
+        {
+            // explorer.exe does not take the path as one argument of its own.
+            Add("Open file location", () => System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{file}\"").Dispose());
+        }
+
+        bool isConnection = row.First.Length > 0 && _viewModel.SystemViewIndex == (int)SystemView.Connections;
+        Add(isConnection ? $"Copy {row.First}" : "Copy name", () => System.Windows.Clipboard.SetDataObject(isConnection ? row.First : row.Name, copy: true));
+        element.ContextMenu = menu;
+        OpenContextMenu(element);
+
+        void Add(string header, Action run)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) =>
+            {
+                try
+                {
+                    run();
+                }
+                catch (Exception ex) // Another program can hold the clipboard.
+                {
+                    Services.LogService.Error(ex, $"{header} failed.");
+                }
+            };
+            menu.Items.Add(item);
         }
     }
 

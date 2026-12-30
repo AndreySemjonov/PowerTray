@@ -55,7 +55,7 @@ internal static class Program
 
             SetBusy(true);
             viewModel.IsDashboardVisible = true;
-            Check("opening dashboard starts live sampling", timer.IsEnabled && !viewModel.IsMonitoringPaused && timer.Interval == TimeSpan.FromSeconds(1));
+            Check("opening dashboard starts live sampling", timer.IsEnabled && !viewModel.IsMonitoringPaused && timer.Interval == TimeSpan.FromSeconds(viewModel.Battery.IsPluggedIn ? 1 : 2));
             viewModel.ShowUsageDetailsCommand.Execute(null);
             Check("visible diagnostics use one-second sampling", timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(1));
             viewModel.IsDashboardVisible = false;

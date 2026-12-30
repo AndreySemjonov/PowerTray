@@ -56,6 +56,8 @@ public sealed class WindowsBatteryUsagePipeClient
     // It holds up the other readings, so it may not take long.
     public Task<CommandResult?> TryGetCpuTemperatureAsync() => TryGetAsync(WindowsBatteryUsageIpc.CpuTemperatureRequestType, TimeSpan.FromSeconds(3));
 
+    public Task<CommandResult?> TryGetNetworkUseAsync() => TryGetAsync(WindowsBatteryUsageIpc.NetworkUseRequestType, TimeSpan.FromSeconds(3));
+
     // Unsuccessful when the installed helper is older than this request.
     private static async Task<CommandResult?> TryGetAsync(string requestType, TimeSpan timeout)
     {

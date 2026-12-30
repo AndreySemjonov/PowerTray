@@ -237,9 +237,12 @@ using (var worker = System.Diagnostics.Process.Start(new System.Diagnostics.Proc
 {
     var stats = new ProcessStatsService(statsFolder);
     var statsBattery = new BatteryStatus { Percentage = 50, IsPluggedIn = true };
-    stats.Sample(statsBattery, null);
+    stats.Sample(statsBattery, null, default, new Dictionary<int, long> { [worker.Id] = 1_000_000 });
+    DateTimeOffset firstReading = DateTimeOffset.Now;
     await Task.Delay(1100);
-    stats.Sample(statsBattery, null);
+    stats.Sample(statsBattery, null, (12, 3), new Dictionary<int, long> { [worker.Id] = 11_000_000 });
+    Expect("network use: megabytes per second of each process, and no use is not the same as not known", stats.Usage.First(process => process.ProcessId == worker.Id).NetworkSpeed is > 3 and < 10 && stats.Usage.First(process => process.ProcessId == Environment.ProcessId).NetworkSpeed == 0);
+    Expect("disk and network speed get into the history", stats.UsageHistory.GetSlices(firstReading).Last() is { DiskSpeed: 12, NetworkSpeed: 3 });
     AppProcess? running = stats.Processes.SelectMany(app => app).FirstOrDefault(process => process.Id == worker.Id);
     string workerName = stats.Processes.First(app => app.Any(process => process.Id == worker.Id)).Key;
     DateTimeOffset beforeWork = DateTimeOffset.Now;
@@ -260,6 +263,9 @@ UsageSlice Slice(double startSeconds, double seconds, bool battery, double a, do
     minute0.AddSeconds(startSeconds), seconds, battery, a + b + other, 5, battery ? 1 : 0,
     new() { ["A"] = a * seconds, ["B"] = b * seconds, [AppUsageHistoryService.OtherName] = other * seconds }, new() { ["A"] = 4 * seconds, ["B"] = 1 * seconds });
 UsageSlice[] slices = [Slice(0, 60, false, 30, 10, 0), Slice(60, 60, true, 5, 30, 5)];
+UsageSlice[] fast = [slices[0] with { DiskSpeed = 30 }, slices[1] with { DiskSpeed = 10, NetworkSpeed = 2 }];
+Expect("disk and network: averages when minutes become hours, and old history without them stays empty", AppUsageHistoryService.Merge(fast[0], fast[1]) is { DiskSpeed: 20, NetworkSpeed: 2 } && AppUsageHistoryService.Merge(slices[0], slices[1]) is { DiskSpeed: null, NetworkSpeed: null }
+    && AppUsageHistoryService.BuildSlots(fast, minute0, TimeSpan.FromMinutes(1), 3) is [{ DiskSpeed: 30, NetworkSpeed: null }, { DiskSpeed: 10, NetworkSpeed: 2 }, null]);
 AppUsageReport whole = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: false, DrainModel.Empty);
 Expect("app list adds up to the graph", Math.Abs(whole.Rows.Sum(r => r.AveragePercent) - 40) < 0.01 && Math.Abs(whole.Rows.Sum(r => r.SharePercent) - 100) < 0.01);
 Expect("busiest app first, other last", whole.Rows[0].Name == "B" && whole.Rows[0].MaxPercent == 30 && whole.Rows[^1].Name == AppUsageHistoryService.OtherName);
@@ -313,7 +319,12 @@ Expect("no app alert below the limit, on the charger or after a short time",
     AppDrainAlertRules.Check([.. busy[..9], Slice(540, 60, false, 35, 2, 1)], busyEnd, 20, DrainModel.Empty) is null &&
     AppDrainAlertRules.Check(busy[..5], busyEnd, 20, DrainModel.Empty) is null);
 
-Expect("busy apps nobody uses are found when the battery is low", BatteryTimeRules.FindIdleDrainers(busy, busyEnd, new HashSet<string>()).SequenceEqual(["A"]) && BatteryTimeRules.FindIdleDrainers(busy, busyEnd, new HashSet<string> { "A" }).Count == 0 && BatteryTimeRules.FindIdleDrainers(busy[..3], busyEnd, new HashSet<string>()).Count == 0);
+Expect("busy apps nobody uses are found when the battery is low", Idle(busy).SequenceEqual(["A"]) && Idle(busy, "A").Length == 0 && Idle(busy[..3]).Length == 0);
+string[] Idle(UsageSlice[] slices, params string[] inUse) => BatteryTimeRules.FindIdleDrainers(slices, busyEnd, BatteryTimeRules.BusyWindow, inUse.ToHashSet(), DrainModel.Empty).Select(row => row.Name).ToArray();
+UsageSlice[] halfHour = Enumerable.Range(0, 30).Select(i => Slice(i * 60, 60, true, 12, i == 3 ? 100 : i == 4 ? 90 : 0.5, 1)).ToArray();
+AppUsageRow? Forgotten(UsageSlice[] slices, params string[] inUse) => BatteryTimeRules.FindForgotten(slices, minute0.AddMinutes(30), TimeSpan.FromMinutes(30), inUse.ToHashSet(), DrainModel.Empty);
+Expect("a forgotten job: busy all the time, not used and on battery", Forgotten(halfHour) is { Name: "A" } job && Forgotten(halfHour, "A") is null && Forgotten(halfHour[10..]) is null && Forgotten([.. halfHour[..20], .. halfHour[20..].Select(slice => slice with { OnBattery = false })]) is null &&
+    BatteryTimeRules.DescribeForgotten(job, TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(20)) is { } jobText && jobText.StartsWith("A has been busy for 30 min on battery while you were not using it: 12% CPU, about ") && jobText.EndsWith("Without it: about 20 min more."));
 UsageSlice[] slowdown = [.. busy, .. Enumerable.Range(10, 6).Select(i => Slice(i * 60, 60, true, 5, 2, 1))];
 Expect("before and after slowing an app down", BatteryTimeRules.CompareSlowdown(slowdown, "a", busyEnd, minute0.AddMinutes(16), gaming) is { } effect && Math.Abs(effect.BeforePercent - 35) < 0.01 && Math.Abs(effect.AfterPercent - 5) < 0.01 && Math.Abs(effect.WattsSaved!.Value - 12) < 1);
 Expect("no comparison too early or for an app that did nothing", BatteryTimeRules.CompareSlowdown(slowdown, "A", busyEnd, busyEnd.AddMinutes(1), gaming) is null && BatteryTimeRules.CompareSlowdown(slowdown, "C", busyEnd, minute0.AddMinutes(16), gaming) is null);
@@ -366,13 +377,13 @@ Expect("measured watts replace the estimate, unless the app does something very 
 Expect("no minutes gained without battery readings", BatteryTimeRules.Costs([Slice(0, 600, false, 35, 2, 1)], busyEnd, 60, DrainModel.Empty).Count == 0);
 
 UsageSlice[] session = [Slice(0, 60, true, 90, 1, 1), Slice(60, 600, false, 9, 9, 1), .. Enumerable.Range(11, 8).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1140, 60, false, 5, 5, 1), .. Enumerable.Range(20, 10).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1800, 5, false, 5, 5, 1)];
-Expect("summary covers the last time on battery, over a short plug-in", BatteryTimeRules.DescribeSession(session, minute0.AddSeconds(1805), DrainModel.Empty) is { } summary && summary.StartsWith("18 min on battery, ") && summary.Contains("Top: A ") && summary.Contains(", B "));
+Expect("summary covers the last time on battery, over a short plug-in", BatteryTimeRules.SummarizeSession(session, minute0.AddSeconds(1805), DrainModel.Empty) is { DrainWattHours: > 0 } summary && Math.Abs(summary.BatteryDuration.TotalMinutes - 18) < 0.01 && BatteryTimeRules.TopApps(summary, 5).Select(app => app.Name).SequenceEqual(["A", "B"]) && BatteryTimeRules.TopApps(summary, 1).Count() == 1);
 DateTimeOffset sessionEnd = minute0.AddSeconds(1805);
 string since = BatteryTimeRules.DescribeSinceUnplugged(session[..^1], sessionEnd, DrainModel.Empty);
 Expect("since unplugged: time and the two largest apps", since.StartsWith("18 min on battery, ") && since.EndsWith(", most by A and B") && BatteryTimeRules.DescribeSinceUnplugged([Slice(0, 60, true, 30, 10, 1)], sessionEnd, DrainModel.Empty) == "");
 Expect("charging while asleep starts a new session", BatteryTimeRules.DescribeSinceUnplugged([Slice(0, 300, true, 30, 10, 1), Slice(1200, 5, false, 5, 5, 1), Slice(1205, 595, true, 30, 10, 1)], sessionEnd, DrainModel.Empty).StartsWith("9 min on battery"));
-Expect("sleep before plugging in still ends the session with a summary", BatteryTimeRules.DescribeSession([Slice(0, 900, true, 30, 10, 1), Slice(1700, 5, false, 5, 5, 1)], sessionEnd, DrainModel.Empty) is { } slept && slept.StartsWith("15 min on battery"));
-Expect("no summary after a few minutes", BatteryTimeRules.DescribeSession(session[^4..], minute0.AddSeconds(1805), DrainModel.Empty) is null);
+Expect("sleep before plugging in still ends the session with a summary", BatteryTimeRules.SummarizeSession([Slice(0, 900, true, 30, 10, 1), Slice(1700, 5, false, 5, 5, 1)], sessionEnd, DrainModel.Empty)?.BatteryDuration.TotalMinutes is 15);
+Expect("no summary after a few minutes", BatteryTimeRules.SummarizeSession(session[^4..], minute0.AddSeconds(1805), DrainModel.Empty) is null);
 
 DateTimeOffset weekEnd = minute0.AddDays(14);
 UsageSlice Hour(double daysAgo, double a, double b) => Slice((14 - daysAgo) * 86400, 7200, true, a, b, 1);
@@ -478,7 +489,16 @@ Expect("processes: one line per app, most watts first, and what ended meanwhile 
 Expect("processes: the disk column adds up an app, and sorts", Rows(ProcessColumn.Disk)[0] is { Name: "Big", Disk: 4.5 } writer && writer.DiskText == $"{4.5:N1} MB/s" && writer.Totals.Disk == 4.5 && Rows(ProcessColumn.Disk, expanded: "Big")[1].ProcessId == 20 && Rows(ProcessColumn.Disk, isAscending: true)[^1].Name == "Big");
 Expect("processes: every column sorts, and turns around", Rows(ProcessColumn.Memory)[0].Name == "Small" && Rows(ProcessColumn.Time)[0].Name == "Small" && Rows(ProcessColumn.Cpu, isAscending: true)[0].Name == "Small" && Rows(ProcessColumn.Name, isAscending: true)[0].Name == "Big");
 Expect("processes: an open app shows its own below it, by the same column", Rows(expanded: "Big").Select(row => row.ProcessId).SequenceEqual([0, 21, 20, 0, 0]) && Rows(expanded: "Small").Count == 3);
-Expect("processes: the filter finds names and numbers", Rows(filter: " sma").Single().Name == "Small" && Rows(filter: "21").Single().Name == "Big" && Rows(filter: "nothing").Count == 0);
+Expect("processes: the filter finds names and numbers", Rows(filter: " sma").Single().Name == "Small" && Rows(filter: "21").Select(row => (row.Name, row.ProcessId)).SequenceEqual([("Big", 0), ("Big", 21)]) && Rows(filter: "nothing").Count == 0);
+ProcessUsageInfo[] online = [new() { Name = "Sync", ProcessId = 31, NetworkSpeed = 2.5, Started = DateTime.Today }, new() { Name = "Sync", ProcessId = 32, NetworkSpeed = 0.5, Started = DateTime.Today }, new() { Name = "Mail", ProcessId = 33, NetworkSpeed = 0.02, Started = DateTime.Today }, new() { Name = "Idle", ProcessId = 34, NetworkSpeed = 0, Started = DateTime.Today }];
+IReadOnlyList<ProcessRow> byNetwork = ProcessRows.Build(online, CpuWatts.OfApp(null, 0.5, null), new Dictionary<string, TimeSpan>(), ProcessColumn.Network, false, "", new HashSet<string>(), 0);
+Expect("processes: the network column adds up an app, and sorts", byNetwork.Select(row => row.NetworkText).SequenceEqual([$"{3.0:N1} MB/s", "20 KB/s", "0 KB/s"]) && byNetwork[0].Totals.Network is > 3.01 and < 3.03 && Rows()[0].Network is null && Rows()[0].NetworkText == "");
+ProcessUsageInfo Script(string name, int id, double cpu, string starter) => new() { Name = name, ProcessId = id, CpuPercent = cpu, Starter = starter, Started = DateTime.Today };
+ProcessUsageInfo[] launched = [Process("Terminal", 1, 1), Script("Python (a.py)", 2, 6, "Terminal"), Script("PowerShell", 3, 2, "terminal"), Script("Python (b.py)", 4, 3, "Closed"), Process("Editor", 5, 8)];
+IReadOnlyList<ProcessRow> Grouped(bool isGrouped = true, string filter = "", params string[] expanded) => ProcessRows.Build(launched, CpuWatts.OfApp(null, 0.5, null), new Dictionary<string, TimeSpan> { ["Python (a.py)"] = TimeSpan.FromMinutes(9), ["Terminal"] = TimeSpan.FromMinutes(2) }, ProcessColumn.Watts, false, filter, expanded.ToHashSet(), 20, isGrouped);
+Expect("processes: scripts count for the running app they were started in", Grouped().Select(row => row.Name).SequenceEqual(["Terminal", "Editor", "Python (b.py)"]) && Grouped()[0] is { Count: 3, ScriptCount: 2, Cpu: 9, Watts: 4.5, TimeText: "+11 min", Origin: "" } && Grouped()[1].ScriptCount == 0
+    && Grouped(expanded: "Terminal").Select(row => row.Name).SequenceEqual(["Terminal", "Python (a.py)", "PowerShell", "Terminal", "Editor", "Python (b.py)"]) && Grouped(isGrouped: false).Count == 5);
+Expect("processes: the filter shows a script below its app, and only that one", Grouped(filter: "a.py").Select(row => row.Name).SequenceEqual(["Terminal", "Python (a.py)"]) && Grouped(filter: "a.py")[0].Cpu == 9);
 Expect("processes: Windows itself cannot be ended", !new ProcessRow("System", "System", 0, 0, 1, 0, default, 0, 0, 0, 0, new(0, 0, 0, 0, 0)).CanEnd);
 var items = new System.Collections.ObjectModel.ObservableCollection<PowerTray.ViewModels.RowItem<ProcessRow>>();
 PowerTray.ViewModels.MainViewModel.SyncItems(items, Rows(), row => row.Key);
@@ -547,6 +567,12 @@ using (Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.C
     }
 }
 
+string TaskXml(string triggers, string user) => $"""<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers>{triggers}</Triggers><Principals><Principal id="Author"><UserId>{user}</UserId></Principal></Principals><Actions Context="Author"><Exec><Command>"C:\Tools\sync.exe"</Command><Arguments>--password secret</Arguments></Exec></Actions></Task>""";
+StartupApp? ParseTask(string triggers, string user = "S-1-5-21-1") => ScheduledTasks.Parse(@"\Folder\Sync", TaskXml(triggers, user), true, "S-1-5-21-1", @"PC\me");
+Expect("scheduled tasks: those that start at sign-in or with Windows, without what follows the program", ParseTask("<LogonTrigger><Enabled>true</Enabled></LogonTrigger>") is { Name: "Sync", Path: @"C:\Tools\sync.exe", IsForEveryone: false, IsOn: true, CanSwitch: true, IsTask: true, ValueName: @"\Folder\Sync" } && ParseTask("<BootTrigger />", "S-1-5-18") is { IsForEveryone: true, CanSwitch: false });
+Expect("scheduled tasks: not those with other times or a trigger that is off", ParseTask("<CalendarTrigger />") is null && ParseTask("<LogonTrigger><Enabled>false</Enabled></LogonTrigger>") is null && ParseTask("") is null && ParseTask("<LogonTrigger />", @"pc\ME") is { IsForEveryone: false });
+ScheduledTasks.ReadAll();
+
 IReadOnlyList<WindowsServiceInfo> services = WindowsServices.ReadAll();
 Expect("services: all with their state, start and process", services.Count > 50 && services.Single(service => service.Id == "RpcSs") is { IsRunning: true, ProcessId: > 0, Start: "Automatic", CanStop: false, CanStart: false });
 Expect("services: only running or stopped ones can be switched, never disabled ones", new WindowsServiceInfo("A", "A", 1, "When needed", 0, false) is { CanStart: true, CanStop: false } && !new WindowsServiceInfo("A", "A", 1, "Disabled", 0, false).CanStart && new WindowsServiceInfo("A", "A", 4, "Automatic", 5, true) is { CanStart: false, CanStop: true } && !new WindowsServiceInfo("A", "A", 3, "", 5, true).CanStop);
@@ -567,6 +593,9 @@ foreach (System.Net.IPAddress address in new[] { System.Net.IPAddress.Loopback, 
     TcpConnection[] own = TcpConnections.ReadAll().Where(connection => connection.ProcessId == Environment.ProcessId).ToArray();
     Expect($"connections: both sides and the waiting one, {address.AddressFamily}", own.Any(connection => connection.IsWaiting && connection.Local.Equals(here)) && own.Any(connection => connection.IsConnected && connection.Remote.Equals(here) && connection.Local.Equals(client.Client.LocalEndPoint)));
 }
+
+Expect("network use: numbers survive the way through the helper, nonsense does not", NetworkMeter.Parse(NetworkMeter.Format(new Dictionary<int, long> { [4] = 5_000_000_000, [77] = 1 })) is { Count: 2 } sentBytes && sentBytes[4] == 5_000_000_000 && NetworkMeter.Parse("x 1: :2 3:-4 5:6:7").Count == 0);
+await CheckNetworkMeterAsync();
 
 string[] Places(params string[] addresses) => addresses.Select(address => TcpConnections.PlaceOf(System.Net.IPAddress.Parse(address))).ToArray();
 Expect("connections: where the other side is", Places("127.0.0.1", "::1").All(place => place == "This PC") && Places("10.1.2.3", "172.16.0.1", "192.168.1.5", "169.254.1.1", "100.100.1.1", "fe80::1", "fd00::1").All(place => place == "Local network") && Places("8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1").All(place => place == "Internet"));
@@ -810,8 +839,73 @@ static string[] SplitCommandLine(string commandLine)
 [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
 static extern IntPtr CommandLineToArgvW(string commandLine, out int count);
 
+[System.Runtime.InteropServices.DllImport("advapi32.dll")]
+static extern int EventRegister(in Guid provider, nint callback, nint context, out ulong handle);
+
+[System.Runtime.InteropServices.DllImport("advapi32.dll")]
+static extern int EventWrite(ulong provider, byte[] descriptor, int count, byte[] data);
+
 [System.Runtime.InteropServices.DllImport("kernel32.dll")]
 static extern IntPtr LocalFree(IntPtr memory);
+
+// Windows lets only administrators listen to its network events, so elsewhere the same kind of events comes from here.
+async Task CheckNetworkMeterAsync()
+{
+    bool isAdministrator = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    const int sent = 1_000_000;
+    Guid ownEvents = Guid.NewGuid();
+    Expect("own events can be sent", EventRegister(ownEvents, 0, 0, out ulong provider) == 0);
+    NetworkMeter meter;
+    try
+    {
+        meter = new NetworkMeter(isAdministrator ? NetworkMeter.WindowsKernelNetwork : ownEvents);
+    }
+    catch (System.ComponentModel.Win32Exception ex) when (!isAdministrator && ex.NativeErrorCode == 5)
+    {
+        Console.WriteLine("SKIP network use per process: this user may not listen to events at all");
+        return;
+    }
+
+    using (meter)
+    {
+        await Task.Delay(500);
+        if (isAdministrator)
+        {
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            using var client = new System.Net.Sockets.TcpClient();
+            await client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint);
+            using System.Net.Sockets.TcpClient server = await listener.AcceptTcpClientAsync();
+            Task sending = client.GetStream().WriteAsync(new byte[sent]).AsTask();
+            await server.GetStream().ReadExactlyAsync(new byte[sent]);
+            await sending;
+            listener.Stop();
+        }
+        else
+        {
+            Send(10, 0x10, sent - 1);
+            Send(59, 0x20, 1);
+            Send(12, 0x10, 50); // A new connection is no traffic.
+        }
+
+        for (int i = 0; i < 50 && meter.Bytes.GetValueOrDefault(Environment.ProcessId) < sent; i++)
+        {
+            await Task.Delay(100);
+        }
+
+        long counted = meter.Bytes.GetValueOrDefault(Environment.ProcessId);
+        Expect($"network use: counted per process ({(isAdministrator ? "events of Windows" : "own events")}, {counted:N0} bytes)", isAdministrator ? counted >= sent : counted == sent);
+    }
+
+    void Send(ushort id, ulong keyword, int size)
+    {
+        // EVENT_DESCRIPTOR: number, level and keyword. EVENT_DATA_DESCRIPTOR: where the data is and its size.
+        byte[] descriptor = [.. BitConverter.GetBytes(id), 0, 0, 4, 0, 0, 0, .. BitConverter.GetBytes(keyword)];
+        var values = System.Runtime.InteropServices.GCHandle.Alloc(new[] { Environment.ProcessId, size }, System.Runtime.InteropServices.GCHandleType.Pinned);
+        Expect($"own event {id}", EventWrite(provider, descriptor, 1, [.. BitConverter.GetBytes(values.AddrOfPinnedObject().ToInt64()), .. BitConverter.GetBytes(8L)]) == 0);
+        values.Free();
+    }
+}
 
 async Task Check(string name, string argument, int[] exits, string[] expected, int expectedExit)
 {

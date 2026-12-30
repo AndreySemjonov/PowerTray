@@ -212,10 +212,10 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsLiveView));
                 OnPropertyChanged(nameof(IsMeasuredView));
                 OnPropertyChanged(nameof(IsRecordedView));
-                OnPropertyChanged(nameof(IsCpuGraphVisible));
-                OnPropertyChanged(nameof(UsageStatsText));
                 OnPropertyChanged(nameof(IsAppDetailsVisible));
                 OnPropertyChanged(nameof(IsUsageListVisible));
+                // The GPU list and the GPU graph belong together.
+                SelectedUsageGraph = IsGpuView ? GpuCard : SelectedUsageGraph == GpuCard ? CpuCard : SelectedUsageGraph;
                 RefreshWindowsListIfShown();
             }
         }
@@ -227,7 +227,6 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsLiveView => SelectedUsageView == 3;
     public bool IsMeasuredView => SelectedUsageView == 4;
     public bool IsRecordedView => IsAppsView || IsGpuView;
-    public bool IsCpuGraphVisible => !IsGpuView;
 
     private void RefreshWindowsListIfShown()
     {
@@ -311,6 +310,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 if (chargerChanged)
                 {
+                    ConfigureTimer();
                     RefreshLive();
                 }
 
@@ -372,7 +372,6 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(CpuUsageText));
                 OnPropertyChanged(nameof(CpuGaugeValue));
-                OnPropertyChanged(nameof(CpuNowDetailText));
             }
         }
     }
@@ -385,7 +384,6 @@ public sealed partial class MainViewModel : ObservableObject
             if (SetProperty(ref _gpuUsagePercent, value))
             {
                 OnPropertyChanged(nameof(GpuUsageText));
-                OnPropertyChanged(nameof(GpuNowDetailText));
             }
         }
     }
@@ -736,16 +734,6 @@ public sealed partial class MainViewModel : ObservableObject
     public string TopAppUsageEmptyText => EnergyImpactProcesses.Count == 0 ? "No resource impact data yet" : string.Empty;
     public string WindowsBatteryUsageEmptyText => WindowsBatteryUsageProcesses.Count == 0 ? WindowsBatteryUsageStatusText : string.Empty;
     public string SelectedWindowsBatteryUsageEmptyText => SelectedWindowsBatteryUsageProcesses.Count == 0 ? SelectedBatteryUsageImpactStatusText : string.Empty;
-    public string CpuNowDetailText => $"{CpuUsagePercent:N0}%";
-    public string GpuNowDetailText => GpuUsagePercent is { } value ? $"{value:N0}%" : "--";
-    public string CpuMaxDetailText => FormatMaxPercent(UsageCpuValues);
-    public string GpuMaxDetailText => FormatMaxPercent(UsageGpuValues);
-    public string CpuAverageDetailText => FormatAveragePercent(UsageCpuValues);
-    public string GpuAverageDetailText => FormatAveragePercent(UsageGpuValues);
-    public string CpuTimeAbove50Text => FormatTimeAbove(UsageCpuValues, 50, SelectedUsagePeriod.Slot);
-    public string GpuTimeAbove50Text => FormatTimeAbove(UsageGpuValues, 50, SelectedUsagePeriod.Slot);
-    public string CpuRecordedDetailText => FormatTimeAbove(UsageCpuValues, -1, SelectedUsagePeriod.Slot);
-    public string GpuRecordedDetailText => FormatTimeAbove(UsageGpuValues, -1, SelectedUsagePeriod.Slot);
     public string BatteryWattsNowDetailText => BatteryPowerWatts is { } value ? $"{value:N1} W" : "--";
     public string BatteryWattsAverageDetailText => FormatAverageWatts(AverageOverTime(BatteryWattsGraphValues, _sampleSeconds));
     public string BatteryWattsMinDrainDetailText => FormatMinDrainWatts(BatteryWattsGraphValues);
@@ -874,6 +862,7 @@ public sealed partial class MainViewModel : ObservableObject
         SystemEvents.SessionSwitch += OnSessionSwitch;
         _foreground = new ForegroundWatch();
         _foreground.Changed += OnForegroundChanged;
+        _ = RestoreBrightnessAfterLessonAsync();
         RefreshPowerControls();
         if (IsDellChargeModeAvailable)
         {
@@ -1093,9 +1082,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private TimeSpan GetRefreshTimerInterval() =>
         IsMeasuring ? AppTestInterval
-            // The graphs glide best with a reading every second.
-            : IsDetailedDiagnosticsActive || IsLiveShown
-            ? DiagnosticProcessRefreshInterval
+            // The graphs glide best with a reading every second. On battery they still glide with one every two seconds.
+            : IsLiveShown && !Battery.IsPluggedIn ? LiveProcessRefreshInterval
+            : IsDetailedDiagnosticsActive || IsLiveShown ? DiagnosticProcessRefreshInterval
             : TimeSpan.FromSeconds(Math.Clamp(_settingsService.Current.SensorSampleIntervalSeconds, 1, 60));
 
     private TimeSpan GetProcessRefreshInterval() =>
@@ -1172,6 +1161,8 @@ public sealed partial class MainViewModel : ObservableObject
             // Capacity and cycle count change over days and cost three slow WMI queries: hourly is enough once they are known.
             TimeSpan healthMaxAge = Battery.BatteryHealth.FullChargeCapacityMilliWattHours is > 0 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(1);
             BatteryHealthInfo? cachedHealth = now - _lastBatteryHealthRead < healthMaxAge ? Battery.BatteryHealth : null;
+            // It costs a little, so only while somebody looks at it.
+            bool readNetworkUse = dashboardVisible && IsLivePageVisible && ShowTopDrain && _settingsService.Current.ShowNetworkColumn;
             RefreshSnapshot snapshot = await Task.Run(() =>
             {
                 Stopwatch totalWatch = Stopwatch.StartNew();
@@ -1203,7 +1194,7 @@ public sealed partial class MainViewModel : ObservableObject
                         IReadOnlyList<ProcessUsageInfo> topGpu,
                         IReadOnlyList<ProcessUsageInfo> energyImpact,
                         string energyImpactTitle,
-                        string energyImpactColumnHeader) = _processStatsService.Sample(battery, sensors.GpuUsagePercent);
+                        string energyImpactColumnHeader) = _processStatsService.Sample(battery, sensors.GpuUsagePercent, _diskAndNetwork.TakeAverages(), readNetworkUse ? _diskAndNetwork.ReadProcesses() : null);
                     processStats = new ProcessStatsSnapshot(
                         overallCpu,
                         topCpu,
@@ -1330,6 +1321,7 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     UpdateEfficiencyMode(battery.IsPluggedIn);
                     CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
+                    CheckForgottenApps(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckWeeklyReport(snapshot.Timestamp);
                     ObserveAppTest(battery.IsPluggedIn, snapshot.Timestamp);
@@ -1607,18 +1599,6 @@ public sealed partial class MainViewModel : ObservableObject
     private static bool IsUnknownOrUnavailable(string value) =>
         value.Equals("Unknown", StringComparison.OrdinalIgnoreCase) ||
         value.Equals("Unavailable", StringComparison.OrdinalIgnoreCase);
-
-    private void NotifyUsageDetailMetricsChanged()
-    {
-        OnPropertyChanged(nameof(CpuMaxDetailText));
-        OnPropertyChanged(nameof(GpuMaxDetailText));
-        OnPropertyChanged(nameof(CpuAverageDetailText));
-        OnPropertyChanged(nameof(GpuAverageDetailText));
-        OnPropertyChanged(nameof(CpuTimeAbove50Text));
-        OnPropertyChanged(nameof(GpuTimeAbove50Text));
-        OnPropertyChanged(nameof(CpuRecordedDetailText));
-        OnPropertyChanged(nameof(GpuRecordedDetailText));
-    }
 
     private void NotifyDashboardWindowBehaviorChanged()
     {

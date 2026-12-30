@@ -44,6 +44,9 @@ public sealed class AppSettings
     public bool ShowGpuColumn { get; set; } = true;
     public bool ShowMemoryColumn { get; set; } = true;
     public bool ShowDiskColumn { get; set; } = true;
+    public bool ShowNetworkColumn { get; set; } = true;
+    // PowerShell, Python and so on as part of the terminal or editor they were started in.
+    public bool GroupScripts { get; set; } = true;
     // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;
@@ -69,6 +72,9 @@ public sealed class AppSettings
     public bool ExtendBrightnessKeysWithDimmer { get; set; }
     public int DrainAlertWatts { get; set; }
     public int AppDrainAlertPercent { get; set; } = 20;
+    // 0 = off.
+    public int ForgottenAppMinutes { get; set; } = 30;
+    public bool LearnReminderShown { get; set; }
     public bool EnableChargerAlert { get; set; } = true;
     public bool EnableBatterySummary { get; set; } = true;
     public bool EnableSleepDrainAlert { get; set; } = true;
@@ -91,6 +97,8 @@ public sealed class AppSettings
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
     // Set while "Save battery" is on.
     public BeforeSavingBattery? BeforeSavingBattery { get; set; }
+    // Set while PowerTray learns the watts of this PC.
+    public int? BrightnessBeforeLesson { get; set; }
     // The last one of each app.
     public List<AppTestResult> AppTestResults { get; set; } = [];
 }

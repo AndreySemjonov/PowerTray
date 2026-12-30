@@ -12,10 +12,11 @@ public enum ProcessColumn
     Cpu,
     Gpu,
     Memory,
-    Disk
+    Disk,
+    Network
 }
 
-public sealed record ProcessTotals(double Watts, double Cpu, double Gpu, double Memory, double Disk);
+public sealed record ProcessTotals(double Watts, double Cpu, double Gpu, double Memory, double Disk, double? Network = null);
 
 // One line of the process list: an app with all its processes, or one process below it.
 public sealed record ProcessRow(string Key, string Name, int ProcessId, long StartFileTime, int Count, double Watts, TimeSpan ExtraTime, double Cpu, double Gpu, long Memory, double Disk, ProcessTotals Totals)
@@ -32,6 +33,11 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     public bool IsProcess => ProcessId > 0;
     public bool CanExpand => !IsProcess && Count > 1;
     public bool IsExpanded { get; init; }
+    // Null when nobody could tell.
+    public double? Network { get; init; }
+    // How many of its processes are scripts it started, and the names of all of them.
+    public int ScriptCount { get; init; }
+    public IReadOnlyList<string> Apps { get; init; } = [];
     public bool IsEfficient { get; init; }
     public bool IsRemembered { get; init; }
     public ImageSource? Icon { get; init; }
@@ -48,21 +54,24 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     public string GpuText => Gpu >= 0.05 ? $"{Gpu:N1}%" : "0%";
     public string MemoryText => Memory > 0 ? AppProcess.FormatMemory(Memory) : string.Empty;
     public string DiskText => Disk >= 0.05 ? $"{Disk:N1} MB/s" : "0 MB/s";
+    public string NetworkText => Network switch { null => string.Empty, >= 0.95 => $"{Network:N1} MB/s", >= 0.001 => $"{Network * 1000:N0} KB/s", _ => "0 KB/s" };
     public MediaBrush WattsHeat => HeatOf(Watts, Totals.Watts);
     public MediaBrush CpuHeat => HeatOf(Cpu, Totals.Cpu);
     public MediaBrush GpuHeat => HeatOf(Gpu, Totals.Gpu);
     public MediaBrush MemoryHeat => HeatOf(Memory, Totals.Memory);
     // A little writing goes on all the time: below 1 MB/s together it is no share worth a color.
     public MediaBrush DiskHeat => HeatOf(Disk, Math.Max(1, Totals.Disk));
+    public MediaBrush NetworkHeat => HeatOf(Network ?? 0, Math.Max(0.1, Totals.Network ?? 0));
 
     // For screen readers.
-    public string Label => $"{Name} {CountText}, {WattsText}, CPU {CpuText}, GPU {GpuText}, {MemoryText}, disk {DiskText}";
+    public string Label => $"{Name} {CountText}, {WattsText}, CPU {CpuText}, GPU {GpuText}, {MemoryText}, disk {DiskText}{(Network is null ? "" : $", network {NetworkText}")}";
 
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
         IsProcess ? $"{Name}, PID {ProcessId}" : Name,
         FileName.Length > 0 ? $"File: {FileName}" : null,
         Origin.Length > 0 ? $"Started by {Origin}" : null,
+        ScriptCount > 0 ? $"With {ScriptCount} {(ScriptCount == 1 ? "script" : "scripts")} started in it" : null,
         TimeText.Length > 0 ? $"Closing it now: about {AppUsageRow.FormatMinutes(ExtraTime)} more on battery" : null,
         IsRemembered ? "Runs in Efficiency mode on battery" : IsEfficient ? "Runs in Efficiency mode" : null,
         IsHardware ? "Drivers answering the network, disk, screen or USB" : IsProcess ? null : "Double-click for its history. Right-click for more."
@@ -77,36 +86,53 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
 
 public static class ProcessRows
 {
-    // Apps by the chosen column, each followed by its processes when it is open. Equal ones go by name, so they do not change places at every reading.
-    public static IReadOnlyList<ProcessRow> Build(IReadOnlyList<ProcessUsageInfo> usage, Func<double, double, double> wattsOf, IReadOnlyDictionary<string, TimeSpan> extraTimes, ProcessColumn sort, bool isAscending, string filter, IReadOnlySet<string> expanded, double totalCpu)
+    // Apps by the chosen column, each followed by its processes when it is open. With isGrouped, scripts count for the terminal or editor they were started in. Equal ones go by name, so they do not change places at every reading.
+    public static IReadOnlyList<ProcessRow> Build(IReadOnlyList<ProcessUsageInfo> usage, Func<double, double, double> wattsOf, IReadOnlyDictionary<string, TimeSpan> extraTimes, ProcessColumn sort, bool isAscending, string filter, IReadOnlySet<string> expanded, double totalCpu, bool isGrouped = false)
     {
         filter = filter.Trim();
-        var totals = new ProcessTotals(wattsOf(totalCpu, usage.Sum(process => process.GpuPercent)), totalCpu, usage.Sum(process => process.GpuPercent), usage.Sum(process => (double)process.MemoryBytes), usage.Sum(process => process.DiskSpeed));
+        var totals = new ProcessTotals(wattsOf(totalCpu, usage.Sum(process => process.GpuPercent)), totalCpu, usage.Sum(process => process.GpuPercent), usage.Sum(process => (double)process.MemoryBytes), usage.Sum(process => process.DiskSpeed), NetworkOf(usage));
         var rows = new List<ProcessRow>();
-        foreach ((ProcessRow app, ProcessUsageInfo[] running) in Sort(usage
-            .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
-            .Where(app => filter.Length == 0 || app.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) || app.Any(process => process.ProcessId.ToString() == filter))
+        foreach ((ProcessRow app, ProcessUsageInfo[] running) in Sort(Group(usage, isGrouped)
+            .Where(app => Contains(app.Key) || app.Any(IsFound))
             .Select(app =>
             {
                 // Without a start time it has ended since the last reading: its work counts, but nothing runs any more.
-                ProcessUsageInfo[] running = app.Where(process => process.Started != default).ToArray();
+                ProcessUsageInfo[] all = app.Where(process => process.Started != default).ToArray();
+                // The filter found some of its processes, not the app: only those are shown below it.
+                bool isPart = !Contains(app.Key);
+                ProcessUsageInfo[] running = isPart ? all.Where(IsFound).ToArray() : all;
+                string[] names = app.Select(process => process.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 double cpu = app.Sum(process => process.CpuPercent), gpu = Math.Min(100, app.Sum(process => process.GpuPercent));
-                return (Row: new ProcessRow(app.Key, app.Key, 0, 0, running.Length, wattsOf(cpu, gpu), extraTimes.GetValueOrDefault(app.Key), cpu, gpu, running.Sum(process => process.MemoryBytes), app.Sum(process => process.DiskSpeed), totals)
+                return (Row: new ProcessRow(app.Key, app.Key, 0, 0, all.Length, wattsOf(cpu, gpu), TimeSpan.FromTicks(names.Sum(name => extraTimes.GetValueOrDefault(name).Ticks)), cpu, gpu, all.Sum(process => process.MemoryBytes), app.Sum(process => process.DiskSpeed), totals)
                 {
-                    IsExpanded = running.Length > 1 && expanded.Contains(app.Key),
-                    Origin = running.Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty
+                    IsExpanded = all.Length > 1 && (isPart || expanded.Contains(app.Key)),
+                    Network = NetworkOf(app),
+                    ScriptCount = all.Count(process => !process.Name.Equals(app.Key, StringComparison.OrdinalIgnoreCase)),
+                    Apps = names,
+                    Origin = all.Where(process => process.Name.Equals(app.Key, StringComparison.OrdinalIgnoreCase)).Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty
                 }, Running: running);
             }), item => item.Row, sort, isAscending))
         {
             rows.Add(app);
             if (app.IsExpanded)
             {
-                rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", app.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin }),
+                rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", process.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin, Network = process.NetworkSpeed }),
                     row => row, sort == ProcessColumn.Time ? ProcessColumn.Watts : sort, isAscending));
             }
         }
 
         return rows;
+
+        static double? NetworkOf(IEnumerable<ProcessUsageInfo> processes) => processes.Any(process => process.NetworkSpeed.HasValue) ? processes.Sum(process => process.NetworkSpeed) : null;
+        bool Contains(string name) => name.Contains(filter, StringComparison.OrdinalIgnoreCase);
+        bool IsFound(ProcessUsageInfo process) => Contains(process.Name) || process.ProcessId.ToString() == filter;
+    }
+
+    public static IEnumerable<IGrouping<string, ProcessUsageInfo>> Group(IReadOnlyList<ProcessUsageInfo> usage, bool isGrouped)
+    {
+        // A terminal that is closed by now cannot stand for its scripts.
+        HashSet<string> running = isGrouped ? usage.Where(process => process.Started != default).Select(process => process.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+        return usage.GroupBy(process => running.Contains(process.Starter) ? process.Starter : process.Name, StringComparer.OrdinalIgnoreCase);
     }
 
     private static IEnumerable<T> Sort<T>(IEnumerable<T> items, Func<T, ProcessRow> rowOf, ProcessColumn column, bool isAscending)
@@ -125,6 +151,7 @@ public static class ProcessRows
             ProcessColumn.Cpu => Math.Round(rowOf(item).Cpu, 1),
             ProcessColumn.Gpu => Math.Round(rowOf(item).Gpu, 1),
             ProcessColumn.Disk => Math.Round(rowOf(item).Disk, 1),
+            ProcessColumn.Network => Math.Round(rowOf(item).Network ?? 0, 3),
             _ => rowOf(item).Memory >> 20
         };
 

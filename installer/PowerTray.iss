@@ -56,22 +56,25 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 [Code]
 const
   RestartNeeded = 3010;
+  RuntimeUrl = 'https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe';
+  RuntimeSetup = 'windowsdesktop-runtime.exe';
 
 var
-  PawnIoNeedsRestart: Boolean;
+  IsRestartNeeded: Boolean;
+  RuntimePage: TDownloadWizardPage;
 
 function NeedRestart: Boolean;
 begin
-  Result := PawnIoNeedsRestart;
+  Result := IsRestartNeeded;
 end;
 
-// PowerTray and its helper service are framework-dependent .NET 10 apps; the Desktop Runtime includes both runtimes they need.
 function IsPawnIoInstalled: Boolean;
 begin
   Result := RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO') or
     RegKeyExists(HKLM32, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO');
 end;
 
+// PowerTray and its helper service are framework-dependent .NET 10 apps; the Desktop Runtime includes both runtimes they need.
 function IsDesktopRuntime10Installed: Boolean;
 var
   FindRec: TFindRec;
@@ -81,18 +84,74 @@ begin
     FindClose(FindRec);
 end;
 
-function InitializeSetup: Boolean;
-var
-  ErrorCode: Integer;
+procedure InitializeWizard;
 begin
-  Result := IsDesktopRuntime10Installed;
-  if Result then
+  RuntimePage := CreateDownloadPage('.NET 10 Desktop Runtime', 'PowerTray needs it. Setup downloads it from Microsoft.', nil);
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := MemoDirInfo;
+  if MemoTasksInfo <> '' then
+    Result := Result + NewLine + NewLine + MemoTasksInfo;
+  if not IsDesktopRuntime10Installed then
+    Result := Result + NewLine + NewLine + 'Also needed, downloaded from Microsoft (about 60 MB):' + NewLine + Space + '.NET 10 Desktop Runtime (x64)';
+end;
+
+// The link always gives the newest 10.0, so there is no fixed hash to compare: the signature says whether it is from Microsoft.
+function IsFromMicrosoft(FileName: String): Boolean;
+var
+  ExitCode: Integer;
+begin
+  StringChangeEx(FileName, '''', '''''', True);
+  Result := Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "$s = Get-AuthenticodeSignature -LiteralPath ''' + FileName + '''; ' +
+      'if ($s.Status -ne ''Valid'' -or $s.SignerCertificate.Subject -notmatch '', O=Microsoft Corporation, '') { exit 1 }"',
+      '', SW_HIDE, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);
+end;
+
+// Returns what went wrong, or nothing.
+function InstallDesktopRuntime: String;
+var
+  FileName: String;
+  ExitCode: Integer;
+begin
+  Result := '';
+  FileName := ExpandConstant('{tmp}\') + RuntimeSetup;
+  RuntimePage.Clear;
+  RuntimePage.Add(RuntimeUrl, RuntimeSetup, '');
+  RuntimePage.Show;
+  try
+    try
+      RuntimePage.Download;
+    except
+      Result := 'It could not be downloaded: ' + GetExceptionMessage;
+      Exit;
+    end;
+
+    RuntimePage.SetText('Installing the .NET 10 Desktop Runtime...', '');
+    if not IsFromMicrosoft(FileName) then
+      Result := 'The downloaded file is not signed by Microsoft, so it was not started.'
+    else if not Exec(FileName, '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or
+        ((ExitCode <> 0) and (ExitCode <> RestartNeeded)) or not IsDesktopRuntime10Installed then
+      Result := 'Its setup did not finish.'
+    else if ExitCode = RestartNeeded then
+      IsRestartNeeded := True;
+  finally
+    RuntimePage.Hide;
+  end;
+end;
+
+// Before any file of PowerTray is copied: without the runtime nothing of it would start.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if IsDesktopRuntime10Installed then
     Exit;
 
-  if SuppressibleMsgBox('PowerTray needs the .NET 10 Desktop Runtime (x64), which is not installed.' + #13#10#13#10 +
-      'Open the download page now? Install the runtime, then run this setup again.',
-      mbConfirmation, MB_YESNO, IDNO) = IDYES then
-    ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet/10.0', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+  Result := InstallDesktopRuntime;
+  if Result <> '' then
+    Result := 'PowerTray needs the .NET 10 Desktop Runtime (x64). ' + Result + #13#10#13#10 +
+        'You can install it yourself from https://dotnet.microsoft.com/download/dotnet/10.0 and then run this setup again.';
 end;
 
 // Run from code instead of [Run], which ignores the exit code and would hide a failed service install.
@@ -110,7 +169,7 @@ begin
       SuppressibleMsgBox('PowerTray is installed, but the PawnIO driver could not be set up.' + #13#10#13#10 +
           'PowerTray still works, only without the CPU temperature.', mbError, MB_OK, IDOK)
     else
-      PawnIoNeedsRestart := ExitCode = RestartNeeded;
+      IsRestartNeeded := IsRestartNeeded or (ExitCode = RestartNeeded);
   end;
 
   if not Exec('powershell.exe', ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\install-service.ps1" -InstallDir "{app}"'),

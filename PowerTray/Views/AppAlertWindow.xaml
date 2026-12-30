@@ -36,16 +36,38 @@
                        TextWrapping="Wrap"
                        Margin="0,8,0,12"
                        AutomationProperties.LiveSetting="Assertive" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="SlowDownButton"
-                        Content="Slow it down"
-                        ToolTip="Windows' Efficiency mode: the app runs slower and uses less power until it closes"
-                        Click="SlowDownButton_Click" />
-                <Button Content="Show"
-                        Margin="8,0,0,0"
-                        ToolTip="Open the Apps tab"
-                        Click="ShowButton_Click" />
-            </StackPanel>
+            <ItemsControl x:Name="AppList" Focusable="False" Margin="0,0,0,8">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,0,0,6">
+                            <Button x:Name="AppButton" DockPanel.Dock="Right" Content="{Binding Button.Text}" ToolTip="{Binding Button.ToolTip}" AutomationProperties.Name="{Binding Name, StringFormat=Slow on battery: {0}}" Height="26" MinHeight="26" Padding="10,0" FontSize="11" Margin="8,0,0,0" Click="AppButton_Click" />
+                            <TextBlock x:Name="Note" DockPanel.Dock="Right" Text="{Binding Note}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed" />
+                            <StackPanel>
+                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                            </StackPanel>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Button}" Value="{x:Null}">
+                                <Setter TargetName="AppButton" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="Note" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl x:Name="ButtonList" Focusable="False" HorizontalAlignment="Right">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Content="{Binding Text}" ToolTip="{Binding ToolTip}" Margin="8,0,0,0" Click="Button_Click" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </StackPanel>
     </Border>
 </Window>

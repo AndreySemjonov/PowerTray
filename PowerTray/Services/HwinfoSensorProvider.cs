@@ -12,8 +12,10 @@ public sealed class HwinfoSensorProvider : ISensorProvider
     private const string MappingName = @"Global\HWiNFO_SENS_SM2";
     private const string MutexName = @"Global\HWiNFO_SM2_MUTEX";
     private static readonly TimeSpan OldestReading = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan ProcessCheckInterval = TimeSpan.FromSeconds(30);
     private long _pollTime;
     private DateTimeOffset _pollTimeChanged;
+    private DateTimeOffset _nextProcessCheck;
 
     public string Name => "HWiNFO";
 
@@ -77,7 +79,7 @@ public sealed class HwinfoSensorProvider : ISensorProvider
         return now - _pollTimeChanged > OldestReading;
     }
 
-    private static SensorReadings NotAvailable() => Unavailable(IsHwinfoProcessRunning()
+    private SensorReadings NotAvailable() => Unavailable(IsHwinfoProcessRunning()
         ? "HWiNFO running but shared memory is not available"
         : "HWiNFO shared memory not available", log: true);
 
@@ -318,12 +320,19 @@ public sealed class HwinfoSensorProvider : ISensorProvider
         return new SensorReadings { IsAvailable = false, Status = status };
     }
 
-    private static bool IsHwinfoProcessRunning()
+    // Looking through all processes is slow. Only "not running" is remembered: a closed HWiNFO must not look broken and be started again.
+    private bool IsHwinfoProcessRunning()
     {
+        if (DateTimeOffset.Now < _nextProcessCheck)
+        {
+            return false;
+        }
+
         try
         {
-            return Process.GetProcessesByName("HWiNFO64").Length > 0 ||
-                   Process.GetProcessesByName("HWiNFO").Length > 0;
+            bool isRunning = Process.GetProcessesByName("HWiNFO64").Length > 0 || Process.GetProcessesByName("HWiNFO").Length > 0;
+            _nextProcessCheck = isRunning ? default : DateTimeOffset.Now + ProcessCheckInterval;
+            return isRunning;
         }
         catch
         {

@@ -6,6 +6,7 @@ namespace PowerTray.Services;
 public sealed class ForegroundWatch : IDisposable
 {
     private const uint ForegroundChanged = 3;
+    private static readonly TimeSpan Remembered = TimeSpan.FromHours(2);
     private readonly Dictionary<int, DateTimeOffset> _lastInFront = [];
     private readonly WinEventCallback _callback; // Windows holds only a raw pointer to it.
     private readonly IntPtr _hook;
@@ -18,19 +19,20 @@ public sealed class ForegroundWatch : IDisposable
         OnForeground(GetForegroundWindow());
     }
 
+    public DateTimeOffset Started { get; } = DateTimeOffset.Now;
     public event EventHandler<int>? Changed;
 
-    // The programs that are in front now or were within this time.
+    // The programs that are in front now or were within this time, up to two hours.
     public IReadOnlyCollection<int> UsedWithin(TimeSpan time)
     {
         DateTimeOffset now = DateTimeOffset.Now;
         Touch(now);
-        foreach (int old in _lastInFront.Where(app => now - app.Value > time).Select(app => app.Key).ToArray())
+        foreach (int old in _lastInFront.Where(app => now - app.Value > Remembered).Select(app => app.Key).ToArray())
         {
             _lastInFront.Remove(old);
         }
 
-        return _lastInFront.Keys;
+        return _lastInFront.Where(app => now - app.Value <= time).Select(app => app.Key).ToArray();
     }
 
     public void Dispose() => UnhookWinEvent(_hook);

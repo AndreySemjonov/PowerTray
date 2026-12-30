@@ -20,6 +20,11 @@ public readonly record struct AdapterBytes(string Name, long Received, long Sent
 public sealed class DiskAndNetwork
 {
     public const double Megabyte = 1_000_000;
+    private static readonly TimeSpan HelperRetry = TimeSpan.FromMinutes(5);
+    private readonly WindowsBatteryUsagePipeClient _helper = new();
+    private DateTimeOffset _nextHelperTry;
+    // Since the averages were last taken.
+    private (double Megabytes, double Seconds) _diskSum, _networkSum;
     private PerformanceCounter[]? _disk;
     private bool _hasDisk = true;
     private IReadOnlyDictionary<ulong, AdapterBytes> _adapters = new Dictionary<ulong, AdapterBytes>();
@@ -33,9 +38,41 @@ public sealed class DiskAndNetwork
     {
         ReadDisk();
         IReadOnlyDictionary<ulong, AdapterBytes> now = ReadAdapters();
-        Network = SpeedOf(_adapters, now, Stopwatch.GetElapsedTime(_adaptersReadAt).TotalSeconds);
+        double seconds = Stopwatch.GetElapsedTime(_adaptersReadAt).TotalSeconds;
+        Network = SpeedOf(_adapters, now, seconds);
         _adapters = now;
         _adaptersReadAt = Stopwatch.GetTimestamp();
+        _diskSum = Add(_diskSum, Disk?.Total);
+        _networkSum = Add(_networkSum, Network?.Total);
+
+        (double, double) Add((double Megabytes, double Seconds) sum, double? speed) => speed is { } value ? (sum.Megabytes + value * seconds, sum.Seconds + seconds) : sum;
+    }
+
+    // In megabytes per second since the last call. Apps are read less often than this, and the history must not miss what happens in between.
+    public (double? Disk, double? Network) TakeAverages()
+    {
+        (double? Disk, double? Network) averages = (Average(_diskSum), Average(_networkSum));
+        _diskSum = _networkSum = default;
+        return averages;
+
+        static double? Average((double Megabytes, double Seconds) sum) => sum.Seconds > 0 ? sum.Megabytes / sum.Seconds : null;
+    }
+
+    // Sent and received by every process since the helper service began to count. Null without the helper, or with one that is too old.
+    public IReadOnlyDictionary<int, long>? ReadProcesses()
+    {
+        if (DateTimeOffset.Now < _nextHelperTry)
+        {
+            return null;
+        }
+
+        if (_helper.TryGetNetworkUseAsync().GetAwaiter().GetResult() is { Success: true } result)
+        {
+            return NetworkMeter.Parse(result.StandardOutput);
+        }
+
+        _nextHelperTry = DateTimeOffset.Now + HelperRetry;
+        return null;
     }
 
     // After a pause the next reading starts over.
@@ -50,6 +87,8 @@ public sealed class DiskAndNetwork
         _adapters = new Dictionary<ulong, AdapterBytes>();
         Disk = null;
         Network = null;
+        _diskSum = _networkSum = default;
+        _nextHelperTry = default;
     }
 
     // An adapter that was not there before, or that started counting again, counts from the next reading on.

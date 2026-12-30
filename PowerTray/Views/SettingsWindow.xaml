@@ -131,6 +131,8 @@
                                 <CheckBox Content="GPU column" IsChecked="{Binding ShowGpuColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Memory column" IsChecked="{Binding ShowMemoryColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Disk column" IsChecked="{Binding ShowDiskColumn}" IsEnabled="{Binding ShowTopDrain}" />
+                                <CheckBox Content="Network column" IsChecked="{Binding ShowNetworkColumn}" IsEnabled="{Binding ShowTopDrain}" ToolTip="Needs the helper service that setup installs: Windows tells only administrators which app uses the network." />
+                                <CheckBox Content="Scripts under the app they were started in" IsChecked="{Binding GroupScripts}" IsEnabled="{Binding ShowTopDrain}" ToolTip="PowerShell, Python, Node.js and others count for the terminal or editor they were started in: one line with the watts of all of them. Open the line to see each one." />
                                 <TextBlock Text="Tabs" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Apps" IsChecked="{Binding ShowAppsTab}" />
                                 <CheckBox Content="History" IsChecked="{Binding ShowBatteryUsageSection}" />
@@ -213,9 +215,13 @@
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding AppDrainAlertPercent}" AutomationProperties.Name="App alert CPU % (0 = off)" />
                                     <TextBlock Text="App alert CPU % (0 = off)" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <DockPanel Margin="0,0,0,8" ToolTip="Notify when an app or script keeps working for this long on battery while you are not using it, with buttons to slow it down or end it. Apps that play sound are left alone. 0 turns it off.">
+                                    <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding ForgottenAppMinutes}" AutomationProperties.Name="Forgotten app alert, minutes (0 = off)" />
+                                    <TextBlock Text="Forgotten app alert, minutes (0 = off)" VerticalAlignment="Center" />
+                                </DockPanel>
                                 <CheckBox Content="Charger problems" IsChecked="{Binding EnableChargerAlert}" ToolTip="Notify when the charger keeps dropping out, or when the battery drains or barely charges for 10 minutes while plugged in." />
                                 <CheckBox Content="Battery loss during sleep" IsChecked="{Binding EnableSleepDrainAlert}" ToolTip="Notify when the battery lost 5% or more in an hour or more of sleep, at 0.5% per hour or faster." />
-                                <CheckBox Content="Summary when plugged in" IsChecked="{Binding EnableBatterySummary}" ToolTip="After at least 10 minutes on battery: how long it was, how much it used, and the top apps." />
+                                <CheckBox Content="Summary when plugged in" IsChecked="{Binding EnableBatterySummary}" ToolTip="After at least 10 minutes on battery: how long it was, how much it used, and the five apps that used the most, each with a button to slow it down on battery." />
                                 <CheckBox Content="Weekly report" IsChecked="{Binding EnableWeeklyReport}" ToolTip="Once a week: the five apps that used the most battery, compared with the week before." />
                             </StackPanel>
                         </ScrollViewer>

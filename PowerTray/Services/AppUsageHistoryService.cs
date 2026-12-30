@@ -16,7 +16,9 @@ public sealed record UsageSlice(
     Dictionary<string, double>? AppGpuSeconds = null,
     double? Brightness = null,
     bool Away = false, // The screen was off or Windows was locked.
-    bool WattsEstimated = false); // Good for totals, too smooth to learn from or to compare.
+    bool WattsEstimated = false, // Good for totals, too smooth to learn from or to compare.
+    double? DiskSpeed = null, // In megabytes per second, both directions together.
+    double? NetworkSpeed = null);
 
 public sealed class AppUsageHistoryService
 {
@@ -292,6 +294,8 @@ public sealed class AppUsageHistoryService
             Timestamp = start + slotLength * (i + 0.5),
             CpuUsagePercent = slot.Sum(part => part.Slice.CpuPercent * part.Seconds) / slot.Sum(part => part.Seconds),
             GpuUsagePercent = slot.Average(part => part.Slice.GpuPercent),
+            DiskSpeed = slot.Average(part => part.Slice.DiskSpeed),
+            NetworkSpeed = slot.Average(part => part.Slice.NetworkSpeed),
             TopCpuProcessName = TopApp(slot.MaxBy(part => part.Slice.CpuPercent).Slice.AppCpuSeconds),
             TopGpuProcessName = TopApp(slot.MaxBy(part => part.Slice.GpuPercent ?? 0).Slice.AppGpuSeconds)
         }).ToArray();
@@ -351,7 +355,9 @@ public sealed class AppUsageHistoryService
             a.AppGpuSeconds is null ? b.AppGpuSeconds : b.AppGpuSeconds is null ? a.AppGpuSeconds : Add(a.AppGpuSeconds, b.AppGpuSeconds),
             Average(a.Brightness, b.Brightness),
             a.Away,
-            a.WattsEstimated || b.WattsEstimated);
+            a.WattsEstimated || b.WattsEstimated,
+            Average(a.DiskSpeed, b.DiskSpeed),
+            Average(a.NetworkSpeed, b.NetworkSpeed));
 
         double? Average(double? first, double? second) =>
             first is { } x && second is { } y ? (x * a.Seconds + y * b.Seconds) / seconds : first ?? second;

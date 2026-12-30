@@ -44,6 +44,8 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showGpuColumn;
     private bool _showMemoryColumn;
     private bool _showDiskColumn;
+    private bool _showNetworkColumn;
+    private bool _groupScripts;
     private bool _showBatteryUsageSection;
     private AppTheme _theme;
     private bool _enableScreenDimmer;
@@ -58,6 +60,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _extendBrightnessKeysWithDimmer;
     private int _drainAlertWatts;
     private int _appDrainAlertPercent;
+    private int _forgottenAppMinutes;
     private bool _enableChargerAlert;
     private bool _enableBatterySummary;
     private bool _enableSleepDrainAlert;
@@ -111,6 +114,8 @@ public sealed class SettingsViewModel : ObservableObject
         _showGpuColumn = settings.ShowGpuColumn;
         _showMemoryColumn = settings.ShowMemoryColumn;
         _showDiskColumn = settings.ShowDiskColumn;
+        _showNetworkColumn = settings.ShowNetworkColumn;
+        _groupScripts = settings.GroupScripts;
         _showBatteryUsageSection = settings.ShowBatteryUsageSection;
         _showAppsTab = settings.ShowAppsTab;
         _showSystemTab = settings.ShowSystemTab;
@@ -125,6 +130,7 @@ public sealed class SettingsViewModel : ObservableObject
         _extendBrightnessKeysWithDimmer = settings.ExtendBrightnessKeysWithDimmer;
         _drainAlertWatts = settings.DrainAlertWatts;
         _appDrainAlertPercent = settings.AppDrainAlertPercent;
+        _forgottenAppMinutes = settings.ForgottenAppMinutes;
         _enableChargerAlert = settings.EnableChargerAlert;
         _enableBatterySummary = settings.EnableBatterySummary;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
@@ -395,6 +401,18 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showMemoryColumn, value);
     }
 
+    public bool GroupScripts
+    {
+        get => _groupScripts;
+        set => SetProperty(ref _groupScripts, value);
+    }
+
+    public bool ShowNetworkColumn
+    {
+        get => _showNetworkColumn;
+        set => SetProperty(ref _showNetworkColumn, value);
+    }
+
     public bool ShowDiskColumn
     {
         get => _showDiskColumn;
@@ -485,6 +503,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _drainAlertWatts;
         set => SetProperty(ref _drainAlertWatts, value);
+    }
+
+    public int ForgottenAppMinutes
+    {
+        get => _forgottenAppMinutes;
+        set => SetProperty(ref _forgottenAppMinutes, value);
     }
 
     public int AppDrainAlertPercent
@@ -634,6 +658,12 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (ForgottenAppMinutes is not 0 and (< 10 or > 120))
+        {
+            Status = "Forgotten app alert must be 0 (off) or 10-120 minutes.";
+            return;
+        }
+
         if (AppDrainAlertPercent is < 0 or > 100)
         {
             Status = "App alert must be 0 (off) or 1-100% CPU.";
@@ -718,6 +748,8 @@ public sealed class SettingsViewModel : ObservableObject
             ShowGpuColumn = ShowGpuColumn,
             ShowMemoryColumn = ShowMemoryColumn,
             ShowDiskColumn = ShowDiskColumn,
+            ShowNetworkColumn = ShowNetworkColumn,
+            GroupScripts = GroupScripts,
             DashboardPlace = _settingsService.Current.DashboardPlace,
             ShowBatteryUsageSection = ShowBatteryUsageSection,
             DashboardWindowBehavior = _settingsService.Current.DashboardWindowBehavior,
@@ -739,6 +771,8 @@ public sealed class SettingsViewModel : ObservableObject
             ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
             DrainAlertWatts = DrainAlertWatts,
             AppDrainAlertPercent = AppDrainAlertPercent,
+            ForgottenAppMinutes = ForgottenAppMinutes,
+            LearnReminderShown = _settingsService.Current.LearnReminderShown,
             EnableChargerAlert = EnableChargerAlert,
             EnableBatterySummary = EnableBatterySummary,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
@@ -756,6 +790,7 @@ public sealed class SettingsViewModel : ObservableObject
             BatteryRefreshRate = BatteryRefreshRate,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode,
             BeforeSavingBattery = _settingsService.Current.BeforeSavingBattery,
+            BrightnessBeforeLesson = _settingsService.Current.BrightnessBeforeLesson,
             AppTestResults = _settingsService.Current.AppTestResults
         };
     }

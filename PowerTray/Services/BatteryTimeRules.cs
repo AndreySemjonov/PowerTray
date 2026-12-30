@@ -9,7 +9,8 @@ public static class BatteryTimeRules
     public static readonly TimeSpan ComparedTime = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MinComparedTime = TimeSpan.FromMinutes(2);
     private const double LowestComparedPercent = 1;
-    private const double BusyPercent = 5;
+    // One busy core, on processors with many of them.
+    private static readonly double BusyPercent = Math.Min(5, 80d / Environment.ProcessorCount);
     private static readonly TimeSpan MinTimeOnBattery = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ShortestSession = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan IgnoredPlugIn = TimeSpan.FromMinutes(2);
@@ -52,30 +53,30 @@ public static class BatteryTimeRules
         }
     }
 
-    // Busy apps that are neither in use nor playing sound.
-    public static IReadOnlyList<string> FindIdleDrainers(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, IReadOnlySet<string> inUse) =>
-        AppUsageHistoryService.BuildReport(slices, now - BusyWindow, now, batteryOnly: false, DrainModel.Empty) is { } report && report.BatteryDuration >= BusyWindow * 0.8
-            ? report.Rows.Where(row => row.IsApp && row.AveragePercent >= BusyPercent && !inUse.Contains(row.Name)).Select(row => row.Name).ToArray()
+    // Apps that were busy on battery for this long without being used.
+    public static IReadOnlyList<AppUsageRow> FindIdleDrainers(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, TimeSpan window, IReadOnlySet<string> inUse, DrainModel model) =>
+        AppUsageHistoryService.BuildReport(slices, now - window, now, batteryOnly: false, model) is { } report && report.BatteryDuration >= window * 0.8
+            ? report.Rows.Where(row => row.IsApp && row.AveragePercent >= BusyPercent && !inUse.Contains(row.Name)).ToArray()
             : [];
 
-    // What the time on battery that just ended cost, or null when it was too short to matter.
-    public static string? DescribeSession(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model)
-    {
-        AppUsageReport report = ReportSession(slices, now, model);
-        if (report.BatteryDuration < ShortestSession || report.DrainWattHours <= 0)
-        {
-            return null;
-        }
+    // The first of them that worked nearly all of the time, so not one that was busy for a moment.
+    public static AppUsageRow? FindForgotten(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, TimeSpan window, IReadOnlySet<string> inUse, DrainModel model) =>
+        FindIdleDrainers(slices, now, window, inUse, model).FirstOrDefault(row => !ProcessUsageInfo.IsSystemName(row.Name) && row.ActiveTime >= window * 0.8);
 
-        string top = string.Join(", ", TopApps(report).Select(row => $"{row.Name} {row.ShareText}"));
-        return $"{AppUsageRow.FormatMinutes(report.BatteryDuration)} on battery, {report.DrainWattHours:N1} Wh used.{(top.Length > 0 ? $" Top: {top}." : "")}";
-    }
+    public static string DescribeForgotten(AppUsageRow app, TimeSpan window, TimeSpan extraTime) =>
+        $"{app.Name} has been busy for {window.TotalMinutes:N0} min on battery while you were not using it: {app.AveragePercent:N0}% CPU" +
+        (app.WattHours > 0 ? $", about {app.WattHours / window.TotalHours:N1} W." : ".") +
+        (extraTime >= TimeSpan.FromMinutes(1) ? $" Without it: about {AppUsageRow.FormatMinutes(extraTime)} more." : "");
+
+    // What the time on battery that just ended cost, or null when it was too short to matter.
+    public static AppUsageReport? SummarizeSession(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model) =>
+        ReportSession(slices, now, model) is { DrainWattHours: > 0 } report && report.BatteryDuration >= ShortestSession ? report : null;
 
     // The same while it lasts. Empty until there is something to tell.
     public static string DescribeSinceUnplugged(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model)
     {
         AppUsageReport report = ReportSession(slices, now, model);
-        string top = string.Join(" and ", TopApps(report).Select(row => row.Name));
+        string top = string.Join(" and ", TopApps(report, 2).Select(row => row.Name));
         return report.BatteryDuration < MinTimeOnBattery || report.DrainWattHours <= 0 ? string.Empty
             : $"{AppUsageRow.FormatMinutes(report.BatteryDuration)} on battery, {report.DrainWattHours:N1} Wh{(top.Length > 0 ? $", most by {top}" : "")}";
     }
@@ -112,7 +113,7 @@ public static class BatteryTimeRules
     public static bool ShouldSaveBattery(bool pluggedIn, int percent, int belowPercent, bool turnedOffByUser) =>
         !pluggedIn && !turnedOffByUser && percent > 0 && percent < belowPercent;
 
-    private static IEnumerable<AppUsageRow> TopApps(AppUsageReport report) => report.Rows.Where(row => row.IsApp && row.SharePercent >= 1).Take(2);
+    public static IEnumerable<AppUsageRow> TopApps(AppUsageReport report, int count) => report.Rows.Where(row => row.IsApp && row.SharePercent >= 1).Take(count);
 
     private static AppUsageReport ReportSession(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, DrainModel model)
     {

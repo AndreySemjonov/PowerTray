@@ -21,6 +21,7 @@ public sealed partial class MainViewModel
     private readonly CpuCores _cpuCores = new();
     private readonly DiskAndNetwork _diskAndNetwork = new();
     private string _selectedCardKind = CpuCard;
+    private string _selectedUsageGraph = CpuCard;
     private bool _isOverallCpu;
     private int _livePeriodIndex;
     private int? _unpluggedAtPercent;
@@ -107,8 +108,6 @@ public sealed partial class MainViewModel
     }
 
     public bool IsBatteryCardSelected => SelectedLiveCard?.Row.Kind == WattsCard;
-    // The pages for longer times do not record these two.
-    public bool HasCardDetails => SelectedLiveCard?.Row.Kind is not (DiskCard or NetworkCard);
     public bool IsCpuCardSelected => SelectedLiveCard?.Row.Kind == CpuCard;
     public bool AreCoresVisible => IsCpuCardSelected && !IsOverallCpu && LiveCores.Count > 1;
 
@@ -146,7 +145,8 @@ public sealed partial class MainViewModel
             return;
         }
 
-        SelectedUsageView = SelectedLiveCard?.Row.Kind == GpuCard ? 1 : 0;
+        SelectedUsageView = 0;
+        SelectedUsageGraph = SelectedLiveCard?.Row.Kind is { } kind && UsageGraphs.Contains(kind) ? kind : CpuCard;
         ShowPage(DashboardPage.Apps);
     });
 
@@ -234,7 +234,7 @@ public sealed partial class MainViewModel
         }
 
         LiveFacts = SelectedLiveCard is { } card ? DescribeCard(card.Row).Where(fact => fact.Text.Length > 0).ToArray() : [];
-        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(HasCardDetails), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveFacts), nameof(SavesPower) })
+        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveFacts), nameof(SavesPower) })
         {
             OnPropertyChanged(property);
         }
@@ -287,6 +287,7 @@ public sealed partial class MainViewModel
                 yield return new("Download", $"{network.Down:#,0.0#} MB/s");
                 yield return new("Upload", $"{network.Up:#,0.0#} MB/s");
                 yield return new("Mostly through", network.Adapter);
+                yield return new("Busiest app", _processStatsService.Usage.GroupBy(process => process.Name).Select(app => (app.Key, Speed: app.Sum(process => process.NetworkSpeed) ?? 0)).MaxBy(app => app.Speed) is { Speed: >= 0.001 } talker ? talker.Key : "");
                 break;
             case WattsCard:
                 yield return new("Health", Battery.BatteryHealth.HealthPercent is { } health ? $"{health:N0}%" : "");

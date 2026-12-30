@@ -27,6 +27,9 @@ public sealed record SystemRow(string Key, string Name, string Detail, string Fi
     public ImageSource? Icon { get; init; }
     // What the button does with it, empty when PowerTray cannot change it.
     public string Action { get; init; } = string.Empty;
+    // For the right-click menu; the file of a process is looked up there.
+    public string FilePath { get; init; } = string.Empty;
+    public int ProcessId { get; init; }
 
     // For screen readers.
     public string Label => string.Join(", ", new[] { Name, Detail, First, Second, Third, Status }.Where(text => text.Length > 0));

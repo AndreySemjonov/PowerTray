@@ -21,6 +21,7 @@ public sealed class ProcessStatsService
     private long _previousTotalTicks;
     private long _previousInterruptTicks;
     private InstanceDataCollection? _previousGpuSamples;
+    private IReadOnlyDictionary<int, long>? _previousNetworkBytes;
     // File name to shown name. The window reads it while the next reading adds to it.
     private readonly ConcurrentDictionary<string, string> _friendlyNameCache = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _previousSample = DateTimeOffset.Now;
@@ -80,7 +81,7 @@ public sealed class ProcessStatsService
         }
     }
 
-    public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery, double? gpuPercent)
+    public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery, double? gpuPercent, (double? Disk, double? Network) speeds = default, IReadOnlyDictionary<int, long>? networkBytes = null)
     {
         lock (_energySync)
         {
@@ -101,6 +102,8 @@ public sealed class ProcessStatsService
         var current = new Dictionary<int, ProcessCpuSnapshot>(processes.Count);
         var usage = new List<ProcessUsageInfo>(processes.Count);
         double processCpu = 0;
+        IReadOnlyDictionary<int, long>? previousNetworkBytes = _previousNetworkBytes;
+        _previousNetworkBytes = networkBytes;
 
         foreach (RawProcess process in processes)
         {
@@ -124,8 +127,12 @@ public sealed class ProcessStatsService
                 MemoryBytes = process.MemoryBytes,
                 // shortcut: what a process does between the last reading and its end is not counted, read it from its handle if short jobs matter.
                 DiskSpeed = hasBaseline ? Math.Max(0, process.DiskBytes - (known ? previous.DiskBytes : 0)) / DiskAndNetwork.Megabyte / elapsedSeconds : 0,
+                NetworkSpeed = hasBaseline && networkBytes is not null && previousNetworkBytes is not null
+                    ? Math.Max(0, networkBytes.GetValueOrDefault(process.Id) - previousNetworkBytes.GetValueOrDefault(process.Id)) / DiskAndNetwork.Megabyte / elapsedSeconds
+                    : null,
                 Started = process.StartFileTime > 0 ? DateTime.FromFileTime(process.StartFileTime) : default,
-                Origin = snapshot.Origin
+                Origin = snapshot.Origin,
+                Starter = snapshot.Starter
             });
         }
 
@@ -137,7 +144,7 @@ public sealed class ProcessStatsService
             {
                 double cpuPercent = Math.Clamp((ticks - ended.CpuTicks) / tickSpan * 100d, 0, 100);
                 processCpu += cpuPercent;
-                usage.Add(new ProcessUsageInfo { ProcessId = id, Name = ended.Name, CpuPercent = cpuPercent });
+                usage.Add(new ProcessUsageInfo { ProcessId = id, Name = ended.Name, CpuPercent = cpuPercent, Starter = ended.Starter });
             }
 
             ended.Handle?.Dispose();
@@ -160,7 +167,7 @@ public sealed class ProcessStatsService
         _previousSample = now;
         if (hasBaseline)
         {
-            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent) with { Away = IsLocked || ScreenBrightness.IsOff });
+            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent) with { Away = IsLocked || ScreenBrightness.IsOff, DiskSpeed = speeds.Disk, NetworkSpeed = speeds.Network });
             lock (_energySync)
             {
                 UpdateEnergyHistory(usage, elapsedSeconds, now, battery, overallCpu, gpuPercent);
@@ -512,21 +519,25 @@ public sealed class ProcessStatsService
         string? script = host is null ? null : ProcessReader.ReadScriptName(rawName, process.Id);
         string name = host is null ? GetFriendlyProcessName(rawName, process.Id) : script is null ? host : $"{host} ({script})";
         bool hasParent = current.TryGetValue(process.ParentId, out ProcessCpuSnapshot parent) || _previousProcesses.TryGetValue(process.ParentId, out parent);
-        string origin = string.Empty;
+        string origin = string.Empty, starter = string.Empty;
         if (hasParent && parent.StartFileTime <= process.StartFileTime) // Windows reuses process numbers.
         {
             origin = parent.IsSilent || parent.Name == name ? parent.Origin
                 : parent.Origin.Length == 0 ? parent.Name : $"{parent.Origin}{ProcessUsageInfo.OriginSeparator}{parent.Name}";
+            starter = parent.App;
         }
 
         bool isPlainHost = host is not null && script is null;
+        bool isSilent = SilentParents.Contains(rawName) || ProcessUsageInfo.IsSystemName(name);
         return new ProcessCpuSnapshot(
             process.StartFileTime,
             process.CpuTicks,
             process.DiskBytes,
             isPlainHost && origin.Length > 0 ? $"{name} (from {origin.Split(ProcessUsageInfo.OriginSeparator)[0]})" : name,
             origin,
-            isPlainHost || SilentParents.Contains(rawName) || ProcessUsageInfo.IsSystemName(name),
+            isPlainHost || isSilent,
+            host is null ? string.Empty : starter,
+            host is null && !isSilent ? name : starter,
             ProcessReader.Open(process.Id));
     }
 
@@ -645,7 +656,8 @@ public sealed class ProcessStatsService
         public ulong ullAvailExtendedVirtual;
     }
 
-    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, string Name, string Origin, bool IsSilent, SafeProcessHandle? Handle);
+    // App: the nearest one at or above it that is no script and no part of Windows.
+    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, string Name, string Origin, bool IsSilent, string Starter, string App, SafeProcessHandle? Handle);
 
     private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent);
 

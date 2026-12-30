@@ -31,7 +31,7 @@ public sealed class BatteryService
         int percent = status.BatteryLifePercent == 255 ? 0 : status.BatteryLifePercent;
         bool pluggedIn = status.ACLineStatus == 1;
         BatteryHealthInfo health = cachedBatteryHealth ?? (includeTelemetry ? TryGetBatteryHealthInfo() : new BatteryHealthInfo());
-        double? watts = sensorBatteryWatts ?? (includeTelemetry ? TryGetBatteryPowerWattsFromWmi() : null);
+        double? watts = sensorBatteryWatts ?? (includeTelemetry ? ReadBatteryWatts() ?? TryGetBatteryPowerWattsFromWmi() : null);
         bool estimated = false;
         if (includeTelemetry)
         {
@@ -124,6 +124,16 @@ public sealed class BatteryService
         {
             return null;
         }
+    }
+
+    // The same number as from WMI, for a hundredth of the CPU time. Null when Windows does not know it.
+    public static double? ReadBatteryWatts()
+    {
+        const int systemBatteryState = 5, unknownRate = int.MinValue;
+        var state = new byte[32]; // SYSTEM_BATTERY_STATE: battery present at 1, the rate in milliwatts at 16.
+        return CallNtPowerInformation(systemBatteryState, IntPtr.Zero, 0, state, state.Length) == 0 && state[1] != 0 && BitConverter.ToInt32(state, 16) is not unknownRate and var milliwatts
+            ? milliwatts / 1000d
+            : null;
     }
 
     private static double? TryGetBatteryPowerWattsFromWmi()
@@ -228,6 +238,9 @@ public sealed class BatteryService
             return null;
         }
     }
+
+    [DllImport("powrprof.dll")]
+    private static extern int CallNtPowerInformation(int level, IntPtr input, int inputLength, byte[] output, int outputLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetSystemPowerStatus(out SystemPowerStatus lpSystemPowerStatus);

@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using PowerTray.Models;
 using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
@@ -9,8 +10,6 @@ public sealed partial class MainViewModel
     private const int LowestLessonBattery = 25;
     private readonly CpuLoad _cpuLoad = new();
     private DrainLesson? _lesson;
-    // shortcut: a crash during the lesson leaves the brightness changed, save it in the settings if that ever happens.
-    private int? _brightnessBeforeLesson;
     private ICommand? _toggleLessonCommand;
 
     public bool IsLessonRunning => _lesson is not null;
@@ -40,7 +39,7 @@ public sealed partial class MainViewModel
         }
 
         _lesson = new DrainLesson(DateTimeOffset.Now);
-        _brightnessBeforeLesson = (int?)ScreenBrightness.Percent;
+        SaveBrightnessBeforeLesson((int?)ScreenBrightness.Percent);
         ApplyLessonStep();
         Notify($"Learning this PC for {DrainLesson.Length.TotalMinutes:N0} minutes. Leave it alone: the screen brightness and the CPU load change by themselves.");
         OnMeasuringChanged();
@@ -77,7 +76,7 @@ public sealed partial class MainViewModel
     {
         DrainLesson.Step step = _lesson!.Current!.Value;
         _cpuLoad.Set(step.CpuLoad);
-        if (_brightnessBeforeLesson is not null)
+        if (_settingsService.Current.BrightnessBeforeLesson is not null)
         {
             Task.Run(() => ScreenBrightness.Set(step.Brightness));
         }
@@ -92,10 +91,13 @@ public sealed partial class MainViewModel
 
         _lesson = null;
         _cpuLoad.Dispose();
-        if (_brightnessBeforeLesson is { } brightness)
+        if (_settingsService.Current.BrightnessBeforeLesson is { } brightness)
         {
             // Waits: at the end of the program nothing would put it back.
-            Task.Run(() => ScreenBrightness.Set(brightness)).Wait(TimeSpan.FromSeconds(3));
+            if (Task.Run(() => ScreenBrightness.Set(brightness)).Wait(TimeSpan.FromSeconds(3)))
+            {
+                SaveBrightnessBeforeLesson(null);
+            }
         }
 
         if (message is not null)
@@ -105,5 +107,39 @@ public sealed partial class MainViewModel
             OnMeasuringChanged();
             RefreshProcesses();
         }
+    }
+
+    // In the settings, so that a crash during the lesson does not leave the screen dark.
+    private void SaveBrightnessBeforeLesson(int? brightness)
+    {
+        _settingsService.Current.BrightnessBeforeLesson = brightness;
+        _settingsService.Save(_settingsService.Current);
+    }
+
+    private async Task RestoreBrightnessAfterLessonAsync()
+    {
+        if (_settingsService.Current.BrightnessBeforeLesson is { } brightness)
+        {
+            LogService.Info("The last lesson did not end properly: the screen brightness goes back.");
+            await Task.Run(() => ScreenBrightness.Set(brightness));
+            SaveBrightnessBeforeLesson(null);
+        }
+    }
+
+    // Once ever: without it the watts of the apps stay a rule of thumb.
+    private void RemindToLearn()
+    {
+        if (_settingsService.Current.LearnReminderShown || !IsLessonVisible || IsMeasuring || Battery.Percentage < LowestLessonBattery)
+        {
+            return;
+        }
+
+        _settingsService.Current.LearnReminderShown = true;
+        _settingsService.Save(_settingsService.Current);
+        ShowAlert(new Alert(
+            "Better numbers on battery",
+            $"PowerTray does not know yet what the apps really cost on this PC. Learning takes {DrainLesson.Length.TotalMinutes:N0} minutes on battery without you: the screen brightness and the CPU load change by themselves.",
+            TimeSpan.FromMinutes(1),
+            [new("Learn now", "Start it now and leave the PC alone. Later you find it on the Live tab.", () => ToggleLessonCommand.Execute(null)), new("Not now", "Later you find it on the Live tab", () => { })]));
     }
 }

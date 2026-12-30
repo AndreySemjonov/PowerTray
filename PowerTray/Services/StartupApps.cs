@@ -10,11 +10,12 @@ namespace PowerTray.Services;
 // ApprovedKey and ValueName: where Windows keeps whether it is on. Empty for apps from the Store, which Windows switches by itself.
 public sealed record StartupApp(string Name, string Path, string Source, bool IsForEveryone, bool IsOn, string ApprovedKey, string ValueName)
 {
+    public bool IsTask => Source == ScheduledTasks.Source;
     // What is for everyone needs an administrator.
-    public bool CanSwitch => !IsForEveryone && ApprovedKey.Length > 0;
+    public bool CanSwitch => !IsForEveryone && (IsTask || ApprovedKey.Length > 0);
 }
 
-// The apps that start when you sign in, as in Task Manager. Scheduled tasks are not among them.
+// The apps that start when you sign in, as in Task Manager, and the scheduled tasks that do the same.
 public static class StartupApps
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -28,7 +29,8 @@ public static class StartupApps
     [
         .. Read(Registry.CurrentUser, Environment.GetFolderPath(Environment.SpecialFolder.Startup), isForEveryone: false),
         .. Read(Registry.LocalMachine, Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), isForEveryone: true),
-        .. ReadStoreApps()
+        .. ReadStoreApps(),
+        .. ScheduledTasks.ReadAll()
     ];
 
     public static IEnumerable<StartupApp> Read(RegistryKey root, string folder, bool isForEveryone)
@@ -60,6 +62,12 @@ public static class StartupApps
     // Takes effect at the next sign-in; what runs now keeps running.
     public static void Switch(RegistryKey root, StartupApp app, bool isOn)
     {
+        if (app.IsTask)
+        {
+            ScheduledTasks.Switch(app.ValueName, isOn);
+            return;
+        }
+
         using RegistryKey key = root.CreateSubKey(app.ApprovedKey, writable: true);
         // As Task Manager writes it: the state, and since when it is off.
         byte[] state = [isOn ? (byte)2 : (byte)3, 0, 0, 0, .. BitConverter.GetBytes(isOn ? 0L : DateTime.Now.ToFileTime())];

@@ -29,6 +29,9 @@ public sealed partial class MainViewModel
     public bool ShowGpuColumn => _settingsService.Current.ShowGpuColumn;
     public bool ShowMemoryColumn => _settingsService.Current.ShowMemoryColumn;
     public bool ShowDiskColumn => _settingsService.Current.ShowDiskColumn;
+    // Not without the helper service.
+    public bool IsNetworkColumnVisible { get; private set; }
+    private bool GroupsScripts => _settingsService.Current.GroupScripts;
 
     public string ProcessFilter
     {
@@ -96,10 +99,29 @@ public sealed partial class MainViewModel
 
     public ICommand SlowProcessCommand => _slowProcessCommand ??= new RelayCommand(() =>
     {
-        if (SelectedProcess?.Row.ToApp() is { CanSlow: true } app)
+        if (SelectedProcess?.Row is not { } row || row.ToApp() is not { CanSlow: true } app)
         {
-            ToggleSlowCommand.Execute(app);
+            return;
         }
+
+        ToggleSlowCommand.Execute(app);
+        // The scripts started in it do the same as the app.
+        bool isOn = _efficiencyMode.IsOn(row.Name);
+        foreach (string script in row.Apps.Where(name => name != row.Name && !ProcessUsageInfo.IsSystemName(name) && _efficiencyMode.IsOn(name) != isOn && !IsSlowedOnBattery(name)))
+        {
+            if (isOn && WhyNotSlowDown(script) is null)
+            {
+                _slowedByHand.Add(script);
+                SlowDown(script);
+            }
+            else if (!isOn && _slowedByHand.Remove(script))
+            {
+                _efficiencyMode.Restore(script);
+                _slowedAt.Remove(script);
+            }
+        }
+
+        RefreshProcesses();
     });
 
     // Ends one process, or every process of an app. The window asks first.
@@ -110,11 +132,17 @@ public sealed partial class MainViewModel
             return;
         }
 
-        (int Id, long StartFileTime)[] processes = row.IsProcess ? [(row.ProcessId, row.StartFileTime)] : _processStatsService.FindProcesses(row.Name).Where(process => process.Id != Environment.ProcessId).ToArray();
-        int ended = processes.Count(process => ProcessReader.End(process.Id, process.StartFileTime));
-        LogService.Info($"Ended {ended} of {processes.Length} processes of {row.Name}.");
+        EndProcesses(row.Name, row.IsProcess ? [(row.ProcessId, row.StartFileTime)]
+            : ProcessRows.Group(_processStatsService.Usage, GroupsScripts).Where(app => app.Key.Equals(row.Name, StringComparison.OrdinalIgnoreCase)).SelectMany(app => app)
+                .Where(process => process.Started != default).Select(process => (process.ProcessId, process.Started.ToFileTime())).ToArray());
+    }
+
+    private void EndProcesses(string name, IReadOnlyList<(int Id, long StartFileTime)> processes)
+    {
+        int ended = processes.Count(process => process.Id != Environment.ProcessId && ProcessReader.End(process.Id, process.StartFileTime));
+        LogService.Info($"Ended {ended} of {processes.Count} processes of {name}.");
         // The last ones often end with the first, so only "none" is a problem.
-        Notify(ended > 0 ? $"{row.Name} was ended." : $"{row.Name} could not be ended: Windows needs an administrator for that.");
+        Notify(ended > 0 ? $"{name} was ended." : $"{name} could not be ended: Windows needs an administrator for that.");
         _lastProcessRefresh = DateTimeOffset.MinValue;
         _ = RefreshAsync();
     }
@@ -135,6 +163,7 @@ public sealed partial class MainViewModel
             : GetAppCosts(now).Where(cost => !ProcessUsageInfo.IsSystemName(cost.Key)).ToDictionary(cost => cost.Key, cost => cost.Value.Time, StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
         IsTimeColumnVisible = extraTimes.Count > 0;
+        IsNetworkColumnVisible = _settingsService.Current.ShowNetworkColumn && usage.Any(process => process.NetworkSpeed.HasValue);
         bool isSortVisible = _processSort switch
         {
             ProcessColumn.Watts => ShowWattsColumn,
@@ -142,10 +171,11 @@ public sealed partial class MainViewModel
             ProcessColumn.Gpu => ShowGpuColumn,
             ProcessColumn.Memory => ShowMemoryColumn,
             ProcessColumn.Disk => ShowDiskColumn,
+            ProcessColumn.Network => IsNetworkColumnVisible,
             _ => true
         };
         ProcessColumn sort = isSortVisible ? _processSort : ProcessColumn.Cpu;
-        IReadOnlyList<ProcessRow> rows = ProcessRows.Build(usage, wattsOf, extraTimes, sort, _isProcessSortAscending, ProcessFilter, _expandedApps, _processesCpuPercent);
+        IReadOnlyList<ProcessRow> rows = ProcessRows.Build(usage, wattsOf, extraTimes, sort, _isProcessSortAscending, ProcessFilter, _expandedApps, _processesCpuPercent, GroupsScripts);
         SyncItems(Processes, rows.Select(row => row with
         {
             Icon = _icons.Find(row.Name),
@@ -160,7 +190,7 @@ public sealed partial class MainViewModel
             : usage.Count == 0 ? "Reading the processes..." : $"{running:N0} processes";
         ProcessWattsToolTip = learned is not null ? "What the CPU and GPU work of the app costs on battery right now, by what PowerTray learned about this PC."
             : $"What the CPU work of the app costs right now, {(perPercent is null ? "by a rule of thumb" : "by the power reading of the CPU")}. It gets better on battery: {history.DrainModel.LearningText}.";
-        foreach (string property in new[] { nameof(ProcessHeaders), nameof(ProcessListText), nameof(ProcessWattsToolTip), nameof(IsTimeColumnVisible), nameof(IsLessonVisible), nameof(LessonButtonText) })
+        foreach (string property in new[] { nameof(ProcessHeaders), nameof(ProcessListText), nameof(ProcessWattsToolTip), nameof(IsTimeColumnVisible), nameof(IsNetworkColumnVisible), nameof(IsLessonVisible), nameof(LessonButtonText) })
         {
             OnPropertyChanged(property);
         }
@@ -197,6 +227,7 @@ public sealed partial class MainViewModel
             ProcessColumn.Gpu => GpuUsageText,
             ProcessColumn.Memory => $"{Memory.UsedPercent:N0}%",
             ProcessColumn.Disk => $"{totals.Disk:N1} MB/s",
+            ProcessColumn.Network => $"{totals.Network ?? 0:#,0.0#} MB/s",
             ProcessColumn.Time => "if closed",
             _ => string.Empty
         };

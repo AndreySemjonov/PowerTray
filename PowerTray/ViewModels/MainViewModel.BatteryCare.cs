@@ -26,10 +26,11 @@ public sealed partial class MainViewModel
     private string _keepsAwakeText = string.Empty;
     private bool? _refreshRatePluggedIn;
     private bool _wasOnBattery;
+    private const int ShownSessionApps = 5;
 
     public event EventHandler<string>? NotificationRequested;
-    // Like NotificationRequested, but about one app that the user can act on.
-    public event EventHandler<(string Message, string App)>? AppAlertRequested;
+    // Like NotificationRequested, but with buttons.
+    public event EventHandler<Alert>? AlertRequested;
 
     public bool IsChargeTopUpActive => !string.IsNullOrEmpty(_settingsService.Current.ChargeTopUpRestoreMode);
 
@@ -204,14 +205,43 @@ public sealed partial class MainViewModel
     // Sums up the time on battery when the charger comes back.
     private void CheckBatterySession(bool pluggedIn, DateTimeOffset now)
     {
-        bool ended = _wasOnBattery && pluggedIn;
+        bool ended = _wasOnBattery && pluggedIn, began = !_wasOnBattery && !pluggedIn;
         _wasOnBattery = !pluggedIn;
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         if (ended && _settingsService.Current.EnableBatterySummary &&
-            BatteryTimeRules.DescribeSession(history.GetSlices(now - AppUsageHistoryService.MinutesPeriod), now, history.DrainModel) is { } message)
+            BatteryTimeRules.SummarizeSession(history.GetSlices(now - AppUsageHistoryService.MinutesPeriod), now, history.DrainModel) is { } session)
         {
-            Notify(message);
+            ShowAlert(DescribeSession(session));
         }
+
+        if (began)
+        {
+            RemindToLearn();
+        }
+    }
+
+    private Alert DescribeSession(AppUsageReport session)
+    {
+        double? full = (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours) / 1000d;
+        string part = full > 0 ? $", {session.DrainWattHours / full * 100:N0}% of a full battery" : string.Empty;
+        return new Alert(
+            "What used your battery",
+            $"{AppUsageRow.FormatMinutes(session.BatteryDuration)} on battery used {session.DrainWattHours:N1} Wh{part}.",
+            TimeSpan.FromMinutes(1),
+            [
+                new("Show all", "Open the Apps tab with the last 24 hours on battery", () =>
+                {
+                    UsageOnBatteryOnly = true;
+                    UsageAwayOnly = false;
+                    ShowUsage(UsagePeriods[^2]);
+                }, OpensDashboard: true)
+            ],
+            BatteryTimeRules.TopApps(session, ShownSessionApps).Select(app => new AlertApp(
+                app.Name,
+                $"{app.WattHours:N1} Wh, about {AppUsageRow.FormatMinutes(session.BatteryDuration * (app.SharePercent / 100))} of battery time",
+                !app.CanSlow || IsSlowedOnBattery(app.Name) || !CanSlowDown(app.Name) ? null
+                    : new AlertButton("Slow on battery", "Next time on battery it runs in Efficiency mode: slower, and with less power", () => ToggleEfficiencyOnBatteryCommand.Execute(app)),
+                !app.CanSlow ? "Part of Windows" : IsSlowedOnBattery(app.Name) ? "Already slowed on battery" : _processStatsService.FindProcesses(app.Name).Count == 0 ? "Closed by now" : "")).ToArray());
     }
 
     private void CheckSleepDrain(BatteryStatus battery, DateTimeOffset now)
@@ -279,6 +309,13 @@ public sealed partial class MainViewModel
 
         _lastChargerAlert = now;
         Notify(message);
+    }
+
+    private void ShowAlert(Alert alert)
+    {
+        LogService.Info(alert.PlainText);
+        StatusMessage = alert.PlainText;
+        AlertRequested?.Invoke(this, alert);
     }
 
     private void Notify(string message)

@@ -57,6 +57,7 @@ public sealed partial class MainViewModel
     private readonly Dictionary<string, DateTimeOffset> _slowedAt = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _effectsReported = new(StringComparer.OrdinalIgnoreCase);
     private ForegroundWatch? _foreground;
+    private DateTimeOffset _lastForgottenCheck;
     private bool _usageAwayOnly;
     private string? _selectedUsageApp;
     private DateTimeOffset _nextWeeklyReportCheck;
@@ -64,7 +65,6 @@ public sealed partial class MainViewModel
     private readonly Dictionary<string, DateTimeOffset> _lastAppDrainAlerts = new(StringComparer.OrdinalIgnoreCase);
     private readonly EfficiencyModeService _efficiencyMode = new();
 
-    public event EventHandler<string>? WeeklyReportRequested;
     public event EventHandler<string>? UpdateFound;
 
     public static IReadOnlyList<UsagePeriod> UsagePeriods { get; } =
@@ -216,7 +216,7 @@ public sealed partial class MainViewModel
     public void ShowAppUsage(string app) => ShowUsage(UsagePeriods[0], app);
 
     // The numbers behind the weekly report.
-    public void ShowWeek()
+    private void ShowWeek()
     {
         UsageOnBatteryOnly = true;
         UsageAwayOnly = false;
@@ -227,6 +227,7 @@ public sealed partial class MainViewModel
     {
         ShowPage(DashboardPage.Apps);
         SelectedUsageView = 0;
+        SelectedUsageGraph = CpuCard;
         SelectedUsagePeriod = period;
         _usageSelectionTime = selection;
         _selectedUsageApp = app;
@@ -252,8 +253,7 @@ public sealed partial class MainViewModel
         {
             _settingsService.Current.LastWeeklyReport = now;
             _settingsService.Save(_settingsService.Current);
-            LogService.Info(report);
-            WeeklyReportRequested?.Invoke(this, report);
+            ShowAlert(new Alert("Battery use of the last 7 days", report, TimeSpan.FromMinutes(1), [new("Show", "Open the Apps tab", ShowWeek, OpensDashboard: true)]));
         }
     }
 
@@ -348,7 +348,8 @@ public sealed partial class MainViewModel
         DateTimeOffset now = DateTimeOffset.Now;
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         HashSet<string> inUse = NamesOf(_foreground?.UsedWithin(BatteryTimeRules.BusyWindow) ?? []);
-        string[] busy = BatteryTimeRules.FindIdleDrainers(history.GetSlices(now - BatteryTimeRules.BusyWindow), now, inUse)
+        string[] busy = BatteryTimeRules.FindIdleDrainers(history.GetSlices(now - BatteryTimeRules.BusyWindow), now, BatteryTimeRules.BusyWindow, inUse, DrainModel.Empty)
+            .Select(row => row.Name)
             .Where(app => !_slowedWhileLow.Contains(app) && !_keptFast.Contains(app) && CanSlowDown(app))
             .ToArray();
         if (busy.Length == 0 && _slowedWhileLow.Count == 0)
@@ -405,16 +406,65 @@ public sealed partial class MainViewModel
     public ObservableCollection<RowItem<AppUsageRow>> UsageApps { get; } = [];
     public ObservableCollection<RowItem<AppUsageRow>> UsageGpuApps { get; } = [];
     public IReadOnlyList<double?>? UsageAppValues { get; private set; }
-    public IReadOnlyList<double?> UsageCpuValues { get; private set; } = [];
-    public IReadOnlyList<double?> UsageGpuValues { get; private set; } = [];
-    public IReadOnlyList<UsagePeakInfo> UsageCpuPeaks { get; private set; } = [];
-    public IReadOnlyList<UsagePeakInfo> UsageGpuPeaks { get; private set; } = [];
+    // What the graph above the lists shows, by the names of the Live cards.
+    public IReadOnlyList<string> UsageGraphs { get; } = [CpuCard, GpuCard, DiskCard, NetworkCard];
+
+    public string SelectedUsageGraph
+    {
+        get => _selectedUsageGraph;
+        set
+        {
+            if (value is null || !SetProperty(ref _selectedUsageGraph, value))
+            {
+                return;
+            }
+
+            if (value == GpuCard ? IsAppsView : IsGpuView)
+            {
+                SelectedUsageView = value == GpuCard ? 1 : 0;
+            }
+
+            RefreshUsagePeriod();
+        }
+    }
+
+    private bool IsSpeedGraph => SelectedUsageGraph is DiskCard or NetworkCard;
+    public IReadOnlyList<double?> UsageGraphValues { get; private set; } = [];
+    public IReadOnlyList<UsagePeakInfo> UsageGraphPeaks { get; private set; } = [];
+    // Percent find their own scale.
+    public double UsageGraphMaximum { get; private set; } = double.NaN;
     public IReadOnlyList<string> UsageTimeLabels { get; private set; } = [];
     public GraphSelection? UsageSelection { get; private set; }
     public int UsageSlotCount => (int)(SelectedUsagePeriod.Length / SelectedUsagePeriod.Slot);
-    public string UsageStatsText => IsGpuView
-        ? $"Now {GpuNowDetailText}  |  Average {GpuAverageDetailText}  |  Highest {GpuMaxDetailText}  |  Above 50%: {GpuTimeAbove50Text}  |  Recorded: {GpuRecordedDetailText}"
-        : $"Now {CpuNowDetailText}  |  Average {CpuAverageDetailText}  |  Highest {CpuMaxDetailText}  |  Above 50%: {CpuTimeAbove50Text}  |  Recorded: {CpuRecordedDetailText}";
+    public string UsageStatsText
+    {
+        get
+        {
+            double[] known = UsageGraphValues.OfType<double>().ToArray();
+            if (known.Length == 0)
+            {
+                return "Nothing recorded here yet";
+            }
+
+            double? now = SelectedUsageGraph switch
+            {
+                GpuCard => GpuUsagePercent,
+                DiskCard => _diskAndNetwork.Disk?.Total,
+                NetworkCard => _diskAndNetwork.Network?.Total,
+                _ => CpuUsagePercent
+            };
+            return string.Join("  |  ",
+                $"Now {(now is { } value ? Format(value) : "--")}",
+                $"Average {Format(known.Average())}",
+                $"Highest {Format(known.Max())}",
+                IsSpeedGraph ? $"Together about {FormatMegabytes(known.Sum() * SelectedUsagePeriod.Slot.TotalSeconds)}" : $"Above 50%: {AppUsageRow.FormatDuration(known.Count(percent => percent > 50) * SelectedUsagePeriod.Slot)}",
+                $"Recorded: {AppUsageRow.FormatDuration(known.Length * SelectedUsagePeriod.Slot)}");
+
+            string Format(double number) => IsSpeedGraph ? $"{number:#,0.0#} MB/s" : $"{number:N0}%";
+        }
+    }
+
+    private static string FormatMegabytes(double megabytes) => megabytes >= 1000 ? $"{megabytes / 1000:N1} GB" : $"{megabytes:N0} MB";
     public string UsageGpuEmptyText => UsageGpuApps.Count == 0 ? "No GPU use by apps recorded here." : string.Empty;
     public string UsageExtraTimeText { get; private set; } = string.Empty;
     public string UsageRangeText { get; private set; } = string.Empty;
@@ -442,10 +492,18 @@ public sealed partial class MainViewModel
         IReadOnlyList<UsageSlice> slices = allSlices;
 
         SensorSample?[] slots = AppUsageHistoryService.BuildSlots(slices, _usageStart, slot, UsageSlotCount);
-        UsageCpuValues = slots.Select(sample => sample?.CpuUsagePercent).ToArray();
-        UsageGpuValues = slots.Select(sample => sample?.GpuUsagePercent).ToArray();
-        UsageCpuPeaks = BuildUsagePeaks(slots, sample => sample.CpuUsagePercent, sample => sample.TopCpuProcessName, includeProcessName: true);
-        UsageGpuPeaks = BuildUsagePeaks(slots, sample => sample.GpuUsagePercent, sample => sample.TopGpuProcessName, includeProcessName: true);
+        Func<SensorSample, double?> valueOf = SelectedUsageGraph switch
+        {
+            GpuCard => sample => sample.GpuUsagePercent,
+            DiskCard => sample => sample.DiskSpeed,
+            NetworkCard => sample => sample.NetworkSpeed,
+            _ => sample => sample.CpuUsagePercent
+        };
+        UsageGraphValues = slots.Select(sample => sample is null ? null : valueOf(sample)).ToArray();
+        UsageGraphMaximum = IsSpeedGraph ? ScaleFor(UsageGraphValues, SpeedScales) : double.NaN;
+        // For disk and network the busiest app of that time is not known.
+        UsageGraphPeaks = IsSpeedGraph ? BuildUsagePeaks(slots, valueOf, null, double.MaxValue, "#,0.0#", " MB/s")
+            : BuildUsagePeaks(slots, valueOf, SelectedUsageGraph == GpuCard ? sample => sample.TopGpuProcessName : sample => sample.TopCpuProcessName);
         UsageTimeLabels = SelectedUsagePeriod.Length <= AppUsageHistoryService.RecentPeriod
             ? ["10m", "8m", "6m", "4m", "2m", "Now"]
             : SelectedUsagePeriod.Length > AppUsageHistoryService.MinutesPeriod
@@ -496,7 +554,7 @@ public sealed partial class MainViewModel
                 : null
         }));
         UpdateItems(UsageGpuApps, AppUsageHistoryService.BuildGpuRows(slices, from, to, UsageOnBatteryOnly));
-        UsageAppValues = _selectedUsageApp is { } app ? AppUsageHistoryService.BuildAppSlots(allSlices, _usageStart, slot, UsageSlotCount, app) : null;
+        UsageAppValues = SelectedUsageGraph == CpuCard && _selectedUsageApp is { } app ? AppUsageHistoryService.BuildAppSlots(allSlices, _usageStart, slot, UsageSlotCount, app) : null;
         string timeFormat = slot < TimeSpan.FromMinutes(1) ? "HH:mm:ss" : isWeek ? "ddd HH:mm" : "HH:mm";
         UsageRangeText = _usageSelectionTime is null
             ? $"Last {SelectedUsagePeriod.Name}"
@@ -505,7 +563,7 @@ public sealed partial class MainViewModel
 
         foreach (string property in new[]
         {
-            nameof(UsageSlotCount), nameof(UsageCpuValues), nameof(UsageGpuValues), nameof(UsageCpuPeaks), nameof(UsageGpuPeaks),
+            nameof(UsageSlotCount), nameof(UsageGraphValues), nameof(UsageGraphPeaks), nameof(UsageGraphMaximum),
             nameof(UsageTimeLabels), nameof(UsageSelection), nameof(UsageRangeText), nameof(UsageSummaryText),
             nameof(UsageAppValues), nameof(UsageGpuEmptyText), nameof(UsageExtraTimeText), nameof(UsageSummaryToolTip), nameof(UsageStatsText)
         })
@@ -513,7 +571,6 @@ public sealed partial class MainViewModel
             OnPropertyChanged(property);
         }
 
-        NotifyUsageDetailMetricsChanged();
         RefreshAppDetails(now);
     }
 
@@ -600,10 +657,52 @@ public sealed partial class MainViewModel
             now - _lastAppDrainAlerts.GetValueOrDefault(app.Name) >= AppDrainAlertCooldown)
         {
             _lastAppDrainAlerts[app.Name] = now;
-            string message = AppDrainAlertRules.Describe(app, GetAppCosts(now).GetValueOrDefault(app.Name).Time);
-            LogService.Info(message);
-            StatusMessage = message;
-            AppAlertRequested?.Invoke(this, (message, app.Name));
+            ShowAlert(AlertAbout(app.Name, "High CPU use on battery", AppDrainAlertRules.Describe(app, GetAppCosts(now).GetValueOrDefault(app.Name).Time), TimeSpan.FromSeconds(20)));
         }
+    }
+
+    // A job that goes on by itself: a script, a build or a page left open. It shares the pause with the alert above, so nothing is told twice.
+    private void CheckForgottenApps(bool pluggedIn, DateTimeOffset now)
+    {
+        TimeSpan window = TimeSpan.FromMinutes(_settingsService.Current.ForgottenAppMinutes);
+        if (window <= TimeSpan.Zero || pluggedIn || IsMeasuring || _foreground is null || now - _foreground.Started < window || (now - _lastForgottenCheck).Duration() < TimeSpan.FromMinutes(1))
+        {
+            return;
+        }
+
+        _lastForgottenCheck = now;
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        IReadOnlyList<UsageSlice> slices = history.GetSlices(now - window);
+        // Nobody would see it while the screen is off or Windows is locked.
+        if (slices.LastOrDefault() is not { Away: false } || AudioSessions.GetActiveProcessIds() is not { } playing)
+        {
+            return;
+        }
+
+        HashSet<string> leftAlone = NamesOf(_foreground.UsedWithin(window).Concat(playing));
+        leftAlone.UnionWith(_efficiencyMode.Apps);
+        leftAlone.UnionWith(_lastAppDrainAlerts.Where(told => now - told.Value < AppDrainAlertCooldown).Select(told => told.Key));
+        if (BatteryTimeRules.FindForgotten(slices, now, window, leftAlone, history.DrainModel) is { } app)
+        {
+            _lastAppDrainAlerts[app.Name] = now;
+            ShowAlert(AlertAbout(app.Name, "Still running?", BatteryTimeRules.DescribeForgotten(app, window, GetAppCosts(now).GetValueOrDefault(app.Name).Time), TimeSpan.FromMinutes(1)));
+        }
+    }
+
+    private Alert AlertAbout(string app, string title, string message, TimeSpan shownFor)
+    {
+        var buttons = new List<AlertButton>();
+        if (CanSlowDown(app))
+        {
+            buttons.Add(new("Slow down", "Windows' Efficiency mode: the app runs slower and uses less power until it closes", () => SlowDownApp(app)));
+        }
+
+        if (!ProcessUsageInfo.IsSystemName(app))
+        {
+            buttons.Add(new("End", "Ends it at once, without saving its work", () => EndProcesses(app, _processStatsService.FindProcesses(app)), Question: $"End {app}?\n\nWork that is not saved will be lost."));
+        }
+
+        buttons.Add(new("Show", "Open the Apps tab", () => ShowAppUsage(app), OpensDashboard: true));
+        return new Alert(title, message, shownFor, buttons);
     }
 }

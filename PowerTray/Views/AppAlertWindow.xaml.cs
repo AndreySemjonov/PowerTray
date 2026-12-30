@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
+using PowerTray.Models;
 
 namespace PowerTray.Views;
 
@@ -9,18 +10,18 @@ public partial class AppAlertWindow : Window
 {
     private const int AcceptsNotifications = 5;
     private readonly DispatcherTimer _closeTimer = new();
-    private readonly Action? _slowDown;
-    private readonly Action _show;
+    private readonly Action _showDashboard;
 
-    public AppAlertWindow(string title, string message, Action? slowDown, Action show, TimeSpan shownFor)
+    public AppAlertWindow(Alert alert, Action showDashboard)
     {
         InitializeComponent();
-        _slowDown = slowDown;
-        _show = show;
-        TitleText.Text = title;
-        MessageText.Text = message;
-        _closeTimer.Interval = shownFor;
-        SlowDownButton.Visibility = slowDown is null ? Visibility.Collapsed : Visibility.Visible;
+        _showDashboard = showDashboard;
+        TitleText.Text = alert.Title;
+        MessageText.Text = alert.Message;
+        AppList.ItemsSource = alert.Apps;
+        AppList.Visibility = alert.Apps is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        ButtonList.ItemsSource = alert.Buttons;
+        _closeTimer.Interval = alert.ShownFor;
         SizeChanged += (_, _) =>
         {
             Rect workArea = SystemParameters.WorkArea;
@@ -36,16 +37,30 @@ public partial class AppAlertWindow : Window
 
     public static bool CanShowNow() => SHQueryUserNotificationState(out int state) != 0 || state == AcceptsNotifications;
 
-    private void SlowDownButton_Click(object sender, RoutedEventArgs e)
+    private void Button_Click(object sender, RoutedEventArgs e)
     {
+        var button = (AlertButton)((FrameworkElement)sender).DataContext;
         Close();
-        _slowDown?.Invoke();
+        if (button.Question is not null && System.Windows.MessageBox.Show(button.Question, "PowerTray", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        if (button.OpensDashboard)
+        {
+            _showDashboard();
+        }
+
+        button.Run();
     }
 
-    private void ShowButton_Click(object sender, RoutedEventArgs e)
+    // The window stays: the next app may need the same.
+    private void AppButton_Click(object sender, RoutedEventArgs e)
     {
-        Close();
-        _show();
+        var button = (System.Windows.Controls.Button)sender;
+        ((AlertApp)button.DataContext).Button?.Run();
+        button.IsEnabled = false;
+        button.Content = "Done";
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();

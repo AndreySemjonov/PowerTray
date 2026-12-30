@@ -64,6 +64,11 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         DependencyProperty.Register(nameof(AxisFormat), typeof(string), typeof(UsageDetailGraphControl),
             new FrameworkPropertyMetadata("N0", FrameworkPropertyMetadataOptions.AffectsRender));
 
+    // The end of the scale. Without one it follows the values, up to 100.
+    public static readonly DependencyProperty MaximumProperty =
+        DependencyProperty.Register(nameof(Maximum), typeof(double), typeof(UsageDetailGraphControl),
+            new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty IsSignedProperty =
         DependencyProperty.Register(nameof(IsSigned), typeof(bool), typeof(UsageDetailGraphControl),
             new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -191,6 +196,12 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         set => SetValue(AxisFormatProperty, value);
     }
 
+    public double Maximum
+    {
+        get => (double)GetValue(MaximumProperty);
+        set => SetValue(MaximumProperty, value);
+    }
+
     public bool IsSigned
     {
         get => (bool)GetValue(IsSignedProperty);
@@ -294,7 +305,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         double?[] raw = Values?.TakeLast(maxPoints).ToArray() ?? [];
         int originalCount = Values?.Count() ?? raw.Length;
         int firstVisibleIndex = Math.Max(0, originalCount - raw.Length);
-        GraphScale scale = CalculateScale(raw, IsSigned);
+        GraphScale scale = Maximum > 0 ? new GraphScale(0, Maximum) : CalculateScale(raw, IsSigned);
         double zeroY = MapValueToY(0, scale, Layout.TopPadding, plotHeight);
         double?[] displayRaw = SmoothLine ? SmoothValues(raw) : raw;
 
@@ -378,7 +389,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         byte strongAlpha = color.A > 0 ? color.A : (byte)84;
         if (!IsSigned)
         {
-            strongAlpha = (byte)Math.Clamp(Math.Max((int)strongAlpha, 92) * 1.3, 0, 190);
+            strongAlpha = 119;
         }
 
         byte midAlpha = (byte)Math.Clamp(strongAlpha * 0.45, 0, 255);
@@ -625,7 +636,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
 
     private static double MapValueToY(double value, GraphScale scale, double top, double height)
     {
-        double range = Math.Max(1, scale.Maximum - scale.Minimum);
+        double range = scale.Maximum - scale.Minimum;
         return top + height - Math.Clamp((value - scale.Minimum) / range, 0, 1) * (height - 4);
     }
 
