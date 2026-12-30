@@ -37,6 +37,10 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showCpuGpuUsageTile;
     private bool _showTemperatureLane;
     private bool _showGpuLane;
+    private bool _showMemoryCard;
+    private bool _showWattsColumn;
+    private bool _showGpuColumn;
+    private bool _showMemoryColumn;
     private bool _showBatteryUsageSection;
     private AppTheme _theme;
     private bool _enableScreenDimmer;
@@ -96,6 +100,10 @@ public sealed class SettingsViewModel : ObservableObject
         _showCpuGpuUsageTile = settings.ShowCpuGpuUsageTile;
         _showTemperatureLane = settings.ShowTemperatureLane;
         _showGpuLane = settings.ShowGpuLane;
+        _showMemoryCard = settings.ShowMemoryCard;
+        _showWattsColumn = settings.ShowWattsColumn;
+        _showGpuColumn = settings.ShowGpuColumn;
+        _showMemoryColumn = settings.ShowMemoryColumn;
         _showBatteryUsageSection = settings.ShowBatteryUsageSection;
         _showAppsTab = settings.ShowAppsTab;
         _showTopDrain = settings.ShowTopDrain;
@@ -341,6 +349,30 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _showGpuLane;
         set => SetProperty(ref _showGpuLane, value);
+    }
+
+    public bool ShowMemoryCard
+    {
+        get => _showMemoryCard;
+        set => SetProperty(ref _showMemoryCard, value);
+    }
+
+    public bool ShowWattsColumn
+    {
+        get => _showWattsColumn;
+        set => SetProperty(ref _showWattsColumn, value);
+    }
+
+    public bool ShowGpuColumn
+    {
+        get => _showGpuColumn;
+        set => SetProperty(ref _showGpuColumn, value);
+    }
+
+    public bool ShowMemoryColumn
+    {
+        get => _showMemoryColumn;
+        set => SetProperty(ref _showMemoryColumn, value);
     }
 
     public bool ShowBatteryUsageSection
@@ -647,6 +679,11 @@ public sealed class SettingsViewModel : ObservableObject
             ShowCpuGpuUsageTile = ShowCpuGpuUsageTile,
             ShowTemperatureLane = ShowTemperatureLane,
             ShowGpuLane = ShowGpuLane,
+            ShowMemoryCard = ShowMemoryCard,
+            ShowWattsColumn = ShowWattsColumn,
+            ShowGpuColumn = ShowGpuColumn,
+            ShowMemoryColumn = ShowMemoryColumn,
+            DashboardPlace = _settingsService.Current.DashboardPlace,
             ShowBatteryUsageSection = ShowBatteryUsageSection,
             DashboardWindowBehavior = _settingsService.Current.DashboardWindowBehavior,
             Theme = Theme,

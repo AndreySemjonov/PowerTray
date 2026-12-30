@@ -24,7 +24,7 @@ public sealed class RowItem<T>(T row) : ObservableObject
 
 public enum DashboardPage
 {
-    Now,
+    Live,
     Watts,
     Apps,
     History
@@ -191,7 +191,7 @@ public sealed partial class MainViewModel
     {
         ICommand command = parameter is AppUsageRow { IsRemembered: true } ? ToggleEfficiencyOnBatteryCommand : ToggleEfficiencyModeCommand;
         command.Execute(parameter);
-        RefreshNowApps(DateTimeOffset.Now);
+        RefreshProcesses();
     });
 
     public bool IsSlowedOnBattery(string app) => _settingsService.Current.EfficiencyModeAppsOnBattery.Contains(app, StringComparer.OrdinalIgnoreCase);

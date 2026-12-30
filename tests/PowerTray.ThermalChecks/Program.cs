@@ -1,3 +1,4 @@
+using PowerTray.Controls;
 using PowerTray.Models;
 using PowerTray.Services;
 
@@ -467,20 +468,49 @@ Expect("Save battery by itself: below the level, on battery, and not after the u
 Expect("charging in words", DellChargeRules.DescribeCharging(38, 60).StartsWith("Charging with 38") && DellChargeRules.DescribeCharging(0, 57) == "Plugged in, not charging" && DellChargeRules.DescribeCharging(0, 100) == "Plugged in, battery is full" && DellChargeRules.DescribeCharging(null, 57) == "Plugged in" && DellChargeRules.DescribeCharging(-5, 57).Contains("still gives 5"));
 Expect("charge limits in words, and nothing when they are not known", DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Custom:50-80", "", false) == "Charging starts below 50% and stops at 80%" && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Custom:50-80", "", true) == "Charging stops at 80%"
     && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Adaptive", "Adaptive", false).EndsWith(": Adaptive") && DellChargeRules.DescribeLimits("Unavailable", "Unavailable", false).Length == 0 && DellChargeRules.DescribeLimits("PrimaryBattChargeCfg=Standard", "Standard", false).Length == 0);
-AppUsageRow App(string name, double cpu, bool isApp = true) => new(name, cpu, cpu, TimeSpan.Zero, 0, 0, 0, isApp);
-var gains = new Dictionary<string, AppCost> { ["Small"] = new(4, TimeSpan.FromMinutes(40)), ["Big"] = new(2, TimeSpan.FromMinutes(20)), ["Tiny"] = new(0.2, TimeSpan.FromMinutes(2)) };
-IReadOnlyList<AppUsageRow> nowApps = PowerTray.ViewModels.MainViewModel.SelectNowApps([App("Big", 20), App("Other", 30, isApp: false), App("Small", 10), App("Tiny", 0.5), App("Busy", 5), App("Fourth", 4), App("Fifth", 3), App("Sixth", 2)], gains);
-Expect("apps on Now: most time gained first, then the busiest, five at most", nowApps.Select(row => row.Name).SequenceEqual(["Small", "Big", "Busy", "Fourth", "Fifth"]));
-IReadOnlyList<AppUsageRow> withRest = PowerTray.ViewModels.MainViewModel.AddTheRest([App("Big", 18.4), App("Small", 9.5)], 54.6);
-Expect("apps on Now: the numbers shown add up to the total", withRest.Count == 3 && withRest[^1] is { IsApp: false, CanSlow: false, AveragePercent: 27 } && PowerTray.ViewModels.MainViewModel.AddTheRest([App("Big", 18.4)], 18.4).Count == 1 && PowerTray.ViewModels.MainViewModel.AddTheRest([], 3).Count == 0);
-Expect("apps on Now: one that is gone says so", new AppUsageRow("Gone", 5, 5, TimeSpan.Zero, 0, 0, 0, true) { IsEnded = true }.MemoryText == "ended");
+ProcessUsageInfo Process(string name, int id, double cpu, double gpu = 0, long megabytes = 0) => new() { Name = name, ProcessId = id, CpuPercent = cpu, GpuPercent = gpu, MemoryBytes = megabytes << 20, Started = id == 0 ? default : DateTime.Today };
+ProcessUsageInfo[] usage = [Process("Small", 10, 2, megabytes: 900), Process("Big", 20, 5), Process("Big", 21, 9), Process("Big", 0, 1), Process("Gone", 0, 3)];
+var gains = new Dictionary<string, TimeSpan> { ["Small"] = TimeSpan.FromMinutes(40) };
+IReadOnlyList<ProcessRow> Rows(ProcessColumn sort = ProcessColumn.Watts, bool isAscending = false, string filter = "", params string[] expanded) =>
+    ProcessRows.Build(usage, CpuWatts.OfApp(null, 0.5, null), gains, sort, isAscending, filter, expanded.ToHashSet(), 20);
+Expect("processes: one line per app, most watts first, and what ended meanwhile counts but is not a process", Rows().Select(row => row.Name).SequenceEqual(["Big", "Gone", "Small"])
+    && Rows()[0] is { Count: 2, Cpu: 15, Watts: 7.5, CanExpand: true, CanEnd: true, TimeText: "" } && Rows()[1] is { Count: 0, CountText: "ended", CanEnd: false } && Rows()[2].TimeText == "+40 min");
+Expect("processes: every column sorts, and turns around", Rows(ProcessColumn.Memory)[0].Name == "Small" && Rows(ProcessColumn.Time)[0].Name == "Small" && Rows(ProcessColumn.Cpu, isAscending: true)[0].Name == "Small" && Rows(ProcessColumn.Name, isAscending: true)[0].Name == "Big");
+Expect("processes: an open app shows its own below it, by the same column", Rows(expanded: "Big").Select(row => row.ProcessId).SequenceEqual([0, 21, 20, 0, 0]) && Rows(expanded: "Small").Count == 3);
+Expect("processes: the filter finds names and numbers", Rows(filter: " sma").Single().Name == "Small" && Rows(filter: "21").Single().Name == "Big" && Rows(filter: "nothing").Count == 0);
+Expect("processes: Windows itself cannot be ended", !new ProcessRow("System", "System", 0, 0, 1, 0, default, 0, 0, 0, new(0, 0, 0, 0)).CanEnd);
+var items = new System.Collections.ObjectModel.ObservableCollection<PowerTray.ViewModels.RowItem<ProcessRow>>();
+PowerTray.ViewModels.MainViewModel.SyncItems(items, Rows(), row => row.Key);
+PowerTray.ViewModels.RowItem<ProcessRow> small = items[2];
+PowerTray.ViewModels.MainViewModel.SyncItems(items, Rows(ProcessColumn.Memory, expanded: "Big"), row => row.Key);
+Expect("processes: a line keeps its item when it moves", items[0] == small && items.Select(item => item.Row.Key).SequenceEqual(Rows(ProcessColumn.Memory, expanded: "Big").Select(row => row.Key)));
+using (var victim = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 60 127.0.0.1") { CreateNoWindow = true, RedirectStandardOutput = true })!)
+{
+    long started = victim.StartTime.ToFileTime();
+    Expect("ending a process: not another one that got its number", !ProcessReader.End(victim.Id, started + 1) && !victim.HasExited);
+    Expect("ending a process: at once", ProcessReader.End(victim.Id, started) && victim.WaitForExit(5000));
+}
+
+SensorSample[] Power(Func<int, double> cpu, Func<int, double?> watts) => Enumerable.Range(0, 40).Select(i => new SensorSample { CpuUsagePercent = cpu(i), CpuPackagePowerWatts = watts(i) }).ToArray();
+Expect("CPU watts: learned from the power reading of the CPU", Math.Abs(CpuWatts.PerPercent(Power(i => i, i => 4 + 0.3 * i)) ?? 0) is > 0.299 and < 0.301);
+Expect("CPU watts: nothing without a change in load, without power readings, or when they do not fit", CpuWatts.PerPercent(Power(_ => 5, i => i)) is null && CpuWatts.PerPercent(Power(i => i, _ => null)) is null && CpuWatts.PerPercent(Power(i => i, i => 40 - i)) is null);
+Expect("CPU watts: what was learned on battery comes first, a rule of thumb last", CpuWatts.OfApp(new LearnedDrain(3, 0.4, 0.05, 0.1), 0.3, 20)(10, 5) == 4.5 && CpuWatts.OfApp(null, 0.3, 20)(10, 5) == 3 && CpuWatts.OfApp(null, null, 20)(10, 5) == 4);
+Expect("cores: busy part of the time since the last reading, and nothing for the first one", CpuCores.Percents([(10, 100), (0, 100)], [(60, 200), (0, 100)]).SequenceEqual([50d, 0d]) && CpuCores.Percents([], [(1, 2)]).Count == 0);
+Expect("cores: Windows tells every one", ProcessReader.ReadProcessorTicks().Length == Math.Min(64, Environment.ProcessorCount) && (CpuCores.AreFast.Count == 0 || CpuCores.AreFast.Count == Environment.ProcessorCount));
+
+GraphPoint[] Every(double seconds, int count) => Enumerable.Range(0, count).Select(i => new GraphPoint(minute0.AddSeconds(i * seconds), i % 7)).ToArray();
+Expect("graphs: the newest reading waits a little longer than the time between readings", LiveGraphControl.DelayFor(Every(2, 20)) == TimeSpan.FromSeconds(3) && LiveGraphControl.DelayFor([]) == TimeSpan.FromSeconds(1.2) && LiveGraphControl.DelayFor(Every(60, 5)) == TimeSpan.FromSeconds(6));
+Expect("graphs: small ones and those on battery need fewer pictures", LiveGraphControl.FramesPerSecond(1, false) == 4 && LiveGraphControl.FramesPerSecond(12, false) == 24 && LiveGraphControl.FramesPerSecond(12, true) == 15);
+IReadOnlyList<GraphPoint> thin = LiveGraphControl.Thin(Every(1, 100), TimeSpan.FromSeconds(10));
+Expect("graphs: fewer points keep every peak and the pauses", thin.Count is >= 10 and <= 11 && thin.Skip(1).SkipLast(1).All(point => point.Value == 6)
+    && LiveGraphControl.Thin([.. Every(1, 10), new(minute0.AddSeconds(10), null), .. Every(1, 30).Skip(11)], TimeSpan.FromSeconds(100)).Count(point => point.Value is null) == 1);
+Expect("graphs: the smallest scale that fits", PowerTray.ViewModels.MainViewModel.ScaleFor([3, null, 26], [25, 50, 100]) == 50 && PowerTray.ViewModels.MainViewModel.ScaleFor([], [25, 50]) == 25 && PowerTray.ViewModels.MainViewModel.ScaleFor([300], [25, 50]) == 50);
+System.Windows.Rect screens = new(0, 0, 1920, 1080);
+Expect("window: back where it was, and on the screen when that one is gone", PowerTray.TrayIconManager.FitScreen(new(100, 50, 1000, 700), screens) == new System.Windows.Rect(100, 50, 1000, 700) && PowerTray.TrayIconManager.FitScreen(new(3000, -500, 2500, 700), screens) == new System.Windows.Rect(0, 0, 1920, 700));
 Expect("a moment belongs to the reading that covers it, the newest one to the last reading, a pause to none", AppUsageHistoryService.FindSlice(slices, minute0.AddSeconds(59)) == slices[0] && AppUsageHistoryService.FindSlice(slices, minute0.AddSeconds(61)) == slices[1]
     && AppUsageHistoryService.FindSlice(slices, minute0.AddSeconds(125)) == slices[1] && AppUsageHistoryService.FindSlice(slices, minute0.AddSeconds(200)) is null && AppUsageHistoryService.FindSlice(slices, minute0.AddSeconds(-30)) is null);
 Expect("parts of Windows that hide their name cannot be slowed down", new[] { "audiodg", "csrss", "lsass" }.All(file => ProcessUsageInfo.IsSystemName(KnownProcessNames.ByName[file])));
-Expect("charts on Now: together always the same height", Enumerable.Range(1, 4).All(count => new[] { false, true }.All(isAnyLarge => Enumerable.Range(0, count).Sum(i => PowerTray.ViewModels.MainViewModel.LaneHeight(count, isAnyLarge, isAnyLarge && i == 0)) == PowerTray.ViewModels.MainViewModel.LaneHeight(1, false, false))));
-Expect("charts on Now: the reading below the pointer, and none where nothing was read", PowerTray.ViewModels.MainViewModel.NearestReading([0.5, 0.6, 0.98], 0.57) == 1 && PowerTray.ViewModels.MainViewModel.NearestReading([0.5, 0.6, 0.98], 0.2) is null && PowerTray.ViewModels.MainViewModel.NearestReading([], 0.5) is null && PowerTray.ViewModels.MainViewModel.NearestReading([0.5], null) is null);
-Expect("charts on Now: hiding the old CPU, GPU and temperature charts still hides all three", System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"ShowCpuGpuUsageTile\":false}") is { ShowGpuLane: false, ShowTemperatureLane: false } && new AppSettings { ShowCpuGpuUsageTile = false, ShowGpuLane = true }.ShowGpuLane);
-Expect("apps on Now: nothing busy", PowerTray.ViewModels.MainViewModel.SelectNowApps([App("Idle", 0.5)], new Dictionary<string, AppCost>()).Count == 0);
+Expect("cards: hiding the old CPU, GPU and temperature charts still hides all three", System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"ShowCpuGpuUsageTile\":false}") is { ShowGpuLane: false, ShowTemperatureLane: false } && new AppSettings { ShowCpuGpuUsageTile = false, ShowGpuLane = true }.ShowGpuLane);
 Expect("saving battery lowers the brightness but never raises it", new[] { 100, 60, 30, 20, 10, 0 }.Select(now => PowerTray.ViewModels.MainViewModel.SavingBrightness(now, 50)).SequenceEqual([50, 30, 20, 20, 10, 0])
     && PowerTray.ViewModels.MainViewModel.SavingBrightness(80, 75) == 60 && PowerTray.ViewModels.MainViewModel.SavingBrightness(80, 100) == 80);
 

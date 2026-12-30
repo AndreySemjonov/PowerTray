@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 namespace PowerTray.Services;
 
 // The memory is what only this process uses, the same number as in Task Manager.
-public readonly record struct RawProcess(int Id, int ParentId, string ImageName, long StartFileTime, long CpuTicks, long MemoryBytes);
+public readonly record struct RawProcess(int Id, int ParentId, string ImageName, long StartFileTime, long CpuTicks, long MemoryBytes, int Threads);
 
 // Reads every process in one Windows call. Process.GetProcesses hides the CPU time of system and other-user processes without admin rights.
 public sealed class ProcessReader
@@ -53,7 +53,8 @@ public sealed class ProcessReader
                     ReadUnicodeString(entry + 56),
                     Marshal.ReadInt64(entry, 32),
                     Marshal.ReadInt64(entry, 40) + Marshal.ReadInt64(entry, 48),
-                    Marshal.ReadInt64(entry, 8)));
+                    Marshal.ReadInt64(entry, 8),
+                    Marshal.ReadInt32(entry, 4)));
             }
 
             int next = Marshal.ReadInt32(entry);
@@ -132,17 +133,34 @@ public sealed class ProcessReader
     public static long? ReadCpuTicks(SafeProcessHandle process) =>
         !process.IsClosed && GetProcessTimes(process, out _, out _, out long kernel, out long user) ? kernel + user : null;
 
+    // Ends one process at once. False when Windows does not allow it, or when the PC would crash without it.
+    public static bool End(int processId, long startFileTime)
+    {
+        const int terminate = 0x0001;
+        using SafeProcessHandle process = OpenProcessHandle(terminate | ProcessQueryLimitedInformation, false, processId);
+        // Windows reuses process numbers: never end a different process that got the number since.
+        return !process.IsInvalid && GetProcessTimes(process, out long started, out _, out _, out _) && started == startFileTime &&
+            IsProcessCritical(process, out bool isCritical) && !isCritical && TerminateProcess(process, 1);
+    }
+
     // CPU time of drivers answering the hardware since boot, over all processors. Windows charges it to no process.
-    public static long ReadInterruptTicks()
+    public static long ReadInterruptTicks() => ReadProcessors((times, at) => BitConverter.ToInt64(times, at + 24) + BitConverter.ToInt64(times, at + 32)).Sum();
+
+    // The same for every processor by itself, in the order of Windows.
+    // shortcut: the first 64 processors, read every processor group if someone has more.
+    public static (long Busy, long Total)[] ReadProcessorTicks() => ReadProcessors((times, at) =>
+    {
+        long idle = BitConverter.ToInt64(times, at), total = BitConverter.ToInt64(times, at + 8) + BitConverter.ToInt64(times, at + 16); // Kernel time includes idle time.
+        return (total - idle, total);
+    });
+
+    private static T[] ReadProcessors<T>(Func<byte[], int, T> read)
     {
         const int size = 48; // SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: idle, kernel, user, DPC and interrupt time, then a count.
         var processors = new byte[size * Environment.ProcessorCount];
-        if (NtQuerySystemInformation(SystemProcessorPerformanceInformation, processors, processors.Length, out int read) != 0)
-        {
-            return 0;
-        }
-
-        return Enumerable.Range(0, read / size).Sum(i => BitConverter.ToInt64(processors, i * size + 24) + BitConverter.ToInt64(processors, i * size + 32));
+        return NtQuerySystemInformation(SystemProcessorPerformanceInformation, processors, processors.Length, out int length) == 0
+            ? Enumerable.Range(0, length / size).Select(i => read(processors, i * size)).ToArray()
+            : [];
     }
 
     private static string? ReadCommandLine(int processId)
@@ -198,6 +216,12 @@ public sealed class ProcessReader
 
     [DllImport("kernel32.dll")]
     private static extern bool GetProcessTimes(SafeProcessHandle process, out long creation, out long exit, out long kernel, out long user);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool IsProcessCritical(SafeProcessHandle process, out bool isCritical);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);
 
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);

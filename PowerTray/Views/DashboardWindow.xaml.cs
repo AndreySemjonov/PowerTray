@@ -13,27 +13,35 @@ namespace PowerTray.Views;
 public partial class DashboardWindow : Window
 {
     private readonly MainViewModel _viewModel;
-    private bool _isContextMenuOpen;
+    // A menu or a question of this window is open, so an auto-hiding window stays.
+    private bool _keepsOpen;
 
     public DashboardWindow(MainViewModel viewModel)
     {
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
-        IsVisibleChanged += OnDashboardIsVisibleChanged;
-        SizeChanged += OnDashboardSizeChanged;
-        _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+        IsVisibleChanged += (_, _) => UpdateDashboardVisible();
+        StateChanged += (_, _) => UpdateDashboardVisible();
         _viewModel.AppTestStarted += ViewModel_AppTestStarted;
-        ApplyDashboardWindowHeight();
-        UpdateDashboardClip();
-        _viewModel.IsDashboardVisible = IsVisible;
+        UpdateDashboardVisible();
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _viewModel.AppTestStarted -= ViewModel_AppTestStarted;
+        _viewModel.ShowLiveCommand.Execute(null); // The next time it opens there.
         base.OnClosed(e);
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        Rect bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        if (!e.Cancel && !bounds.IsEmpty)
+        {
+            _viewModel.RememberDashboardPlace(new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized));
+        }
     }
 
     protected override void OnDeactivated(EventArgs e)
@@ -42,16 +50,8 @@ public partial class DashboardWindow : Window
         CloseIfFocusMovedOutsidePowerTray();
     }
 
-    private void OnDashboardIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) =>
-        _viewModel.IsDashboardVisible = IsVisible;
-
-    private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(MainViewModel.DashboardWindowHeight))
-        {
-            ApplyDashboardWindowHeight();
-        }
-    }
+    // Minimized nobody sees it, so the graphs and the quick readings stop.
+    private void UpdateDashboardVisible() => _viewModel.IsDashboardVisible = IsVisible && WindowState != WindowState.Minimized;
 
     private void ViewModel_AppTestStarted(object? sender, EventArgs e)
     {
@@ -61,71 +61,10 @@ public partial class DashboardWindow : Window
         }
     }
 
-    private void ApplyDashboardWindowHeight()
-    {
-        double targetHeight = Math.Clamp(_viewModel.DashboardWindowHeight, MinHeight, Math.Max(MinHeight, Math.Min(MaxHeight, SystemParameters.WorkArea.Height - 24))); // The quick bar stays on small screens too.
-        if (Math.Abs(Height - targetHeight) < 0.5)
-        {
-            return;
-        }
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
-        double previousHeight = ActualHeight > 0 ? ActualHeight : Height;
-        Height = targetHeight;
-        RepositionAfterHeightChange(previousHeight);
-    }
-
-    private void OnDashboardSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        UpdateDashboardClip();
-        RepositionAfterHeightChange(e.PreviousSize.Height);
-    }
-
-    private void UpdateDashboardClip()
-    {
-        if (ActualWidth <= 0 || ActualHeight <= 0)
-        {
-            return;
-        }
-
-        var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
-        DashboardRoot.Clip = new RectangleGeometry(bounds, 12, 12);
-        DashboardContent.Clip = new RectangleGeometry(bounds, 12, 12);
-    }
-
-    private void RepositionAfterHeightChange(double previousHeight)
-    {
-        if (!IsVisible)
-        {
-            return;
-        }
-
-        Rect workArea = SystemParameters.WorkArea;
-        double previousBottom = Top + previousHeight;
-        double trayAlignedBottom = workArea.Bottom - 12;
-        bool wasBottomAligned = previousHeight > 0 && Math.Abs(previousBottom - trayAlignedBottom) <= 24;
-
-        if (wasBottomAligned)
-        {
-            Top = Math.Max(workArea.Top, trayAlignedBottom - ActualHeight);
-        }
-        else
-        {
-            Top = Math.Min(Math.Max(workArea.Top, Top), Math.Max(workArea.Top, workArea.Bottom - ActualHeight - 12));
-        }
-
-        Left = Math.Min(Math.Max(workArea.Left, Left), Math.Max(workArea.Left, workArea.Right - ActualWidth - 12));
-    }
-
-    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2)
-        {
-            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-            return;
-        }
-
-        DragMove();
-    }
+    private void MaximizeButton_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
@@ -150,11 +89,14 @@ public partial class DashboardWindow : Window
     {
         e.Handled = true;
         object? data = (sender as FrameworkElement)?.DataContext;
-        AppUsageRow? app = data as AppUsageRow ?? (data as RowItem<AppUsageRow>)?.Row;
-        if (app is not { CanSlow: true } || sender is not FrameworkElement { ContextMenu: not null } element)
+        ProcessRow? process = (data as RowItem<ProcessRow>)?.Row;
+        AppUsageRow? app = process?.ToApp() ?? data as AppUsageRow ?? (data as RowItem<AppUsageRow>)?.Row;
+        if (app is not { CanSlow: true } || sender is not FrameworkElement element)
         {
             return;
         }
+
+        element.ContextMenu ??= new ContextMenu();
 
         // The menu keeps the app it was opened for, also when the list changes order below it.
         element.ContextMenu.Items.Clear();
@@ -177,19 +119,75 @@ public partial class DashboardWindow : Window
             Command = _viewModel.ToggleEfficiencyOnBatteryCommand,
             CommandParameter = app
         });
+        if (process is { CanEnd: true })
+        {
+            var end = new MenuItem { Header = process.IsProcess ? $"End process {process.ProcessId}" : $"End {process.Name}" };
+            end.Click += (_, _) => End(process);
+            element.ContextMenu.Items.Add(end);
+        }
+
         OpenContextMenu(element);
     }
 
-    // The line follows the mouse; the view model finds the reading next to it.
-    private void Lanes_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    private void ProcessRow_DoubleClick(object sender, MouseButtonEventArgs e)
     {
-        double x = e.GetPosition(LaneTimes).X;
-        bool isOverCharts = x >= 0 && x <= LaneTimes.ActualWidth;
-        ((TranslateTransform)MomentLine.RenderTransform).X = x;
-        _viewModel.NowPointer = isOverCharts ? x / LaneTimes.ActualWidth : null;
+        // Two quick clicks on the arrow open and close the app; they are not meant for the row.
+        if (e.ChangedButton == MouseButton.Left && e.OriginalSource is not FrameworkElement { TemplatedParent: System.Windows.Controls.Button })
+        {
+            _viewModel.ShowAppCommand.Execute(null);
+        }
     }
 
-    private void Lanes_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e) => _viewModel.NowPointer = null;
+    private void ProcessList_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (_viewModel.SelectedProcess?.Row is not { } row)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Delete:
+                End(row);
+                break;
+            case Key.Enter:
+                _viewModel.ShowAppCommand.Execute(null);
+                break;
+            case Key.Right when !row.IsExpanded:
+            case Key.Left when row.IsExpanded:
+                _viewModel.ExpandProcessCommand.Execute(row);
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    private void EndProcess_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedProcess?.Row is { } row)
+        {
+            End(row);
+        }
+    }
+
+    private void End(ProcessRow row)
+    {
+        if (!row.CanEnd)
+        {
+            return;
+        }
+
+        string what = row.IsProcess ? $"process {row.ProcessId} of {row.Name}" : row.Count > 1 ? $"{row.Name} with its {row.Count} processes" : row.Name;
+        _keepsOpen = true;
+        MessageBoxResult answer = System.Windows.MessageBox.Show(this, $"End {what}?\n\nWork that is not saved will be lost.", "PowerTray", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+        _keepsOpen = false;
+        if (answer == MessageBoxResult.OK)
+        {
+            _viewModel.EndProcesses(row);
+        }
+    }
 
     private void OpenContextMenu(FrameworkElement owner)
     {
@@ -198,7 +196,7 @@ public partial class DashboardWindow : Window
             return;
         }
 
-        _isContextMenuOpen = true;
+        _keepsOpen = true;
         owner.ContextMenu.Closed -= ContextMenu_Closed;
         owner.ContextMenu.Closed += ContextMenu_Closed;
         owner.ContextMenu.PlacementTarget = owner;
@@ -212,22 +210,21 @@ public partial class DashboardWindow : Window
             menu.Closed -= ContextMenu_Closed;
         }
 
-        _isContextMenuOpen = false;
+        _keepsOpen = false;
         CloseIfFocusMovedOutsidePowerTray();
     }
 
     private void CloseIfFocusMovedOutsidePowerTray()
     {
-        if (!_viewModel.ShouldAutoHideDashboard || !IsVisible || IsActive || _isContextMenuOpen || OwnedWindows.Cast<Window>().Any(window => window.IsActive))
+        if (!_viewModel.ShouldAutoHideDashboard || !IsVisible || IsActive || _keepsOpen || OwnedWindows.Cast<Window>().Any(window => window.IsActive))
         {
             return;
         }
 
         Dispatcher.BeginInvoke(() =>
         {
-            if (IsVisible && !IsActive && !_isContextMenuOpen && !OwnedWindows.Cast<Window>().Any(window => window.IsActive))
+            if (IsVisible && !IsActive && !_keepsOpen && !OwnedWindows.Cast<Window>().Any(window => window.IsActive))
             {
-                WindowState = WindowState.Normal;
                 Close();
             }
         });

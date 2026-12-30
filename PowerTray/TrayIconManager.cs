@@ -74,7 +74,7 @@ public sealed class TrayIconManager : IDisposable
 
             if (!_dashboardWindow.IsVisible)
             {
-                PositionDashboardNearTray(_dashboardWindow);
+                PlaceDashboard(_dashboardWindow, _viewModel.DashboardPlace);
                 _dashboardWindow.Show();
             }
 
@@ -484,11 +484,25 @@ public sealed class TrayIconManager : IDisposable
         _notifyIcon.ShowBalloonTip(2000, AppDisplayName, _viewModel.BackgroundRecordingStatusText, ToolTipIcon.Info);
     }
 
-    private static void PositionDashboardNearTray(Window window)
+    // Where it was the last time, or next to the tray.
+    private static void PlaceDashboard(Window window, WindowPlace? place)
     {
         Rect workArea = SystemParameters.WorkArea;
-        window.Left = Math.Max(workArea.Left, workArea.Right - window.Width - 12);
-        window.Top = Math.Max(workArea.Top, workArea.Bottom - window.Height - 12);
+        double width = Math.Min(window.Width, workArea.Width - 24), height = Math.Min(window.Height, workArea.Height - 24);
+        Rect bounds = place is null ? new Rect(workArea.Right - width - 12, workArea.Bottom - height - 12, width, height)
+            : FitScreen(new Rect(place.Left, place.Top, place.Width, place.Height), new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight));
+        window.Left = bounds.Left;
+        window.Top = bounds.Top;
+        window.Width = bounds.Width;
+        window.Height = bounds.Height;
+        window.WindowState = place is { IsMaximized: true } ? WindowState.Maximized : WindowState.Normal;
+    }
+
+    // A screen may be gone since. shortcut: all screens as one rectangle, look at each one if a window ever opens in a corner without a screen.
+    public static Rect FitScreen(Rect window, Rect screens)
+    {
+        double width = Math.Min(window.Width, screens.Width), height = Math.Min(window.Height, screens.Height);
+        return new Rect(Math.Clamp(window.Left, screens.Left, screens.Right - width), Math.Clamp(window.Top, screens.Top, screens.Bottom - height), width, height);
     }
 
     private void ExitApplication()

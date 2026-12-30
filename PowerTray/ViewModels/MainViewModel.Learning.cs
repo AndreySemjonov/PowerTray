@@ -3,7 +3,7 @@ using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-// "Learn now" on the Now tab: PowerTray changes the brightness and the CPU load itself to learn the watts of this PC.
+// "Learn now" on the Live tab: PowerTray changes the brightness and the CPU load itself to learn the watts of this PC.
 public sealed partial class MainViewModel
 {
     private const int LowestLessonBattery = 25;
@@ -44,7 +44,7 @@ public sealed partial class MainViewModel
         ApplyLessonStep();
         Notify($"Learning this PC for {DrainLesson.Length.TotalMinutes:N0} minutes. Leave it alone: the screen brightness and the CPU load change by themselves.");
         OnMeasuringChanged();
-        RefreshNowApps(DateTimeOffset.Now);
+        RefreshProcesses();
     });
 
     private void ObserveLesson(bool pluggedIn, DateTimeOffset now)
@@ -103,7 +103,7 @@ public sealed partial class MainViewModel
             LogService.Info(message);
             Notify(message);
             OnMeasuringChanged();
-            RefreshNowApps(DateTimeOffset.Now);
+            RefreshProcesses();
         }
     }
 }

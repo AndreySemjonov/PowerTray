@@ -12,16 +12,8 @@ namespace PowerTray.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject
 {
-    // They follow the fixed heights in DashboardWindow.xaml, margins included.
-    // 2 more than the page needs: screen scaling rounds each height up, and that would show a scrollbar.
-    private const double NowBaseHeight = 106;
-    private const double NowAppsHeight = 207;
-    private const double NowLanesHeight = 248;
-    private const double NowChartHeight = NowLanesHeight + 42;
-    private const double QuickBarHeight = 53;
-    private const double ControlRowHeight = 38;
-    private const double DashboardFullHeight = 870;
     private static readonly TimeSpan ProcessRefreshInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LiveProcessRefreshInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DiagnosticProcessRefreshInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan WindowsBatteryUsageRefreshInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DellThermalStartupRetryDelay = TimeSpan.FromSeconds(10);
@@ -68,18 +60,14 @@ public sealed partial class MainViewModel : ObservableObject
     private string _statusMessage = "Ready";
     private string _hwinfoStatus = "Checking sensors...";
     private double _cpuUsagePercent;
+    private double _processesCpuPercent;
     private double? _gpuUsagePercent;
     private double? _cpuTemperatureCelsius;
     private double? _cpuPackagePowerWatts;
     private double? _batteryPowerWatts;
     private SystemMemoryInfo _memory = new();
-    private IReadOnlyList<double?> _cpuGraphValues = [];
-    private IReadOnlyList<double?> _gpuGraphValues = [];
-    private IReadOnlyList<double?> _temperatureGraphValues = [];
     private IReadOnlyList<double?> _batteryWattsGraphValues = [];
     private IReadOnlyList<double?> _batteryDrainGraphValues = [];
-    private IReadOnlyList<double?> _cpuPowerGraphValues = [];
-    private IReadOnlyList<double?> _fanGraphValues = [];
     private IReadOnlyList<UsagePeakInfo> _batteryDrainPeaks = [];
     private string _energyImpactTitle = "Resource Impact";
     private string _energyImpactColumnHeader = "Score";
@@ -138,7 +126,7 @@ public sealed partial class MainViewModel : ObservableObject
         ToggleWindowsThemeCommand = new RelayCommand(async () => await ToggleWindowsThemeAsync());
         ToggleBackgroundRecordingCommand = new RelayCommand(ToggleBackgroundRecording);
         SetDashboardWindowBehaviorCommand = new RelayCommand(SetDashboardWindowBehavior);
-        ShowNowCommand = new RelayCommand(() => ShowPage(DashboardPage.Now));
+        ShowLiveCommand = new RelayCommand(() => ShowPage(DashboardPage.Live));
         ShowBatteryWattsDetailsCommand = new RelayCommand(() => ShowPage(DashboardPage.Watts));
         ShowUsageDetailsCommand = new RelayCommand(() => ShowPage(DashboardPage.Apps));
         ShowHistoryCommand = new RelayCommand(() => ShowPage(DashboardPage.History));
@@ -154,8 +142,8 @@ public sealed partial class MainViewModel : ObservableObject
     public event EventHandler? OpenSettingsRequested;
     public event EventHandler? OpenWindowsThemeSettingsRequested;
 
-    public bool IsNowPageVisible => _page == DashboardPage.Now;
-    public bool IsNowTabSelected => _page is DashboardPage.Now or DashboardPage.Watts;
+    public bool IsLivePageVisible => _page == DashboardPage.Live;
+    public bool IsLiveTabSelected => _page is DashboardPage.Live or DashboardPage.Watts;
     public bool IsUsageDetailsVisible => _page == DashboardPage.Apps;
     public bool IsBatteryWattsDetailsVisible => _page == DashboardPage.Watts;
     public bool IsBatteryUsageDetailsVisible => _page == DashboardPage.History;
@@ -171,13 +159,12 @@ public sealed partial class MainViewModel : ObservableObject
 
         _page = page;
         ConfigureTimer();
-        OnPropertyChanged(nameof(IsNowPageVisible));
-        OnPropertyChanged(nameof(IsNowTabSelected));
+        OnPropertyChanged(nameof(IsLivePageVisible));
+        OnPropertyChanged(nameof(IsLiveTabSelected));
         OnPropertyChanged(nameof(IsUsageDetailsVisible));
         OnPropertyChanged(nameof(IsBatteryWattsDetailsVisible));
         OnPropertyChanged(nameof(IsBatteryUsageDetailsVisible));
         NotifyBatteryWattsDetailMetricsChanged();
-        OnPropertyChanged(nameof(DashboardWindowHeight));
         if (!IsDashboardVisible)
         {
             return;
@@ -185,8 +172,9 @@ public sealed partial class MainViewModel : ObservableObject
 
         switch (page)
         {
-            case DashboardPage.Now:
-                RefreshNowApps(DateTimeOffset.Now);
+            case DashboardPage.Live:
+                RefreshLive();
+                RefreshProcesses();
                 break;
             case DashboardPage.History:
                 _ = RefreshKeepsAwakeAsync();
@@ -197,6 +185,7 @@ public sealed partial class MainViewModel : ObservableObject
 
                 break;
             default:
+                RefreshGraphBindingsFromSamples();
                 RefreshUsagePeriod();
                 _ = RefreshAsync();
                 RefreshWindowsListIfShown();
@@ -262,9 +251,6 @@ public sealed partial class MainViewModel : ObservableObject
                     _clearSamplesOnNextDashboardOpen = true;
                 }
 
-                ShowPage(DashboardPage.Now); // The next time it opens there.
-                _largeLane = null;
-                _nowPointer = null;
                 return;
             }
 
@@ -278,7 +264,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             ResetBatteryUsageDateOnDashboardOpen();
-            RefreshNowApps(DateTimeOffset.Now);
+            RefreshProcesses();
             RefreshSinceUnplugged(DateTimeOffset.Now);
             RefreshUsagePeriod();
             _ = RefreshAsync();
@@ -320,7 +306,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 if (chargerChanged)
                 {
-                    RefreshNowLanes();
+                    RefreshLive();
                 }
 
                 OnPropertyChanged(nameof(BatterySummary));
@@ -457,24 +443,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public IReadOnlyList<double?> CpuGraphValues
-    {
-        get => _cpuGraphValues;
-        private set => SetProperty(ref _cpuGraphValues, value);
-    }
-
-    public IReadOnlyList<double?> GpuGraphValues
-    {
-        get => _gpuGraphValues;
-        private set => SetProperty(ref _gpuGraphValues, value);
-    }
-
-    public IReadOnlyList<double?> TemperatureGraphValues
-    {
-        get => _temperatureGraphValues;
-        private set => SetProperty(ref _temperatureGraphValues, value);
-    }
-
     public IReadOnlyList<double?> BatteryWattsGraphValues
     {
         get => _batteryWattsGraphValues;
@@ -485,18 +453,6 @@ public sealed partial class MainViewModel : ObservableObject
     {
         get => _batteryDrainGraphValues;
         private set => SetProperty(ref _batteryDrainGraphValues, value);
-    }
-
-    public IReadOnlyList<double?> CpuPowerGraphValues
-    {
-        get => _cpuPowerGraphValues;
-        private set => SetProperty(ref _cpuPowerGraphValues, value);
-    }
-
-    public IReadOnlyList<double?> FanGraphValues
-    {
-        get => _fanGraphValues;
-        private set => SetProperty(ref _fanGraphValues, value);
     }
 
     public IReadOnlyList<UsagePeakInfo> BatteryDrainPeaks
@@ -650,7 +606,7 @@ public sealed partial class MainViewModel : ObservableObject
     public ICommand ShowUsageDetailsCommand { get; }
     public ICommand ShowBatteryWattsDetailsCommand { get; }
     public ICommand UpdateBatteryUsageRangeCommand { get; }
-    public ICommand ShowNowCommand { get; }
+    public ICommand ShowLiveCommand { get; }
     public ICommand ShowHistoryCommand { get; }
     public ICommand PreviousBatteryUsageDayCommand { get; }
     public ICommand NextBatteryUsageDayCommand { get; }
@@ -697,6 +653,8 @@ public sealed partial class MainViewModel : ObservableObject
     public string AppVersionText => $"v{GetAppVersion()}";
     public DashboardWindowBehavior DashboardWindowBehavior => _settingsService.Current.DashboardWindowBehavior;
     public bool ShouldAutoHideDashboard => DashboardWindowBehavior == DashboardWindowBehavior.AutoHide;
+    // Only a window that stays is worth a place among the others.
+    public bool IsDashboardInTaskbar => !ShouldAutoHideDashboard;
     public bool IsDashboardTopmost => DashboardWindowBehavior == DashboardWindowBehavior.StayOnTop;
     public bool IsDashboardAutoHideSelected => DashboardWindowBehavior == DashboardWindowBehavior.AutoHide;
     public bool IsDashboardManualCloseSelected => DashboardWindowBehavior == DashboardWindowBehavior.ManualClose;
@@ -722,13 +680,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsScreenDimmerEnabled => _settingsService.Current.EnableScreenDimmer;
     public bool IsDellRowVisible => IsDellChargeModeAvailable && _settingsService.Current.ShowDellControls;
     public string WindowsThemeToggleToolTip => WindowsThemeService.IsLightMode() ? "Switch Windows to dark mode" : "Switch Windows to light mode";
-    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowGpuLane: true };
-    public double DashboardWindowHeight => !IsNowPageVisible
-        ? DashboardFullHeight
-        : NowBaseHeight + QuickBarHeight +
-          (ShowTopDrain ? NowAppsHeight : 0) +
-          (IsDashboardGraphRowVisible ? NowChartHeight : 0) +
-          (IsScreenDimmerEnabled || IsDellRowVisible ? ControlRowHeight : 0);
+    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowMemoryCard: true } or { ShowGpuLane: true };
     public string CctkStatusText => _cctkService.IsConfigured ? "OK" : "missing";
     public string SampleIntervalText => $"Sample {_settingsService.Current.SensorSampleIntervalSeconds}s";
     public string PowerModeText => CurrentWindowsPowerMode is { } mode
@@ -1039,6 +991,17 @@ public sealed partial class MainViewModel : ObservableObject
         };
     }
 
+    public WindowPlace? DashboardPlace => _settingsService.Current.DashboardPlace;
+
+    public void RememberDashboardPlace(WindowPlace place)
+    {
+        if (place != _settingsService.Current.DashboardPlace)
+        {
+            _settingsService.Current.DashboardPlace = place;
+            _settingsService.Save(_settingsService.Current);
+        }
+    }
+
     private void ToggleBackgroundRecording()
     {
         _settingsService.Current.EnableBackgroundReadings = !IsBackgroundRecordingEnabled;
@@ -1072,7 +1035,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(FooterStatusText));
         if ((_page == DashboardPage.History && !ShowHistoryTab) || (_page == DashboardPage.Apps && !ShowAppsTab))
         {
-            ShowPage(DashboardPage.Now);
+            ShowPage(DashboardPage.Live);
         }
 
         if (IsDellChargeModeAvailable)
@@ -1114,6 +1077,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _sensorService.Suspend();
         _processStatsService.Suspend();
+        _cpuCores.Reset();
         _batteryUsageService.PauseRecording();
         _sleepDrain.Reset();
         _wasOnBattery = false;
@@ -1123,12 +1087,15 @@ public sealed partial class MainViewModel : ObservableObject
 
     private TimeSpan GetRefreshTimerInterval() =>
         IsMeasuring ? AppTestInterval
-            : IsDetailedDiagnosticsActive
+            // The graphs glide best with a reading every second.
+            : IsDetailedDiagnosticsActive || IsLiveShown
             ? DiagnosticProcessRefreshInterval
             : TimeSpan.FromSeconds(Math.Clamp(_settingsService.Current.SensorSampleIntervalSeconds, 1, 60));
 
     private TimeSpan GetProcessRefreshInterval() =>
-        IsDetailedDiagnosticsActive ? DiagnosticProcessRefreshInterval : ProcessRefreshInterval;
+        IsDetailedDiagnosticsActive ? DiagnosticProcessRefreshInterval : IsLiveShown ? LiveProcessRefreshInterval : ProcessRefreshInterval;
+
+    private bool IsLiveShown => IsDashboardVisible && !IsMeasuring && IsLivePageVisible;
 
     // Not during a test: reading less often costs less, and both parts have to be alike.
     private bool IsDetailedDiagnosticsActive => IsDashboardVisible && !IsMeasuring && (IsUsageDetailsVisible || IsBatteryWattsDetailsVisible);
@@ -1204,6 +1171,13 @@ public sealed partial class MainViewModel : ObservableObject
                 Stopwatch totalWatch = Stopwatch.StartNew();
                 Stopwatch stepWatch = Stopwatch.StartNew();
                 SensorReadings sensors = _sensorService.Read();
+                IReadOnlyList<double> cores = _cpuCores.Read();
+                SystemMemoryInfo memory = ProcessStatsService.GetMemoryInfo();
+                if (dashboardVisible)
+                {
+                    _cpuCores.ReadSpeed();
+                }
+
                 double sensorMs = stepWatch.Elapsed.TotalMilliseconds;
 
                 stepWatch.Restart();
@@ -1230,8 +1204,7 @@ public sealed partial class MainViewModel : ObservableObject
                         topGpu,
                         energyImpact,
                         energyImpactTitle,
-                        energyImpactColumnHeader,
-                        _processStatsService.GetMemoryInfo());
+                        energyImpactColumnHeader);
                     processMs = stepWatch.Elapsed.TotalMilliseconds;
                 }
 
@@ -1247,6 +1220,8 @@ public sealed partial class MainViewModel : ObservableObject
                 return new RefreshSnapshot(
                     selectedDate,
                     sensors,
+                    cores,
+                    memory,
                     battery,
                     processStats,
                     powerMode,
@@ -1283,11 +1258,11 @@ public sealed partial class MainViewModel : ObservableObject
 
                 if (dashboardVisible)
                 {
-                    Memory = processStats.Memory;
                     EnergyImpactTitle = processStats.EnergyImpactTitle;
                     EnergyImpactColumnHeader = processStats.EnergyImpactColumnHeader;
 
-                    RefreshNowApps(snapshot.Timestamp);
+                    _processesCpuPercent = processStats.OverallCpu;
+                    RefreshProcesses();
                     RefreshSinceUnplugged(snapshot.Timestamp);
                     RefreshUsagePeriod(force: false);
                     ReplaceIfChanged(TopCpuProcesses, processStats.TopCpu, AreProcessRowsEquivalent);
@@ -1301,6 +1276,7 @@ public sealed partial class MainViewModel : ObservableObject
                 }
             }
 
+            Memory = snapshot.Memory;
             CpuUsagePercent = sensors.CpuUsagePercent ?? snapshot.ProcessStats?.OverallCpu ?? CpuUsagePercent;
             GpuUsagePercent = sensors.GpuUsagePercent ?? _processStatsService.GpuPercent;
             CpuTemperatureCelsius = sensors.CpuTemperatureCelsius;
@@ -1330,6 +1306,8 @@ public sealed partial class MainViewModel : ObservableObject
                     Timestamp = snapshot.Timestamp,
                     CpuUsagePercent = sensors.CpuUsagePercent ?? snapshot.ProcessStats?.OverallCpu ?? CpuUsagePercent,
                     GpuUsagePercent = GpuUsagePercent,
+                    MemoryPercent = snapshot.Memory.UsedPercent,
+                    CorePercents = snapshot.Cores,
                     CpuTemperatureCelsius = sensors.CpuTemperatureCelsius,
                     CpuPackagePowerWatts = sensors.CpuPackagePowerWatts,
                     BatteryPowerWatts = Battery.ChargeRateWatts,
@@ -1633,6 +1611,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(DashboardWindowBehavior));
         OnPropertyChanged(nameof(ShouldAutoHideDashboard));
+        OnPropertyChanged(nameof(IsDashboardInTaskbar));
         OnPropertyChanged(nameof(IsDashboardTopmost));
         OnPropertyChanged(nameof(IsDashboardAutoHideSelected));
         OnPropertyChanged(nameof(IsDashboardManualCloseSelected));
@@ -1646,14 +1625,14 @@ public sealed partial class MainViewModel : ObservableObject
         {
             nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
             nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
-            nameof(DashboardWindowHeight)
+            nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn)
         })
         {
             OnPropertyChanged(property);
         }
 
-        RefreshNowApps(DateTimeOffset.Now);
-        RefreshNowLanes();
+        RefreshProcesses();
+        RefreshLive();
     }
 
     private void NotifyBatteryPresetMenuTextChanged()
@@ -1665,7 +1644,6 @@ public sealed partial class MainViewModel : ObservableObject
     private void NotifyScreenDimmerChanged()
     {
         OnPropertyChanged(nameof(IsScreenDimmerEnabled));
-        OnPropertyChanged(nameof(DashboardWindowHeight));
     }
 
     private async Task ToggleWindowsThemeAsync()
@@ -1733,6 +1711,8 @@ public sealed partial class MainViewModel : ObservableObject
     private sealed record RefreshSnapshot(
         DateTime SelectedDate,
         SensorReadings Sensors,
+        IReadOnlyList<double> Cores,
+        SystemMemoryInfo Memory,
         BatteryStatus Battery,
         ProcessStatsSnapshot? ProcessStats,
         WindowsPowerMode? PowerMode,
@@ -1756,6 +1736,5 @@ public sealed partial class MainViewModel : ObservableObject
         IReadOnlyList<ProcessUsageInfo> TopGpu,
         IReadOnlyList<ProcessUsageInfo> EnergyImpact,
         string EnergyImpactTitle,
-        string EnergyImpactColumnHeader,
-        SystemMemoryInfo Memory);
+        string EnergyImpactColumnHeader);
 }

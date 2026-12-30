@@ -31,20 +31,28 @@ public sealed class AppSettings
     private bool? _showTemperatureLane;
     private bool? _showGpuLane;
 
-    // The charts on the Now tab. The first two names are from when they were tiles; the second one hid three charts then, so the other two follow it until they are saved once.
+    // The cards on the Live tab. The first two names are from when they were tiles; the second one hid three charts then, so the other two follow it until they are saved once.
     public bool ShowBatteryWattsTile { get; set; } = true;
     public bool ShowCpuGpuUsageTile { get; set; } = true;
     public bool ShowTemperatureLane { get => _showTemperatureLane ?? ShowCpuGpuUsageTile; set => _showTemperatureLane = value; }
     public bool ShowGpuLane { get => _showGpuLane ?? ShowCpuGpuUsageTile; set => _showGpuLane = value; }
+    public bool ShowMemoryCard { get; set; } = true;
+    // The columns of the process list.
+    public bool ShowWattsColumn { get; set; } = true;
+    public bool ShowGpuColumn { get; set; } = true;
+    public bool ShowMemoryColumn { get; set; } = true;
     // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;
+    // The process list on the Live tab; the name is from when it held the five busiest apps.
     public bool ShowTopDrain { get; set; } = true;
     public bool ShowSaveBattery { get; set; } = true;
     public bool ShowDellControls { get; set; } = true;
     public bool ShowWindowBehaviorButton { get; set; } = true;
     public bool ShowWifiProfilesButton { get; set; } = true;
     public DashboardWindowBehavior DashboardWindowBehavior { get; set; } = DashboardWindowBehavior.AutoHide;
+    // Null until the window was closed once: then it opens next to the tray.
+    public WindowPlace? DashboardPlace { get; set; }
     public AppTheme Theme { get; set; } = AppTheme.FollowSystem;
     public bool ShowWindowsThemeToggle { get; set; } = true;
     public WindowsThemeAutomationMode WindowsThemeAutomationMode { get; set; } = WindowsThemeAutomationMode.Off;
@@ -82,6 +90,8 @@ public sealed class AppSettings
     // The last one of each app.
     public List<AppTestResult> AppTestResults { get; set; } = [];
 }
+
+public sealed record WindowPlace(double Left, double Top, double Width, double Height, bool IsMaximized);
 
 // Watts: what the PC used less without the app, 0 without a clear difference, null in results from before 0.14. ByItself: from closing the app, not from a test.
 public sealed record AppTestResult(string App, DateTime Date, string Text, double? Watts = null, bool ByItself = false)

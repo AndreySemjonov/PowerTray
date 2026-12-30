@@ -5,6 +5,9 @@ public sealed class SensorSample
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.Now;
     public double CpuUsagePercent { get; init; }
     public double? GpuUsagePercent { get; init; }
+    public double? MemoryPercent { get; init; }
+    // Of every processor by itself.
+    public IReadOnlyList<double> CorePercents { get; init; } = [];
     public double? CpuTemperatureCelsius { get; init; }
     public double? CpuPackagePowerWatts { get; init; }
     public double? BatteryPowerWatts { get; init; }

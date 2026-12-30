@@ -238,7 +238,7 @@ public sealed partial class MainViewModel
     // It adds up as many as 24 hours of minutes, so not at every reading.
     private void RefreshSinceUnplugged(DateTimeOffset now)
     {
-        if (!Battery.IsPluggedIn && (!IsNowPageVisible || (now - _lastSinceUnplugged).Duration() < SlowTextInterval))
+        if (!Battery.IsPluggedIn && (!IsLivePageVisible || (now - _lastSinceUnplugged).Duration() < SlowTextInterval))
         {
             return;
         }

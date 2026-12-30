@@ -9,7 +9,6 @@ public sealed partial class MainViewModel
 {
     private static readonly TimeSpan DrainSlot = TimeSpan.FromSeconds(2);
     private DateTimeOffset _drainGraphStart;
-    private IReadOnlyList<double> _graphPositions = [];
     private double[] _sampleSeconds = [];
     private ICommand? _showDrainAppsCommand;
 
@@ -18,13 +17,6 @@ public sealed partial class MainViewModel
 
     private static string? GetFreshTopGpuProcessName(ProcessStatsSnapshot? processStats) =>
         processStats?.TopGpu.FirstOrDefault(process => process.GpuPercent >= 0.05)?.Name;
-
-    // Where each reading lies in the last 10 minutes, 0 to 1. Readings come at different speeds, so counting them would not match the time labels.
-    public IReadOnlyList<double> GraphPositions
-    {
-        get => _graphPositions;
-        private set => SetProperty(ref _graphPositions, value);
-    }
 
     // The seconds each reading stands for: until the next one. A pause in the readings does not count.
     public static double[] SampleSeconds(IReadOnlyList<SensorSample> samples, int intervalSeconds)
@@ -79,17 +71,12 @@ public sealed partial class MainViewModel
         _deferredGraphRefresh = false;
         _samples.Clear();
         RefreshBatteryAverageFromSamples();
-        CpuGraphValues = [];
-        GpuGraphValues = [];
-        TemperatureGraphValues = [];
         BatteryWattsGraphValues = [];
         BatteryDrainGraphValues = [];
-        CpuPowerGraphValues = [];
-        FanGraphValues = [];
         BatteryDrainPeaks = [];
         _sampleSeconds = [];
         ReplaceIfChanged(BatteryDrainEvents, [], AreBatteryDrainEventsEquivalent);
-        RefreshNowLanes();
+        RefreshLive();
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
         NotifyBatteryWattsDetailMetricsChanged();
     }
@@ -102,17 +89,16 @@ public sealed partial class MainViewModel
         }
 
         _deferredGraphRefresh = false;
-        DateTimeOffset graphStart = DateTimeOffset.Now - AppUsageHistoryService.RecentPeriod;
-        GraphPositions = _samples.Select(s => (s.Timestamp - graphStart) / AppUsageHistoryService.RecentPeriod).ToArray();
         _sampleSeconds = SampleSeconds(_samples, _settingsService.Current.SensorSampleIntervalSeconds);
-        CpuGraphValues = _samples.Select(s => (double?)s.CpuUsagePercent).ToArray();
-        GpuGraphValues = _samples.Select(s => s.GpuUsagePercent).ToArray();
-        TemperatureGraphValues = _samples.Select(s => s.CpuTemperatureCelsius).ToArray();
+        RefreshLive();
+        if (!IsBatteryWattsDetailsVisible)
+        {
+            return;
+        }
+
         BatteryWattsGraphValues = _samples.Select(s => s.BatteryPowerWatts).ToArray();
         SensorSample?[] drainSlots = BuildDrainSlots(_samples, DateTimeOffset.Now, out _drainGraphStart);
         BatteryDrainGraphValues = drainSlots.Select(sample => sample?.BatteryPowerWatts).ToArray();
-        CpuPowerGraphValues = _samples.Select(s => s.CpuPackagePowerWatts).ToArray();
-        FanGraphValues = _samples.Select(s => s.FanRpm).ToArray();
         IReadOnlyList<UsagePeakInfo> batteryDrainPeaks = BuildBatteryDrainPeaks(drainSlots);
         if (!AreUsagePeakListsEquivalent(BatteryDrainPeaks, batteryDrainPeaks))
         {
@@ -122,11 +108,7 @@ public sealed partial class MainViewModel
         ReplaceIfChanged(BatteryDrainEvents, BuildBatteryDrainEvents(_samples), AreBatteryDrainEventsEquivalent);
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
 
-        RefreshNowLanes();
-        if (IsBatteryWattsDetailsVisible)
-        {
-            NotifyBatteryWattsDetailMetricsChanged();
-        }
+        NotifyBatteryWattsDetailMetricsChanged();
     }
 
     // The watts graph by time: readings come every second or slower, so counting them would not match the time labels. The highest watts in a slot count, or a spike could get lost.

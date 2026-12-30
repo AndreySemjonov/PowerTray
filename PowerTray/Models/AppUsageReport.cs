@@ -30,14 +30,8 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public long MemoryBytes { get; init; }
     // The programs that started it.
     public string Origin { get; init; } = string.Empty;
-    // Was busy in the time shown, but does not run any more.
-    public bool IsEnded { get; init; }
     // The program behind the name; empty when it is not known.
     public string FileName { get; init; } = string.Empty;
-    // CPU use over the last 10 minutes, for the small line, and the top of its scale.
-    public IReadOnlyList<double?> Trend { get; init; } = [];
-    public double TrendMaximum => Math.Max(5, Trend.Max() ?? 0);
-    public string MemoryText => IsEnded ? "ended" : MemoryBytes > 0 ? AppProcess.FormatMemory(MemoryBytes) : string.Empty;
     public string RunningText => RunningCount == 0 ? "not running now" : $"{RunningCount} running, {AppProcess.FormatMemory(MemoryBytes)}";
 
     // CPU use before and since the app was slowed down; null until there is enough to compare.
@@ -82,6 +76,9 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         WattHours > 0 ? "Battery use is estimated from CPU and GPU use: good for ranking apps, not an exact measurement." : null,
         IsApp ? "Click for its processes, runs and history. Right-click for Efficiency mode." : null
     }.Where(line => line is not null));
+
+    // Days and hours: a laptop runs for weeks.
+    public static string FormatUpTime(TimeSpan value) => value.TotalDays >= 1 ? $"{value.Days} d {value.Hours} h" : FormatDuration(value);
 
     // For estimates, where seconds would only look exact.
     public static string FormatMinutes(TimeSpan value) => value.TotalHours >= 1 ? FormatDuration(value) : $"{(int)value.TotalMinutes} min";

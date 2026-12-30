@@ -1,8 +1,8 @@
 # PowerTray
 
-Lightweight Windows tray utility for laptop power, battery, thermal, and process monitoring. It can switch Dell BIOS battery charge settings through Dell Command | Configure `cctk.exe` when Dell hardware/tools are available, and it shows a compact live dashboard for battery, CPU, processes, power modes, CPU temperature and CPU watts.
+Lightweight Windows tray utility for laptop power, battery, thermal, and process monitoring. It can switch Dell BIOS battery charge settings through Dell Command | Configure `cctk.exe` when Dell hardware/tools are available, and it shows live graphs of battery, CPU, temperature, memory and GPU above a list of every process and what it costs on battery.
 
-<img src="assets/main_view.png" alt="PowerTray main dashboard" width="560">
+<img src="assets/main_view.png" alt="PowerTray main dashboard" width="760">
 
 ## Status
 
@@ -116,27 +116,35 @@ The custom ranges can be changed in Settings.
 
 ## Dashboard Layout
 
-Three tabs with a quick bar below them. The window always opens on **Now**.
+Three tabs with a quick bar above them. The window opens on **Live**. You can resize and maximize it, and it remembers its place.
 
-- **Now**, from top to bottom:
-  - The battery in one line. On battery: time left, watts, when it will be empty, and where you unplugged. On the charger: the percentage, whether it charges, and your Dell charge limits as marks on the bar. Point at it for more.
-  - Four charts of the last 10 minutes on one time axis: CPU, temperature, watts and GPU. So you can see what followed what, for example a busy CPU, then more watts, then more heat. The watts are those of the battery on battery and while charging, and those of the CPU otherwise. A chart is there only when something reports it. Move the mouse over the charts to see all values of that moment, and below them the apps that were busy then. At 95 °C and more (the dashed line) the temperature says *Too hot*. Click a chart to make it larger, again to go back; *Details* in the large one opens its page.
-  - The five apps that cost the most, with their CPU use, memory, a small line of their last 10 minutes, and a *Slow down* button. *Everything else* holds the rest, so the numbers add up to the total in the title. An app that was busy but does not run any more says *ended*. On battery you also see how much time you gain by closing one. Plugged in, you see in grey what each app would cost on battery, for example `~6.0 W, -1h 10m`: that much less time from the level the battery has now. This needs the watts PowerTray learns in about 2 hours on battery; until then *Learn now* is next to the title, and it does it in 15 minutes: see [Learn Now](#learn-now). Click an app for its processes, runs, history and test.
+- **Live** has two parts. On top, what the PC does right now, as graphs that glide along:
+  - On the left one card per reading: battery, CPU, temperature, memory and GPU. A card is there only when something reports it. Click one to see it large. The battery card shows the watts of the battery on battery and while charging, and those of the CPU otherwise.
+  - **CPU** has one small graph per processor; *fast* marks the performance cores. *Overall* shows one graph for all.
+  - **Battery** also shows the level, the time left, when it will be empty, and where you unplugged. On the charger: whether it charges, and your Dell charge limits as marks on the bar. Point at it for more.
+  - **Temperature** has a dashed line at 95 °C. From there on the card says *Too hot*.
+  - Switch between the last minute and the last 10 minutes. Point at a large graph for the value at that moment. *Details* opens the page with longer times, where a click on a spike shows its apps.
+- Below that, **every app and its processes**, highest battery use first:
+  - Click a column to sort by it, again to turn the order around. The stronger the color, the larger the share. The header has the totals. Filter by name or process number (PID).
+  - The arrow opens an app and shows its processes.
+  - **Battery** is what the work of the app costs right now, in watts. It uses what PowerTray learned about your PC on battery (see [Learn Now](#learn-now)); until then it goes by the power reading of the CPU. On battery, **You gain** says how much longer the battery would last without the app.
+  - **Slow down** runs the chosen app in Efficiency mode, **End** ends it after asking, and **History** opens its page with runs, history and test. Double-click and right-click work too. Windows needs an administrator to end some processes, and PowerTray does not end parts of Windows.
+  - An app that did something but does not run any more says *ended*.
 
-  In the large watts chart, click a spike (or drag over a part) to see which apps were busy at that moment.
+  The graphs move only while the window is open, and in larger steps on battery.
 - **Apps**: which apps use the CPU, the GPU and the battery. See [Apps Tab](#apps-tab).
 - **History**: battery use per day or per part of a day, every sleep, and battery health. See [History Tab](#history-tab).
 
-The **quick bar** stays at the bottom of every tab:
+The **quick bar** stays at the top of every tab:
 
-- **Power plan**: Power efficiency, Balanced or Performance, one click each. This row is always there.
+- **Power plan**: Efficiency, Balanced or Performance, one click each. These are always there.
 - **Save battery**: one click sets the power plan to Power efficiency, halves the screen brightness (never below 20%), lowers the built-in screen to 60 Hz, and runs busy apps you are not using in Efficiency mode. *Save battery button* under *Battery* in Settings chooses how dark the screen gets, and whether it changes the refresh rate and slows apps. Another click puts everything back, and so does plugging in the charger. What you changed yourself in between stays as you set it. External screens keep their brightness. The button is there only on battery. It can also turn on by itself: see [Save battery by itself](#save-battery-by-itself).
 - **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets.
 - **Charge** and thermal: two small buttons for the Dell charge mode and thermal profile. They need Dell Command | Configure.
 
 The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), dark or light Windows, Wi-Fi profiles, and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
 
-**Hide what you do not use** under *What to show* in Settings: the *Save battery* button, the dimmer, the Dell buttons, each chart and the apps of the Now tab, the Apps and History tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
+**Hide what you do not use** under *What to show* in Settings: the *Save battery* button, the dimmer, the Dell buttons, each card, the process list and its columns, the Apps and History tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
 
 ## Apps Tab
 
@@ -162,7 +170,7 @@ Longer periods need background readings, otherwise only time with the dashboard 
 
 ### Learn Now
 
-*Learn now* on the Now tab learns the watts of your PC in 15 minutes instead of 2 hours. On battery, PowerTray sets the screen to 20, 60 and 100% brightness and keeps none, an eighth or a third of the processor busy, in 12 steps, and measures the watts of each. Leave the PC alone meanwhile. At the end, when you click *Stop*, or when you plug in, your brightness comes back. It needs at least 25% battery. The link disappears once the watts are known.
+*Learn now* on the Live tab learns the watts of your PC in 15 minutes instead of 2 hours. On battery, PowerTray sets the screen to 20, 60 and 100% brightness and keeps none, an eighth or a third of the processor busy, in 12 steps, and measures the watts of each. Leave the PC alone meanwhile. At the end, when you click *Stop*, or when you plug in, your brightness comes back. It needs at least 25% battery. The link disappears once the watts are known.
 
 ### Test an App
 

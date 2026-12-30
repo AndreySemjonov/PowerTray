@@ -49,6 +49,10 @@ public sealed class ProcessStatsService
     // The running processes by the name in the lists.
     public ILookup<string, AppProcess> Processes { get; private set; } = Array.Empty<AppProcess>().ToLookup(_ => string.Empty);
 
+    // Every line of the last reading: one per process, one for the hardware, and what processes did that ended meanwhile (without a start time).
+    public IReadOnlyList<ProcessUsageInfo> Usage { get; private set; } = [];
+    public int ThreadCount { get; private set; }
+
     // Set by the owner: only a program with a window hears from Windows about locking.
     public bool IsLocked { get; set; }
 
@@ -145,6 +149,8 @@ public sealed class ProcessStatsService
             usage.Add(new ProcessUsageInfo { Name = ProcessUsageInfo.InterruptsName, CpuPercent = interrupts });
         }
 
+        Usage = usage;
+        ThreadCount = processes.Sum(process => process.Threads);
         double overallCpu = hasBaseline ? Math.Clamp((busyTicks - _previousBusyTicks) / tickSpan * 100d, 0, 100) : 0;
         _previousProcesses = current;
         _previousBusyTicks = busyTicks;
@@ -318,12 +324,12 @@ public sealed class ProcessStatsService
         _ => engine.Replace('_', ' ')
     };
 
-    public SystemMemoryInfo GetMemoryInfo()
+    public static SystemMemoryInfo GetMemoryInfo()
     {
         var status = new MemoryStatusEx();
         status.dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>();
         return GlobalMemoryStatusEx(ref status)
-            ? new SystemMemoryInfo { TotalBytes = status.ullTotalPhys, AvailableBytes = status.ullAvailPhys }
+            ? new SystemMemoryInfo { TotalBytes = status.ullTotalPhys, AvailableBytes = status.ullAvailPhys, PromisedBytes = status.ullTotalPageFile - status.ullAvailPageFile, PromisedLimitBytes = status.ullTotalPageFile }
             : new SystemMemoryInfo();
     }
 

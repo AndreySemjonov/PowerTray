@@ -55,7 +55,7 @@ internal static class Program
 
             SetBusy(true);
             viewModel.IsDashboardVisible = true;
-            Check("opening dashboard starts live sampling", timer.IsEnabled && !viewModel.IsMonitoringPaused && timer.Interval == TimeSpan.FromSeconds(2));
+            Check("opening dashboard starts live sampling", timer.IsEnabled && !viewModel.IsMonitoringPaused && timer.Interval == TimeSpan.FromSeconds(1));
             viewModel.ShowUsageDetailsCommand.Execute(null);
             Check("visible diagnostics use one-second sampling", timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(1));
             viewModel.IsDashboardVisible = false;
@@ -86,7 +86,7 @@ internal static class Program
 #pragma warning restore CS0618
             SetBusy(false);
             viewModel.IsDashboardVisible = false;
-            Check("the dashboard always opens on the Now tab", viewModel.IsNowPageVisible && !viewModel.IsUsageDetailsVisible);
+            Check("a minimized window keeps its tab", viewModel.IsUsageDetailsVisible && !viewModel.IsLivePageVisible);
             Check("pause clears sensor and GPU baselines", Field(provider, "_previousEnergy") is null && Field(processes, "_previousGpuSamples") is null);
             Check("pause clears battery activity baseline", Field(history, "_lastRecordTime") is null);
             Check("deliberate pause is marked as missing data instead of sleep", PausedGapIsMissing());
@@ -109,9 +109,8 @@ internal static class Program
             Check("saving from Settings keeps every setting", SettingsSurviveSave());
             settings.Current.ShowAppsTab = settings.Current.ShowTopDrain = settings.Current.EnableScreenDimmer = false;
             viewModel.ShowUsageDetailsCommand.Execute(null);
-            double fullHeight = viewModel.DashboardWindowHeight;
             viewModel.ReloadSettings();
-            Check("hiding the open tab goes back to Now", !viewModel.ShowAppsTab && viewModel.IsNowPageVisible && viewModel.DashboardWindowHeight < fullHeight);
+            Check("hiding the open tab goes back to Live", !viewModel.ShowAppsTab && viewModel.IsLivePageVisible);
             settings.Current.ShowAppsTab = settings.Current.ShowTopDrain = true;
 
             void Keep(string app, double watts, bool byItself) => typeof(MainViewModel).GetMethod("KeepMeasurement", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, [new AppTestResult(app, DateTime.Today, "", watts, byItself)]);
@@ -175,6 +174,7 @@ internal static class Program
         }
 
         service.Current.EnableScreenDimmer = service.Current.ExtendBrightnessKeysWithDimmer = true; // The second needs the first.
+        service.Current.DashboardPlace = new WindowPlace(1, 2, 3, 4, true);
         service.Current.LastWeeklyReport = DateTimeOffset.Now;
         service.Current.BeforeSavingBattery = new BeforeSavingBattery(WindowsPowerMode.Balanced, 80, 40);
         service.Current.AppTestResults = [new AppTestResult("App", new DateTime(2026, 12, 30), "Without App: 3 W less.", 3)];
