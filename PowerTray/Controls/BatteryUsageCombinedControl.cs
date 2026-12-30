@@ -923,7 +923,7 @@ public sealed class BatteryUsageCombinedControl : FrameworkElement
         }
 
         MediaBrush thresholdBrush = ResourceBrush("MutedTextBrush", MediaColor.FromRgb(142, 149, 158));
-        foreach (double percent in new[] { 75d, 25d })
+        foreach (double percent in height >= 70 ? new[] { 75d, 25d } : []) // No room for them on a low screen.
         {
             DrawText(context, $"{percent:N0}%", Typography.ThresholdLabelSize, thresholdBrush, x, PercentToY(percent, top, height) - 7);
         }

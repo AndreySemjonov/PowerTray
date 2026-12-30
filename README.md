@@ -96,23 +96,25 @@ The custom ranges can be changed in Settings.
 
 **Summary when plugged in** (on by default): after at least 10 minutes on battery, a notification says how long it was, how much it used, and the top two apps.
 
-**Sleep loss alert** (on by default, *Alert on battery loss during sleep* in Settings): notifies you after waking up when the battery lost 5% or more in at least an hour of sleep, at 0.5% per hour or faster. It also says what Windows recorded about that sleep: how much of it was deep sleep, how often it was interrupted, and what ended it. PowerTray must have been running, with background readings on if the dashboard is closed.
+**Weekly report** (on by default): once a week, from Monday on, a small window lists the five apps that used the most battery in the last 7 days, and how much more or less that is than in the 7 days before. *Show* opens the Apps tab with the same numbers. It needs at least an hour on battery in those days, recorded with background readings on or the dashboard open.
 
-**Lower refresh rate on battery** (off by default, *Screen refresh rate on battery* in Settings): lowers the built-in screen to the rate you pick when you unplug, and goes back to your own rate when you plug in or close PowerTray. It never raises the rate. The screen can go dark for a moment. Windows keeps your own rate saved, so signing out also brings it back.
+**Sleep loss alert** (on by default, *Battery loss during sleep* in Settings): notifies you after waking up when the battery lost 5% or more in at least an hour of sleep, at 0.5% per hour or faster. It also says what Windows recorded about that sleep: how much of it was deep sleep, how often it was interrupted, and what ended it. PowerTray must have been running, with background readings on if the dashboard is closed.
+
+**Lower refresh rate on battery** (off by default, *Screen refresh rate* under *Battery* in Settings): lowers the built-in screen to the rate you pick when you unplug, and goes back to your own rate when you plug in or close PowerTray. It never raises the rate. The screen can go dark for a moment. Windows keeps your own rate saved, so signing out also brings it back.
 
 **Slow background apps when the battery is low** (off by default, *Slow background apps below battery %* in Settings): below that level, apps that averaged 5% CPU or more over the last 5 minutes run in Efficiency mode if you did not use them in that time. That includes long jobs you started yourself, such as a calculation or a backup. Apps that play or record sound are left alone. An app gets its normal speed back when you switch to it, when it plays sound, or when you plug in. Turning it off by hand for an app holds until you plug in. It needs background readings while the dashboard is closed.
 
-**Charger problem alert** (on by default, *Alert on charger problems* in Settings): PowerTray notifies you when the charger drops out for up to 30 seconds twice within 30 minutes. It also notifies you when, for 10 minutes on the charger, the battery drains at 2 W or more, or charges at under 10 W while below 70%. The 10-minute checks need background readings while the dashboard is closed. It repeats at most every 3 hours.
+**Charger problem alert** (on by default, *Charger problems* in Settings): PowerTray notifies you when the charger drops out for up to 30 seconds twice within 30 minutes. It also notifies you when, for 10 minutes on the charger, the battery drains at 2 W or more, or charges at under 10 W while below 70%. The 10-minute checks need background readings while the dashboard is closed. It repeats at most every 3 hours.
 
-**Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. Hover the line below the battery time on the Now tab to see a chart of health over time.
+**Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. *Battery health* on the History tab shows it over time.
 
 ## Dashboard Layout
 
 Three tabs with a quick bar below them. The window always opens on **Now**.
 
-- **Now**: battery time left, percentage, watts and health; the app that costs the most battery right now, with a *Slow down* button; and 10-minute charts for battery watts and for CPU, GPU and temperature. Click a chart for its details.
+- **Now**: battery time left, percentage, watts and health; the app that costs the most battery right now, with a *Slow down* button; and 10-minute charts for battery watts and for CPU, GPU and temperature. Click a chart for its details. In the large watts chart, click a spike (or drag over a part) to see which apps were busy at that moment.
 - **Apps**: which apps use the CPU, the GPU and the battery. See [Apps Tab](#apps-tab).
-- **History**: battery use per day or per part of a day. See [History Tab](#history-tab).
+- **History**: battery use per day or per part of a day, every sleep, and battery health. See [History Tab](#history-tab).
 
 The **quick bar** stays at the bottom of every tab:
 
@@ -146,9 +148,15 @@ Longer periods need background readings, otherwise only time with the dashboard 
 
 ## History Tab
 
-The History tab opens with the whole day. Click a battery usage block to see only that part: it stays highlighted, and the lower panel shows Windows battery impact data for that time range when elevated access or the helper service is available. The graph also shows charge, charge-hold, sleep, missing-data, power plan, average watts, and Energy saver periods.
+The switch at the top picks **Day**, **3 months** or **Battery health**.
 
-The **Days** button switches to one bar per day for the last three months: the battery energy used that day, sleep included, going by the battery percentage. Hover a bar for the details.
+**Day** opens with the whole day. Click a battery usage block to see only that part: it stays highlighted, and the lower panel shows Windows battery impact data for that time range when elevated access or the helper service is available. The graph also shows charge, charge-hold, sleep, missing-data, power plan, average watts, and Energy saver periods.
+
+Below the chart, **Sleep** lists every sleep of a minute or more that ended on that day: when, what woke the PC, how much of it was deep sleep, and how much battery it cost. A loss of 5% or more at 0.5% per hour or faster is red. The numbers come from the Windows event log, so they are there even if PowerTray was not running. For classic sleep (S3) and hibernation Windows does not record the battery level.
+
+**3 months** shows one bar per day: the battery energy used that day, sleep included, going by the battery percentage. Hover a bar for the details, click it to open that day. The chart of a single day goes back 7 days.
+
+**Battery health** shows the full-charge capacity over time, compared with the capacity of a new battery.
 
 The top of the page names the programs and drivers that keep the PC or its screen awake at the moment. Windows shows those to administrators only, so this needs the helper service of version 0.9.10 or newer.
 

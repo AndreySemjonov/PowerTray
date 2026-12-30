@@ -1,4 +1,3 @@
-using System.Windows.Input;
 using System.Windows.Threading;
 using PowerTray.Models;
 using PowerTray.Services;
@@ -27,28 +26,10 @@ public sealed partial class MainViewModel
     private string _keepsAwakeText = string.Empty;
     private bool? _refreshRatePluggedIn;
     private bool _wasOnBattery;
-    private bool _isBatteryDaysVisible;
-    private ICommand? _toggleBatteryDaysCommand;
 
     public event EventHandler<string>? NotificationRequested;
     // Like NotificationRequested, but about one app that the user can act on.
     public event EventHandler<(string Message, string App)>? AppAlertRequested;
-
-    // The battery details page shows either one day or one bar per day.
-    public bool IsBatteryDaysVisible
-    {
-        get => _isBatteryDaysVisible;
-        private set
-        {
-            if (SetProperty(ref _isBatteryDaysVisible, value))
-            {
-                OnPropertyChanged(nameof(BatteryDaysButtonText));
-            }
-        }
-    }
-
-    public string BatteryDaysButtonText => IsBatteryDaysVisible ? "24 h" : "Days";
-    public ICommand ToggleBatteryDaysCommand => _toggleBatteryDaysCommand ??= new RelayCommand(() => IsBatteryDaysVisible = !IsBatteryDaysVisible);
 
     public bool IsChargeTopUpActive => !string.IsNullOrEmpty(_settingsService.Current.ChargeTopUpRestoreMode);
 

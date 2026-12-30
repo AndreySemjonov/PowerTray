@@ -27,7 +27,6 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         public const double PeakLabelGap = 8;
         public const double PeakLabelMinWidth = 70;
         public const double PeakLabelMaxWidth = 150;
-        public const double PeakLabelRightReserve = 48;
     }
 
     private static class Typography
@@ -97,6 +96,9 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         DependencyProperty.Register(nameof(SelectCommand), typeof(ICommand), typeof(UsageDetailGraphControl),
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty SelectsOnClickProperty =
+        DependencyProperty.Register(nameof(SelectsOnClick), typeof(bool), typeof(UsageDetailGraphControl));
+
     private double? _dragStartX;
     private double _dragX;
 
@@ -133,7 +135,14 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         set => SetValue(SelectionProperty, value);
     }
 
-    // Gets a GraphSelection after a drag and null after a plain click.
+    // A plain click selects its own point.
+    public bool SelectsOnClick
+    {
+        get => (bool)GetValue(SelectsOnClickProperty);
+        set => SetValue(SelectsOnClickProperty, value);
+    }
+
+    // Gets a GraphSelection after a drag, and null after a plain click unless SelectsOnClick is on.
     public ICommand? SelectCommand
     {
         get => (ICommand?)GetValue(SelectCommandProperty);
@@ -222,7 +231,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             return;
         }
 
-        GraphSelection? selection = DragSelection();
+        GraphSelection? selection = DragSelection() ?? (SelectsOnClick ? SelectionBetween(_dragX, _dragX, ActualWidth, MaxPoints) : null);
         ReleaseMouseCapture();
         SelectCommand?.Execute(selection);
         e.Handled = true;
@@ -324,7 +333,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             }
         }
 
-        DrawPeaks(drawingContext, points, bounds, textBrush, tooltipBrush);
+        DrawPeaks(drawingContext, points, new Rect(Layout.LeftPadding, Layout.TopPadding, plotWidth, plotHeight), textBrush, tooltipBrush);
     }
 
     private IEnumerable<IReadOnlyList<(int Index, WindowsPoint Point, double Value)>> SplitAtGaps(List<(int Index, WindowsPoint Point, double Value)> points)
@@ -498,7 +507,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         return smoothed;
     }
 
-    private void DrawPeaks(DrawingContext context, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points, Rect bounds, MediaBrush textBrush, MediaBrush backgroundBrush)
+    private void DrawPeaks(DrawingContext context, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points, Rect plot, MediaBrush textBrush, MediaBrush backgroundBrush)
     {
         Dictionary<int, WindowsPoint> pointsByIndex = points.ToDictionary(point => point.Index, point => point.Point);
         var usedLabelRects = new List<Rect>();
@@ -510,11 +519,11 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             }
 
             context.DrawEllipse(backgroundBrush, new MediaPen(Stroke, 1.4), point, Layout.PeakMarkerRadius, Layout.PeakMarkerRadius);
-            DrawPeakLabel(context, peak.LabelText, point, bounds, usedLabelRects, textBrush, backgroundBrush);
+            DrawPeakLabel(context, peak.LabelText, point, plot, usedLabelRects, textBrush, backgroundBrush);
         }
     }
 
-    private void DrawPeakLabel(DrawingContext context, string text, WindowsPoint point, Rect bounds, IList<Rect> usedLabelRects, MediaBrush textBrush, MediaBrush backgroundBrush)
+    private void DrawPeakLabel(DrawingContext context, string text, WindowsPoint point, Rect plot, List<Rect> usedLabelRects, MediaBrush textBrush, MediaBrush backgroundBrush)
     {
         var formatted = new FormattedText(
             text,
@@ -525,31 +534,14 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             textBrush,
             1.0)
         {
-            MaxTextWidth = Math.Min(Layout.PeakLabelMaxWidth, Math.Max(Layout.PeakLabelMinWidth, bounds.Width - Layout.PeakLabelMinWidth)),
+            MaxTextWidth = Math.Min(Layout.PeakLabelMaxWidth, Math.Max(Layout.PeakLabelMinWidth, plot.Width - Layout.PeakLabelMinWidth)),
             Trimming = TextTrimming.CharacterEllipsis
         };
 
-        double width = formatted.Width + Layout.PeakLabelHorizontalPadding;
-        double height = formatted.Height + Layout.PeakLabelVerticalPadding;
-        double x = Math.Clamp(point.X - width / 2d, 6, Math.Max(6, bounds.Width - width - Layout.PeakLabelRightReserve));
-        double y = point.Y - height - Layout.PeakLabelGap;
-        if (y < 4)
+        var size = new System.Windows.Size(formatted.Width + Layout.PeakLabelHorizontalPadding, formatted.Height + Layout.PeakLabelVerticalPadding);
+        if (ChartLabels.Place(size, point, plot, usedLabelRects, Layout.PeakLabelGap) is not { } labelRect)
         {
-            y = point.Y + Layout.PeakLabelGap;
-        }
-
-        var labelRect = new Rect(x, y, width, height);
-        int attempts = 0;
-        while (usedLabelRects.Any(rect => rect.IntersectsWith(labelRect)) && attempts < 5)
-        {
-            y += height + 4;
-            if (y + height > bounds.Height - 28)
-            {
-                y = point.Y - height - Layout.PeakLabelGap - (attempts + 1) * (height + 4);
-            }
-
-            labelRect = new Rect(x, y, width, height);
-            attempts++;
+            return;
         }
 
         usedLabelRects.Add(labelRect);

@@ -1,10 +1,16 @@
+using System.Windows.Input;
 using PowerTray.Models;
+using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
 // Rolling samples behind the graphs and detail panels: averages, peaks and drain periods.
 public sealed partial class MainViewModel
 {
+    private static readonly TimeSpan DrainSlot = TimeSpan.FromSeconds(2);
+    private DateTimeOffset _drainGraphStart;
+    private ICommand? _showDrainAppsCommand;
+
     private static string? GetFreshTopCpuProcessName(ProcessStatsSnapshot? processStats) =>
         processStats?.TopCpu.FirstOrDefault(process => process.CpuPercent > 0.05)?.Name;
 
@@ -87,10 +93,11 @@ public sealed partial class MainViewModel
         GpuGraphValues = _samples.Select(s => s.GpuUsagePercent).ToArray();
         TemperatureGraphValues = _samples.Select(s => s.CpuTemperatureCelsius).ToArray();
         BatteryWattsGraphValues = _samples.Select(s => s.BatteryPowerWatts).ToArray();
-        BatteryDrainGraphValues = _samples.Select(s => s.BatteryPowerWatts).ToArray();
+        SensorSample?[] drainSlots = BuildDrainSlots(_samples, DateTimeOffset.Now, out _drainGraphStart);
+        BatteryDrainGraphValues = drainSlots.Select(sample => sample?.BatteryPowerWatts).ToArray();
         CpuPowerGraphValues = _samples.Select(s => s.CpuPackagePowerWatts).ToArray();
         FanGraphValues = _samples.Select(s => s.FanRpm).ToArray();
-        IReadOnlyList<UsagePeakInfo> batteryDrainPeaks = BuildBatteryDrainPeaks(_samples);
+        IReadOnlyList<UsagePeakInfo> batteryDrainPeaks = BuildBatteryDrainPeaks(drainSlots);
         if (!AreUsagePeakListsEquivalent(BatteryDrainPeaks, batteryDrainPeaks))
         {
             BatteryDrainPeaks = batteryDrainPeaks;
@@ -109,6 +116,33 @@ public sealed partial class MainViewModel
             NotifyBatteryWattsDetailMetricsChanged();
         }
     }
+
+    // The watts graph by time: readings come every second or slower, so counting them would not match the time labels. The highest watts in a slot count, or a spike could get lost.
+    public static SensorSample?[] BuildDrainSlots(IEnumerable<SensorSample> samples, DateTimeOffset now, out DateTimeOffset start)
+    {
+        var slots = new SensorSample?[(int)(AppUsageHistoryService.RecentPeriod / DrainSlot)];
+        start = new DateTimeOffset((now.UtcTicks / DrainSlot.Ticks + 1) * DrainSlot.Ticks, TimeSpan.Zero).ToLocalTime() - AppUsageHistoryService.RecentPeriod;
+        foreach (SensorSample sample in samples)
+        {
+            int slot = (int)Math.Floor((sample.Timestamp - start) / DrainSlot);
+            if (slot >= 0 && slot < slots.Length && Math.Abs(sample.BatteryPowerWatts ?? 0) >= Math.Abs(slots[slot]?.BatteryPowerWatts ?? 0))
+            {
+                slots[slot] = sample;
+            }
+        }
+
+        return slots;
+    }
+
+    // Opens the Apps tab for the chosen part of the watts graph. Around a single click it takes half a minute: apps are measured every few seconds.
+    public ICommand ShowDrainAppsCommand => _showDrainAppsCommand ??= new RelayCommand(parameter =>
+    {
+        if (parameter is GraphSelection selection)
+        {
+            TimeSpan margin = selection.First == selection.Last ? TimeSpan.FromSeconds(14) : TimeSpan.Zero;
+            ShowUsage(UsagePeriods[0], selection: (_drainGraphStart + DrainSlot * selection.First - margin, _drainGraphStart + DrainSlot * (selection.Last + 1) + margin));
+        }
+    });
 
     private static string FormatGraphSummary(IEnumerable<double?> values, string format, string unit)
     {
@@ -311,7 +345,7 @@ public sealed partial class MainViewModel
             .ToArray();
     }
 
-    private static IReadOnlyList<UsagePeakInfo> BuildBatteryDrainPeaks(IReadOnlyList<SensorSample> samples)
+    private static IReadOnlyList<UsagePeakInfo> BuildBatteryDrainPeaks(IReadOnlyList<SensorSample?> samples)
     {
         IReadOnlyList<UsagePeakInfo> peaks = BuildUsagePeaks(
             samples,

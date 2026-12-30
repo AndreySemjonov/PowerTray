@@ -310,8 +310,15 @@ Expect("what keeps the PC awake: names and reasons, no paths", string.Join("; ",
 Expect("nothing keeps the PC awake", PowerRequests.Parse("DISPLAY:\r\nNone.\r\n\r\nSYSTEM:\r\nNone.\r\n").Count == 0);
 
 SleepSession? standby = SleepReport.Parse(507, System.Xml.Linq.XElement.Parse("<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData><Data Name='DripsResidencyInUs'>27614062288</Data><Data Name='DurationInUs'>27748073865</Data><Data Name='NonResiliencyTimeInUs'>18446743824086822126</Data></EventData></Event>"), "The system is exiting Modern Standby\nReason: Lid.");
-Expect("sleep records: length, deep sleep and what ended it", standby is { WokenBy: "Lid" } && Math.Abs(standby.Length.TotalHours - 7.7) < 0.1 && SleepReport.Describe([standby]).Replace("\u00A0", "").Replace(" %", "%") == " 100% of it was deep sleep. Woken by: Lid.");
+Expect("sleep records: length, deep sleep and what ended it", standby is { WokenBy: "Lid" } && Math.Abs(standby.Length.TotalHours - 7.7) < 0.1 && SleepReport.Describe([standby]) == " 100% of it was deep sleep. Woken by: Lid.");
 Expect("a restless night is described", SleepReport.Describe([new(TimeSpan.FromHours(1), TimeSpan.Zero, "Network"), new(TimeSpan.FromHours(1), TimeSpan.Zero, "Network"), standby! with { DeepSleep = TimeSpan.FromHours(1) }]) is { } restless && restless.Contains("Only 1") && restless.Contains("Interrupted 2 times (Network).") && SleepReport.Describe([]) == "");
+
+SleepSession? night = SleepReport.Parse(507, System.Xml.Linq.XElement.Parse("<Event><System><TimeCreated SystemTime='2026-12-30T08:13:00.0000000Z' /></System><EventData><Data Name='DripsResidencyInUs'>10000000000</Data><Data Name='DurationInUs'>27748073865</Data><Data Name='ScreenOffEnergyCapacityAtStart'>53164</Data><Data Name='BatteryRemainingCapacityOnExit'>49164</Data><Data Name='BatteryFullChargeCapacityOnExit'>68607</Data></EventData></Event>"), "Reason: Lid.");
+Expect("one sleep: end, loss and why", night is { LostWattHours: 4, IsHighLoss: true } && Math.Abs(night.LostPercent!.Value - 5.83) < 0.01 && night.Woke.UtcDateTime == new DateTime(2026, 12, 30, 8, 13, 0) &&
+    night.DetailText.Contains("something kept the PC busy") && night.DetailText.Contains($"{0.8:N1}% per hour") && night.LengthText.EndsWith(", woken by: Lid"));
+Expect("a sleep without battery numbers or on the charger", standby is { LossText: "Loss not recorded", IsHighLoss: false } && (standby with { LostPercent = -3, LostWattHours = -2 }).LossText == "Charged");
+DateTime nightDay = night!.Woke.LocalDateTime.Date;
+Expect("the day's list leaves out moments and other days", SleepReport.LongerThanAMoment([night, night with { Length = TimeSpan.FromSeconds(48) }, night with { Woke = night.Woke.AddDays(1) }], nightDay).Count == 1);
 
 // 1 Wh per minute is 60 W, and A takes the rule of thumb's share of it.
 IReadOnlyDictionary<string, TimeSpan> extra = BatteryTimeRules.ExtraTimes(busy, busyEnd, 60, DrainModel.Empty);
@@ -322,6 +329,33 @@ Expect("no minutes gained without battery readings", BatteryTimeRules.ExtraTimes
 UsageSlice[] session = [Slice(0, 60, true, 90, 1, 1), Slice(60, 600, false, 9, 9, 1), .. Enumerable.Range(11, 8).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1140, 60, false, 5, 5, 1), .. Enumerable.Range(20, 10).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1800, 5, false, 5, 5, 1)];
 Expect("summary covers the last time on battery, over a short plug-in", BatteryTimeRules.DescribeSession(session, minute0.AddSeconds(1805), DrainModel.Empty) is { } summary && summary.StartsWith("18 min on battery, ") && summary.Contains("Top: A ") && summary.Contains(", B "));
 Expect("no summary after a few minutes", BatteryTimeRules.DescribeSession(session[^4..], minute0.AddSeconds(1805), DrainModel.Empty) is null);
+
+DateTimeOffset weekEnd = minute0.AddDays(14);
+UsageSlice Hour(double daysAgo, double a, double b) => Slice((14 - daysAgo) * 86400, 7200, true, a, b, 1);
+UsageSlice[] weeks = [Hour(10, 20, 10), Hour(3, 20, 5)];
+string[] weekly = WeeklyReport.Describe(weeks, weekEnd, DrainModel.Empty)!.Split(Environment.NewLine);
+Expect("weekly report: total, order and change", weekly.Length == 3 && weekly[0].Contains("in 2h 0m on battery (week before: ") && weekly[1].StartsWith("A: ") && weekly[2].StartsWith("B: ") && weekly[2].EndsWith("% less"));
+Expect("weekly report: the first week has nothing to compare", WeeklyReport.Describe(weeks[1..], weekEnd, DrainModel.Empty) is { } firstWeek && !firstWeek.Contains("before") && !firstWeek.Contains("new"));
+Expect("weekly report: an app that is new, and too little time on battery", WeeklyReport.Describe([Hour(10, 20, 0), weeks[1]], weekEnd, DrainModel.Empty)!.EndsWith(", new") && WeeklyReport.Describe([Slice(13 * 86400, 1800, true, 20, 5, 1)], weekEnd, DrainModel.Empty) is null);
+var monday = new DateTimeOffset(new DateTime(2026, 12, 28, 9, 0, 0));
+Expect("weekly report comes once a week, from Monday on", WeeklyReport.IsDue(null, monday) && WeeklyReport.IsDue(monday.AddDays(-1), monday) && !WeeklyReport.IsDue(monday, monday.AddDays(6)) && WeeklyReport.IsDue(monday.AddDays(6), monday.AddDays(7)));
+
+SensorSample Watts(double secondsAgo, double watts) => new() { Timestamp = weekEnd.AddSeconds(-secondsAgo), BatteryPowerWatts = watts };
+SensorSample?[] drainSlots = PowerTray.ViewModels.MainViewModel.BuildDrainSlots([Watts(700, -9), Watts(300.9, -8), Watts(300.1, -30), Watts(299.9, -7), Watts(0, -5)], weekEnd, out DateTimeOffset drainStart);
+int spike = Array.FindIndex(drainSlots, sample => sample?.BatteryPowerWatts == -30);
+Expect("the watts graph goes by time and keeps spikes", drainSlots.Length == 300 && drainSlots.Count(sample => sample is not null) == 3 && drainSlots[^1]!.BatteryPowerWatts == -5 &&
+    Math.Abs((drainStart.AddSeconds(2 * spike) - weekEnd.AddSeconds(-300.1)).TotalSeconds) <= 2);
+
+var chart = new System.Windows.Rect(0, 0, 200, 60);
+var labelSize = new System.Windows.Size(60, 14);
+var labels = new List<System.Windows.Rect>();
+foreach (double x in new[] { 190, 180, 185, 100, 95, 188 })
+{
+    if (PowerTray.Controls.ChartLabels.Place(labelSize, new System.Windows.Point(x, 55), chart, labels, 4) is { } label) labels.Add(label);
+}
+
+Expect("chart labels stay inside and apart", labels.Count >= 4 && labels.All(label => chart.Contains(label)) && labels.All(label => labels.Count(other => other.IntersectsWith(label)) == 1) &&
+    PowerTray.Controls.ChartLabels.Place(labelSize, new System.Windows.Point(5, 5), new System.Windows.Rect(0, 0, 30, 10), [], 4) is null);
 
 SleepLoss? Sleep(int before, bool pluggedBefore, int after, double hours)
 {

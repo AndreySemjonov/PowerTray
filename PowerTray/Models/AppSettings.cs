@@ -49,6 +49,8 @@ public sealed class AppSettings
     public bool EnableChargerAlert { get; set; } = true;
     public bool EnableBatterySummary { get; set; } = true;
     public bool EnableSleepDrainAlert { get; set; } = true;
+    public bool EnableWeeklyReport { get; set; } = true;
+    public DateTimeOffset? LastWeeklyReport { get; set; }
     public List<string> EfficiencyModeAppsOnBattery { get; set; } = [];
     // Both 0 = off.
     public int SlowBackgroundAppsBelowPercent { get; set; }

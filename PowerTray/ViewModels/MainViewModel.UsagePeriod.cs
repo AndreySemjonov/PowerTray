@@ -59,9 +59,12 @@ public sealed partial class MainViewModel
     private ForegroundWatch? _foreground;
     private bool _usageAwayOnly;
     private string? _selectedUsageApp;
+    private DateTimeOffset _nextWeeklyReportCheck;
     private static readonly TimeSpan AppDrainAlertCooldown = TimeSpan.FromHours(2);
     private readonly Dictionary<string, DateTimeOffset> _lastAppDrainAlerts = new(StringComparer.OrdinalIgnoreCase);
     private readonly EfficiencyModeService _efficiencyMode = new();
+
+    public event EventHandler<string>? WeeklyReportRequested;
 
     public static IReadOnlyList<UsagePeriod> UsagePeriods { get; } =
     [
@@ -217,14 +220,48 @@ public sealed partial class MainViewModel
     }
 
     // Opens the Apps tab with the last 10 minutes and this app's line.
-    public void ShowAppUsage(string app)
+    public void ShowAppUsage(string app) => ShowUsage(UsagePeriods[0], app);
+
+    // The numbers behind the weekly report.
+    public void ShowWeek()
+    {
+        UsageOnBatteryOnly = true;
+        UsageAwayOnly = false;
+        ShowUsage(UsagePeriods[^1]);
+    }
+
+    private void ShowUsage(UsagePeriod period, string? app = null, (DateTimeOffset, DateTimeOffset)? selection = null)
     {
         ShowPage(DashboardPage.Apps);
         SelectedUsageView = 0;
-        SelectedUsagePeriod = UsagePeriods[0];
-        _usageSelectionTime = null;
+        SelectedUsagePeriod = period;
+        _usageSelectionTime = selection;
         _selectedUsageApp = app;
         RefreshUsagePeriod();
+    }
+
+    // Once a week, on the first reading of the week with the user at the PC.
+    private void CheckWeeklyReport(DateTimeOffset now)
+    {
+        if (!_settingsService.Current.EnableWeeklyReport || now < _nextWeeklyReportCheck || !WeeklyReport.IsDue(_settingsService.Current.LastWeeklyReport, now))
+        {
+            return;
+        }
+
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        if (history.GetSlices(now - TimeSpan.FromMinutes(1)).LastOrDefault() is not { Away: false })
+        {
+            return;
+        }
+
+        _nextWeeklyReportCheck = now.AddHours(1); // Too little time on battery so far: it can still come later this week.
+        if (WeeklyReport.Describe(history.GetSlices(now - WeeklyReport.Period * 2), now, history.DrainModel) is { } report)
+        {
+            _settingsService.Current.LastWeeklyReport = now;
+            _settingsService.Save(_settingsService.Current);
+            LogService.Info(report);
+            WeeklyReportRequested?.Invoke(this, report);
+        }
     }
 
     private string? WhyNotSlowDown(string app)

@@ -147,9 +147,9 @@ public sealed partial class MainViewModel : ObservableObject
         ShowUsageDetailsCommand = new RelayCommand(() => ShowPage(DashboardPage.Apps));
         ShowHistoryCommand = new RelayCommand(() => ShowPage(DashboardPage.History));
         UpdateBatteryUsageRangeCommand = new RelayCommand(async parameter => await SelectBatteryUsageRangeAsync(parameter as BatteryUsageSelection));
-        PreviousBatteryUsageDayCommand = new RelayCommand(async () => await ShowPreviousBatteryUsageDayAsync());
-        NextBatteryUsageDayCommand = new RelayCommand(async () => await ShowNextBatteryUsageDayAsync());
-        TodayBatteryUsageCommand = new RelayCommand(async () => await ShowTodayBatteryUsageAsync());
+        PreviousBatteryUsageDayCommand = new RelayCommand(async () => await ShowBatteryUsageDayAsync(SelectedBatteryUsageDate.AddDays(-1)));
+        NextBatteryUsageDayCommand = new RelayCommand(async () => await ShowBatteryUsageDayAsync(SelectedBatteryUsageDate.AddDays(1)));
+        TodayBatteryUsageCommand = new RelayCommand(async () => await ShowBatteryUsageDayAsync(DateTime.Today));
 
         Dimmer = new DimmerViewModel(screenDimmerService);
         ConfigureTimer();
@@ -334,6 +334,7 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(BatteryHealthToolTip));
                 OnPropertyChanged(nameof(BatteryHealthHistoryPoints));
                 OnPropertyChanged(nameof(BatteryHealthTrendText));
+                OnPropertyChanged(nameof(HistorySummary));
                 OnPropertyChanged(nameof(PowerModeTargetText));
                 OnPropertyChanged(nameof(PowerModeButtonToolTip));
                 OnPropertyChanged(nameof(FooterStatusText));
@@ -1415,6 +1416,7 @@ public sealed partial class MainViewModel : ObservableObject
                     UpdateEfficiencyMode(battery.IsPluggedIn);
                     CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
+                    CheckWeeklyReport(snapshot.Timestamp);
                 }
 
                 CheckSleepDrain(battery, snapshot.Timestamp);
@@ -1452,30 +1454,6 @@ public sealed partial class MainViewModel : ObservableObject
         LogService.FeatureInfoAny(
             [LogFeature.BatteryWatts, LogFeature.CpuGpuUsage, LogFeature.BatteryUsage],
             $"Refresh timing visible={dashboardVisible} total={timing.TotalMs:N0}ms sensor={timing.SensorMs:N0}ms battery={timing.BatteryStatusMs:N0}ms process={timing.ProcessMs:N0}ms powerMode={timing.PowerModeMs:N0}ms usageRecord={timing.BatteryUsageMs:N0}ms ui={uiMs:N0}ms processSampled={timing.ProcessSampled} deferredGraphs={_deferredGraphRefresh} samples={_samples.Count:N0}");
-    }
-
-    private async Task ShowPreviousBatteryUsageDayAsync()
-    {
-        SelectedBatteryUsageDate = SelectedBatteryUsageDate.AddDays(-1);
-        _ = SelectWholeDayAsync();
-        await RefreshSelectedBatteryUsageSnapshotAsync();
-    }
-
-    private async Task ShowNextBatteryUsageDayAsync()
-    {
-        if (SelectedBatteryUsageDate < DateTime.Today)
-        {
-            SelectedBatteryUsageDate = SelectedBatteryUsageDate.AddDays(1);
-            _ = SelectWholeDayAsync();
-        await RefreshSelectedBatteryUsageSnapshotAsync();
-        }
-    }
-
-    private async Task ShowTodayBatteryUsageAsync()
-    {
-        SelectedBatteryUsageDate = DateTime.Today;
-        _ = SelectWholeDayAsync();
-        await RefreshSelectedBatteryUsageSnapshotAsync();
     }
 
     private void ResetBatteryUsageDateOnDashboardOpen()
@@ -1543,6 +1521,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private Task SelectWholeDayAsync()
     {
+        _ = LoadSleepsAsync(SelectedBatteryUsageDate);
         DateTimeOffset start = new(SelectedBatteryUsageDate);
         DateTimeOffset end = new(SelectedBatteryUsageDate.AddDays(1));
         return SelectBatteryUsageRangeAsync(new BatteryUsageSelection
@@ -1550,7 +1529,7 @@ public sealed partial class MainViewModel : ObservableObject
             Start = start,
             End = end > DateTimeOffset.Now ? DateTimeOffset.Now : end,
             Title = SelectedBatteryUsageDate == DateTime.Today ? "Today" : SelectedBatteryUsageDate.ToString("dddd d MMMM"),
-            Summary = "Click a part of the chart to see only that time."
+            Summary = DescribeWholeDay(SelectedBatteryUsageDate)
         }, wholeDay: true);
     }
 
@@ -1567,6 +1546,7 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedBatteryUsageEnd = wholeDay ? null : selection.End;
         SelectedBatteryUsageTitle = selection.Title;
         SelectedBatteryUsageSummary = selection.Summary;
+        NotifyHistoryTitle();
         SelectedBatteryUsageImpactStatusText = "Loading Windows battery impact...";
         SelectedBatteryUsageImpactAuditText = string.Empty;
         ReplaceIfChanged(SelectedWindowsBatteryUsageProcesses, Array.Empty<WindowsBatteryUsageInfo>(), AreWindowsBatteryUsageRowsEquivalent);

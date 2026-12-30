@@ -93,6 +93,8 @@ public sealed class SleepDrainWatch
     private (DateTimeOffset At, int Percent)? _asleep;
     private DateTimeOffset _woke;
 
+    public static bool IsHighLoss(double lostPercent, TimeSpan slept) => lostPercent >= LowestLoss && lostPercent / slept.TotalHours >= LowestLossPerHour;
+
     public void Reset() => (_last, _asleep) = (null, null);
 
     public SleepLoss? Observe(DateTimeOffset now, int percent, bool pluggedIn)
@@ -118,7 +120,7 @@ public sealed class SleepDrainWatch
         TimeSpan slept = _woke - before.At;
         int lost = before.Percent - percent;
         double perHour = lost / slept.TotalHours;
-        return lost >= LowestLoss && perHour >= LowestLossPerHour
+        return IsHighLoss(lost, slept)
             ? new SleepLoss(before.At, _woke, $"The battery lost {lost}% in {AppUsageRow.FormatMinutes(slept)} of sleep ({perHour:N1}% per hour).")
             : null;
     }

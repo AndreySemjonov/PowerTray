@@ -8,16 +8,18 @@ namespace PowerTray.Views;
 public partial class AppAlertWindow : Window
 {
     private const int AcceptsNotifications = 5;
-    private readonly DispatcherTimer _closeTimer = new() { Interval = TimeSpan.FromSeconds(20) };
+    private readonly DispatcherTimer _closeTimer = new();
     private readonly Action? _slowDown;
     private readonly Action _show;
 
-    public AppAlertWindow(string message, Action? slowDown, Action show)
+    public AppAlertWindow(string title, string message, Action? slowDown, Action show, TimeSpan shownFor)
     {
         InitializeComponent();
         _slowDown = slowDown;
         _show = show;
+        TitleText.Text = title;
         MessageText.Text = message;
+        _closeTimer.Interval = shownFor;
         SlowDownButton.Visibility = slowDown is null ? Visibility.Collapsed : Visibility.Visible;
         SizeChanged += (_, _) =>
         {

@@ -25,7 +25,7 @@
                         Style="{StaticResource TitleCloseButtonStyle}"
                         AutomationProperties.Name="Close"
                         Click="CloseButton_Click" />
-                <TextBlock Text="High CPU use on battery"
+                <TextBlock x:Name="TitleText"
                            Foreground="{DynamicResource AccentBrush}"
                            FontSize="14"
                            FontWeight="SemiBold"
@@ -43,7 +43,7 @@
                         Click="SlowDownButton_Click" />
                 <Button Content="Show"
                         Margin="8,0,0,0"
-                        ToolTip="Open the Apps tab with this app"
+                        ToolTip="Open the Apps tab"
                         Click="ShowButton_Click" />
             </StackPanel>
         </StackPanel>

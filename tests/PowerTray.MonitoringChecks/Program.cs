@@ -157,6 +157,7 @@ internal static class Program
         }
 
         service.Current.EnableScreenDimmer = service.Current.ExtendBrightnessKeysWithDimmer = true; // The second needs the first.
+        service.Current.LastWeeklyReport = DateTimeOffset.Now;
         service.Current.StartWithWindows = false; // Read from Windows, not from the file.
         var window = new SettingsViewModel(service, new StartupService());
         AppSettings saved = (AppSettings)typeof(SettingsViewModel).GetMethod("BuildSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [service.Current.EncryptedBiosSetupPassword])!;

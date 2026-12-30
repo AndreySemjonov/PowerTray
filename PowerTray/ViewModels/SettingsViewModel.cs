@@ -50,6 +50,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableChargerAlert;
     private bool _enableBatterySummary;
     private bool _enableSleepDrainAlert;
+    private bool _enableWeeklyReport;
     private int _slowBackgroundAppsBelowPercent;
     private int _batteryRefreshRate;
     private readonly HashSet<string> _removedEfficiencyApps = [];
@@ -99,6 +100,7 @@ public sealed class SettingsViewModel : ObservableObject
         _enableChargerAlert = settings.EnableChargerAlert;
         _enableBatterySummary = settings.EnableBatterySummary;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
+        _enableWeeklyReport = settings.EnableWeeklyReport;
         _slowBackgroundAppsBelowPercent = settings.SlowBackgroundAppsBelowPercent;
         _batteryRefreshRate = settings.BatteryRefreshRate;
         EfficiencyApps = new ObservableCollection<string>(settings.EfficiencyModeAppsOnBattery.Order());
@@ -409,6 +411,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _enableSleepDrainAlert, value);
     }
 
+    public bool EnableWeeklyReport
+    {
+        get => _enableWeeklyReport;
+        set => SetProperty(ref _enableWeeklyReport, value);
+    }
+
     public int SlowBackgroundAppsBelowPercent
     {
         get => _slowBackgroundAppsBelowPercent;
@@ -574,6 +582,8 @@ public sealed class SettingsViewModel : ObservableObject
             EnableChargerAlert = EnableChargerAlert,
             EnableBatterySummary = EnableBatterySummary,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
+            EnableWeeklyReport = EnableWeeklyReport,
+            LastWeeklyReport = _settingsService.Current.LastWeeklyReport,
             EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),
             SlowBackgroundAppsBelowPercent = SlowBackgroundAppsBelowPercent,
             BatteryRefreshRate = BatteryRefreshRate,

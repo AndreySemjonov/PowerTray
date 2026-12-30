@@ -10,7 +10,7 @@ public sealed record BatteryDay(DateOnly Date, double WattHours, double Percent,
 
 public sealed class BatteryUsageService
 {
-    private const int RetentionDays = 7;
+    public const int RetentionDays = 7;
     private const int BucketCount = 96;
     private const int KeptDays = 365;
     private const int FullChargePercentThreshold = 99;

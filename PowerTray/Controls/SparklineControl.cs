@@ -104,7 +104,6 @@ public sealed class SparklineControl : FrameworkElement
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
-        var rect = new Rect(0, 0, ActualWidth, ActualHeight);
         double plotHeight = Math.Max(1, ActualHeight - Layout.TopPadding - Layout.BottomLabelHeight);
         double plotWidth = Math.Max(1, ActualWidth - Layout.LeftPadding - Layout.RightAxisWidth);
         MediaBrush gridBrush = ResourceBrush("PanelBorder", MediaColor.FromArgb(80, 88, 92, 98), 0.75);
@@ -174,10 +173,12 @@ public sealed class SparklineControl : FrameworkElement
         DrawLabel(drawingContext, (max + min) / 2d, mutedBrush, Layout.LeftPadding + plotWidth + Layout.RightAxisLabelGap, Layout.TopPadding + plotHeight / 2d - 7);
         DrawLabel(drawingContext, min, mutedBrush, Layout.LeftPadding + plotWidth + Layout.RightAxisLabelGap, Layout.TopPadding + plotHeight - 14);
 
+        var plot = new Rect(Layout.LeftPadding, 0, plotWidth, Layout.TopPadding + plotHeight);
+        var usedLabels = new List<Rect>();
         if (secondaryPoints.Count > 2 && !isFlat)
         {
-            DrawSeriesMaxLabel(drawingContext, points, Stroke, rect, true, textBrush, tooltipBrush);
-            DrawSeriesMaxLabel(drawingContext, secondaryPoints, SecondaryStroke, rect, false, textBrush, tooltipBrush);
+            DrawSeriesMaxLabel(drawingContext, points, Stroke, plot, usedLabels, true, textBrush, tooltipBrush);
+            DrawSeriesMaxLabel(drawingContext, secondaryPoints, SecondaryStroke, plot, usedLabels, false, textBrush, tooltipBrush);
         }
         else if (points.Count > 2 && !isFlat)
         {
@@ -196,12 +197,12 @@ public sealed class SparklineControl : FrameworkElement
                 }
             }
 
-            DrawPeakLabel(drawingContext, points[maxIndex].Point, points[maxIndex].Value, Stroke, rect, true, textBrush, tooltipBrush);
-            DrawPeakLabel(drawingContext, points[minIndex].Point, points[minIndex].Value, Stroke, rect, false, textBrush, tooltipBrush);
+            DrawPeakLabel(drawingContext, points[maxIndex].Point, points[maxIndex].Value, Stroke, plot, usedLabels, true, textBrush, tooltipBrush);
+            DrawPeakLabel(drawingContext, points[minIndex].Point, points[minIndex].Value, Stroke, plot, usedLabels, false, textBrush, tooltipBrush);
         }
     }
 
-    private static void DrawSeriesMaxLabel(DrawingContext context, IReadOnlyList<(WindowsPoint Point, double Value)> points, MediaBrush accent, Rect bounds, bool preferAbove, MediaBrush textBrush, MediaBrush backgroundBrush)
+    private static void DrawSeriesMaxLabel(DrawingContext context, IReadOnlyList<(WindowsPoint Point, double Value)> points, MediaBrush accent, Rect plot, List<Rect> usedLabels, bool preferAbove, MediaBrush textBrush, MediaBrush backgroundBrush)
     {
         if (points.Count == 0)
         {
@@ -217,7 +218,7 @@ public sealed class SparklineControl : FrameworkElement
             }
         }
 
-        DrawPeakLabel(context, points[maxIndex].Point, points[maxIndex].Value, accent, bounds, preferAbove, textBrush, backgroundBrush);
+        DrawPeakLabel(context, points[maxIndex].Point, points[maxIndex].Value, accent, plot, usedLabels, preferAbove, textBrush, backgroundBrush);
     }
 
     private static List<(WindowsPoint Point, double Value)> BuildPoints(double[] values, double min, double max, int maxPoints, double leftPadding, double plotWidth, double topPadding, double plotHeight)
@@ -374,7 +375,7 @@ public sealed class SparklineControl : FrameworkElement
         context.DrawText(formatted, new WindowsPoint(x, y));
     }
 
-    private static void DrawPeakLabel(DrawingContext context, WindowsPoint point, double value, MediaBrush accent, Rect bounds, bool preferAbove, MediaBrush textBrush, MediaBrush backgroundBrush)
+    private static void DrawPeakLabel(DrawingContext context, WindowsPoint point, double value, MediaBrush accent, Rect plot, List<Rect> usedLabels, bool preferAbove, MediaBrush textBrush, MediaBrush backgroundBrush)
     {
         string text = Math.Abs(value) >= 10 ? value.ToString("N0") : value.ToString("N1");
         var formatted = new FormattedText(
@@ -386,22 +387,14 @@ public sealed class SparklineControl : FrameworkElement
             textBrush,
             1.0);
 
-        double width = formatted.Width + 8;
-        double height = formatted.Height + 3;
-        double x = Math.Clamp(point.X - width / 2d, 4, Math.Max(4, bounds.Width - width - 46));
-        double y = preferAbove ? point.Y - height - 4 : point.Y + 4;
-        if (y < 2)
+        if (ChartLabels.Place(new System.Windows.Size(formatted.Width + 8, formatted.Height + 3), point, plot, usedLabels, 4, preferAbove) is not { } label)
         {
-            y = point.Y + 4;
-        }
-        else if (y + height > bounds.Height - 16)
-        {
-            y = point.Y - height - 4;
+            return;
         }
 
-        var labelRect = new Rect(x, y, width, height);
-        context.DrawRoundedRectangle(backgroundBrush, new MediaPen(accent, 1), labelRect, 3, 3);
-        context.DrawText(formatted, new WindowsPoint(x + 4, y));
+        usedLabels.Add(label);
+        context.DrawRoundedRectangle(backgroundBrush, new MediaPen(accent, 1), label, 3, 3);
+        context.DrawText(formatted, new WindowsPoint(label.X + 4, label.Y));
     }
 
     private static void DrawTimeLabels(DrawingContext context, double left, double width, double y, MediaBrush brush)

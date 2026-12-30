@@ -40,6 +40,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _viewModel.NotificationRequested += ViewModel_NotificationRequested;
         _viewModel.AppAlertRequested += ViewModel_AppAlertRequested;
+        _viewModel.WeeklyReportRequested += ViewModel_WeeklyReportRequested;
         _appIcon = LoadTrayIcon();
         _notifyIcon = CreateNotifyIcon();
         UpdateTrayStatus();
@@ -168,6 +169,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _viewModel.NotificationRequested -= ViewModel_NotificationRequested;
         _viewModel.AppAlertRequested -= ViewModel_AppAlertRequested;
+        _viewModel.WeeklyReportRequested -= ViewModel_WeeklyReportRequested;
         _appAlertWindow?.Close();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
@@ -292,16 +294,48 @@ public sealed class TrayIconManager : IDisposable
             return;
         }
 
-        _appAlertWindow?.Close();
-        _appAlertWindow = new AppAlertWindow(
+        ShowAlertWindow(new AppAlertWindow(
+            "High CPU use on battery",
             alert.Message,
             slowDown: _viewModel.CanSlowDown(alert.App) ? () => _viewModel.SlowDownApp(alert.App) : null,
             show: () =>
             {
                 ShowDashboard();
                 _viewModel.ShowAppUsage(alert.App);
-            });
-        _appAlertWindow.Show();
+            },
+            TimeSpan.FromSeconds(20)));
+    }
+
+    private void ViewModel_WeeklyReportRequested(object? sender, string report)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!AppAlertWindow.CanShowNow())
+        {
+            ViewModel_NotificationRequested(sender, report);
+            return;
+        }
+
+        ShowAlertWindow(new AppAlertWindow(
+            "Battery use of the last 7 days",
+            report,
+            slowDown: null,
+            show: () =>
+            {
+                ShowDashboard();
+                _viewModel.ShowWeek();
+            },
+            TimeSpan.FromMinutes(1)));
+    }
+
+    private void ShowAlertWindow(AppAlertWindow window)
+    {
+        _appAlertWindow?.Close();
+        _appAlertWindow = window;
+        window.Show();
     }
 
     private void UpdateTrayStatus()

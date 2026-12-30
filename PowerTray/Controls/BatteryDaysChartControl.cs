@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using PowerTray.Models;
 using PowerTray.Services;
@@ -27,6 +28,16 @@ public sealed class BatteryDaysChartControl : FrameworkElement
     {
         get => (IReadOnlyList<BatteryDay>)GetValue(DaysProperty);
         set => SetValue(DaysProperty, value);
+    }
+
+    public static readonly DependencyProperty OpenDayCommandProperty =
+        DependencyProperty.Register(nameof(OpenDayCommand), typeof(ICommand), typeof(BatteryDaysChartControl));
+
+    // Gets the DateOnly of the clicked bar.
+    public ICommand? OpenDayCommand
+    {
+        get => (ICommand?)GetValue(OpenDayCommandProperty);
+        set => SetValue(OpenDayCommandProperty, value);
     }
 
     protected override void OnRender(DrawingContext context)
@@ -66,14 +77,30 @@ public sealed class BatteryDaysChartControl : FrameworkElement
         }
     }
 
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (DayAt(e.GetPosition(this).X) is { } day)
+        {
+            OpenDayCommand?.Execute(day.Date);
+        }
+    }
+
+    // Null where nothing was recorded.
+    private BatteryDay? DayAt(double x)
+    {
+        (DateOnly first, _, double slot) = Layout();
+        DateOnly date = first.AddDays((int)(x / slot));
+        return Days.FirstOrDefault(day => day.Date == date);
+    }
+
     protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        (DateOnly first, _, double slot) = Layout();
-        DateOnly date = first.AddDays((int)(e.GetPosition(this).X / slot));
-        string? text = Days.FirstOrDefault(day => day.Date == date) is { } day
+        string? text = DayAt(e.GetPosition(this).X) is { } day
             ? $"{day.Date.ToString("ddd d MMM", CultureInfo.CurrentCulture)}: {day.WattHours:N1} Wh ({day.Percent:N0}%), {AppUsageRow.FormatMinutes(TimeSpan.FromMinutes(day.Minutes))} on battery"
             : null;
+        Cursor = text is null ? null : System.Windows.Input.Cursors.Hand;
         if (!Equals(ToolTip, text))
         {
             ToolTip = text;

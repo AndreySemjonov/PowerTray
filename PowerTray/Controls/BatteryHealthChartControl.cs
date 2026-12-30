@@ -58,7 +58,7 @@ public sealed class BatteryHealthChartControl : FrameworkElement
         double minHealth = points.Min(point => point.HealthPercent);
         double maxHealth = points.Max(point => point.HealthPercent);
         double low = Math.Floor((minHealth - 1) / 5) * 5;
-        double high = Math.Ceiling((maxHealth + 1) / 5) * 5;
+        double high = Math.Min(Math.Ceiling((maxHealth + 1) / 5) * 5, Math.Max(100, maxHealth));
 
         var gridPen = new MediaPen(gridBrush, 1);
         foreach (double value in new[] { low, (low + high) / 2, high })
