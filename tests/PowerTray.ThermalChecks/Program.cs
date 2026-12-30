@@ -318,13 +318,14 @@ using (var slowed = System.Diagnostics.Process.Start(new System.Diagnostics.Proc
     try
     {
         var target = (slowed.Id, slowed.StartTime.ToFileTimeUtc());
+        var before = slowed.PriorityClass; // Not always Normal: it can come from the parent process.
         var efficiency = new EfficiencyModeService();
         CommandResult on = efficiency.Toggle("Ping", [target]);
         slowed.Refresh();
         Expect("Efficiency mode lowers an app's priority", on.Success && efficiency.IsOn([target]) && slowed.PriorityClass == System.Diagnostics.ProcessPriorityClass.Idle);
         CommandResult off = efficiency.Toggle("Ping", [target]);
         slowed.Refresh();
-        Expect("turning it off restores the priority", off.Success && !efficiency.IsOn([target]) && slowed.PriorityClass == System.Diagnostics.ProcessPriorityClass.Normal);
+        Expect("turning it off restores the priority", off.Success && !efficiency.IsOn([target]) && slowed.PriorityClass == before);
         Expect("a reused process number is left alone", !efficiency.Toggle("Ping", [(slowed.Id, 1)]).Success);
     }
     finally
