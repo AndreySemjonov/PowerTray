@@ -38,6 +38,12 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showBatteryUsageSection;
     private AppTheme _theme;
     private bool _enableScreenDimmer;
+    private bool _showAppsTab;
+    private bool _showTopDrain;
+    private bool _showDellControls;
+    private bool _showWindowBehaviorButton;
+    private bool _showWifiProfilesButton;
+    private bool _showWindowsThemeToggle;
     private bool _extendBrightnessKeysWithDimmer;
     private int _drainAlertWatts;
     private int _appDrainAlertPercent;
@@ -79,6 +85,12 @@ public sealed class SettingsViewModel : ObservableObject
         _showBatteryWattsTile = settings.ShowBatteryWattsTile;
         _showCpuGpuUsageTile = settings.ShowCpuGpuUsageTile;
         _showBatteryUsageSection = settings.ShowBatteryUsageSection;
+        _showAppsTab = settings.ShowAppsTab;
+        _showTopDrain = settings.ShowTopDrain;
+        _showDellControls = settings.ShowDellControls;
+        _showWindowBehaviorButton = settings.ShowWindowBehaviorButton;
+        _showWifiProfilesButton = settings.ShowWifiProfilesButton;
+        _showWindowsThemeToggle = settings.ShowWindowsThemeToggle;
         _theme = settings.Theme;
         _enableScreenDimmer = settings.EnableScreenDimmer;
         _extendBrightnessKeysWithDimmer = settings.ExtendBrightnessKeysWithDimmer;
@@ -305,6 +317,42 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showBatteryUsageSection, value);
     }
 
+    public bool ShowAppsTab
+    {
+        get => _showAppsTab;
+        set => SetProperty(ref _showAppsTab, value);
+    }
+
+    public bool ShowTopDrain
+    {
+        get => _showTopDrain;
+        set => SetProperty(ref _showTopDrain, value);
+    }
+
+    public bool ShowDellControls
+    {
+        get => _showDellControls;
+        set => SetProperty(ref _showDellControls, value);
+    }
+
+    public bool ShowWindowBehaviorButton
+    {
+        get => _showWindowBehaviorButton;
+        set => SetProperty(ref _showWindowBehaviorButton, value);
+    }
+
+    public bool ShowWifiProfilesButton
+    {
+        get => _showWifiProfilesButton;
+        set => SetProperty(ref _showWifiProfilesButton, value);
+    }
+
+    public bool ShowWindowsThemeToggle
+    {
+        get => _showWindowsThemeToggle;
+        set => SetProperty(ref _showWindowsThemeToggle, value);
+    }
+
     public AppTheme Theme
     {
         get => _theme;
@@ -377,7 +425,7 @@ public sealed class SettingsViewModel : ObservableObject
 
     // Apps that always run in Efficiency mode on battery. Added from the app list on the usage page, removed there or here.
     public ObservableCollection<string> EfficiencyApps { get; }
-    public string EfficiencyAppsText => EfficiencyApps.Count == 0 ? "None yet. Right-click an app on the CPU / GPU details page to add it." : string.Empty;
+    public string EfficiencyAppsText => EfficiencyApps.Count == 0 ? "None yet. Right-click an app on the Apps tab to add it." : string.Empty;
     public ICommand RemoveEfficiencyAppCommand { get; }
 
     public string Status
@@ -464,7 +512,22 @@ public sealed class SettingsViewModel : ObservableObject
             encryptedBiosSetupPassword = string.Empty;
         }
 
-        var settings = new AppSettings
+        AppSettings settings = BuildSettings(encryptedBiosSetupPassword);
+        _settingsService.Save(settings);
+        _startupService.SetEnabled(StartWithWindows);
+        StartWithWindows = _startupService.IsEnabled();
+        BiosSetupPassword = string.Empty;
+        HasSavedBiosSetupPassword = !string.IsNullOrWhiteSpace(settings.EncryptedBiosSetupPassword);
+        Status = StartWithWindows == settings.StartWithWindows
+            ? "Saved."
+            : "Saved, but Windows startup registration did not persist.";
+        Saved?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Every setting must be listed here, also those of other windows, or saving loses it.
+    private AppSettings BuildSettings(string encryptedBiosSetupPassword)
+    {
+        return new AppSettings
         {
             CctkPath = CctkPath,
             StartWithWindows = StartWithWindows,
@@ -493,12 +556,18 @@ public sealed class SettingsViewModel : ObservableObject
             ShowBatteryUsageSection = ShowBatteryUsageSection,
             DashboardWindowBehavior = _settingsService.Current.DashboardWindowBehavior,
             Theme = Theme,
-            ShowWindowsThemeToggle = _settingsService.Current.ShowWindowsThemeToggle,
+            ShowAppsTab = ShowAppsTab,
+            ShowTopDrain = ShowTopDrain,
+            ShowDellControls = ShowDellControls,
+            ShowWindowBehaviorButton = ShowWindowBehaviorButton,
+            ShowWifiProfilesButton = ShowWifiProfilesButton,
+            ShowWindowsThemeToggle = ShowWindowsThemeToggle,
             WindowsThemeAutomationMode = _settingsService.Current.WindowsThemeAutomationMode,
             WindowsThemeWifiRules = _settingsService.Current.WindowsThemeWifiRules,
             LastDellThermalSetting = _settingsService.Current.LastDellThermalSetting,
             EnableScreenDimmer = EnableScreenDimmer,
             ScreenDimmerLevel = _settingsService.Current.ScreenDimmerLevel,
+            ScreenDimmerLastLevel = _settingsService.Current.ScreenDimmerLastLevel,
             ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
             DrainAlertWatts = DrainAlertWatts,
             AppDrainAlertPercent = AppDrainAlertPercent,
@@ -510,16 +579,6 @@ public sealed class SettingsViewModel : ObservableObject
             BatteryRefreshRate = BatteryRefreshRate,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode
         };
-
-        _settingsService.Save(settings);
-        _startupService.SetEnabled(StartWithWindows);
-        StartWithWindows = _startupService.IsEnabled();
-        BiosSetupPassword = string.Empty;
-        HasSavedBiosSetupPassword = !string.IsNullOrWhiteSpace(settings.EncryptedBiosSetupPassword);
-        Status = StartWithWindows == settings.StartWithWindows
-            ? "Saved."
-            : "Saved, but Windows startup registration did not persist.";
-        Saved?.Invoke(this, EventArgs.Empty);
     }
 
     public sealed record DellThermalControlModeOption(DellThermalControlMode Value, string DisplayName)

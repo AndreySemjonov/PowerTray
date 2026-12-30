@@ -12,6 +12,7 @@ public sealed class DimmerViewModel : ObservableObject
         _screenDimmerService = screenDimmerService;
         _screenDimmerService.StateChanged += ScreenDimmerService_StateChanged;
         SetPresetCommand = new RelayCommand(SetPreset);
+        ToggleCommand = new RelayCommand(_screenDimmerService.Toggle);
     }
 
     public bool IsFeatureEnabled => _screenDimmerService.IsFeatureEnabled;
@@ -40,11 +41,19 @@ public sealed class DimmerViewModel : ObservableObject
     }
 
     public ICommand SetPresetCommand { get; }
+    public ICommand ToggleCommand { get; }
+    public string ToggleToolTip => IsDimming ? "Dimmer off. Right-click for presets." : "Dimmer back to its last level. Right-click for presets.";
 
     public void Detach() => _screenDimmerService.StateChanged -= ScreenDimmerService_StateChanged;
 
     private void SetPreset(object? parameter)
     {
+        if (parameter is "Off" && IsDimming)
+        {
+            _screenDimmerService.Toggle(); // Remembers the level.
+            return;
+        }
+
         double level = parameter?.ToString() switch
         {
             "Off" => 0,
@@ -63,6 +72,7 @@ public sealed class DimmerViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsFeatureEnabled));
         OnPropertyChanged(nameof(IsDimming));
+        OnPropertyChanged(nameof(ToggleToolTip));
         OnPropertyChanged(nameof(DimLevel));
         OnPropertyChanged(nameof(DimLevelText));
         OnPropertyChanged(nameof(ExtendBrightnessKeys));

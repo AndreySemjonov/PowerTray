@@ -43,7 +43,7 @@
                         Click="SlowDownButton_Click" />
                 <Button Content="Show"
                         Margin="8,0,0,0"
-                        ToolTip="Open the CPU details page with this app"
+                        ToolTip="Open the Apps tab with this app"
                         Click="ShowButton_Click" />
             </StackPanel>
         </StackPanel>

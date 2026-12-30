@@ -92,7 +92,7 @@ The custom ranges can be changed in Settings.
 
 **Drain alert**: set *Drain alert watts* in Settings to get a notification when the battery drains at least that much on average for 5 minutes, with the busiest CPU process named. It needs background readings while the dashboard is closed, and repeats at most every 30 minutes.
 
-**App alert** (on by default at 20%, *App alert CPU %* in Settings, 0 turns it off): names an app that used at least that much of the whole CPU on average for 10 minutes on battery. It says how much longer the battery would last without the app, and has two buttons: *Slow it down* (Efficiency mode) and *Show* (the details page with that app). It needs background readings while the dashboard is closed, and repeats at most every 2 hours per app.
+**App alert** (on by default at 20%, *App alert CPU %* in Settings, 0 turns it off): names an app that used at least that much of the whole CPU on average for 10 minutes on battery. It says how much longer the battery would last without the app, and has two buttons: *Slow it down* (Efficiency mode) and *Show* (the Apps tab with that app). It needs background readings while the dashboard is closed, and repeats at most every 2 hours per app.
 
 **Summary when plugged in** (on by default): after at least 10 minutes on battery, a notification says how long it was, how much it used, and the top two apps.
 
@@ -104,32 +104,36 @@ The custom ranges can be changed in Settings.
 
 **Charger problem alert** (on by default, *Alert on charger problems* in Settings): PowerTray notifies you when the charger drops out for up to 30 seconds twice within 30 minutes. It also notifies you when, for 10 minutes on the charger, the battery drains at 2 W or more, or charges at under 10 W while below 70%. The 10-minute checks need background readings while the dashboard is closed. It repeats at most every 3 hours.
 
-**Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. Hover the battery health line on the dashboard to see a chart of health over time.
+**Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. Hover the line below the battery time on the Now tab to see a chart of health over time.
 
 ## Dashboard Layout
 
-The dashboard is a compact fixed-size dark window designed to show the key tray-utility information without scrolling:
+Three tabs with a quick bar below them. The window always opens on **Now**.
 
-- Header with app title, Modes flyout, Settings, and window controls
-- Status chips for AC/battery state, power mode, Energy saver state, and current Dell charge mode
-- Battery and CPU summary cards with friendly labels instead of raw `cctk.exe` output
-- Rolling 10-minute chart cards for battery watts and CPU / GPU usage
-- Current / average / minimum / maximum stats in each chart header
-- Battery usage history with power-plan, charge, charge-hold, sleep, missing-data, and Energy saver indicators
-- Windows battery impact data when the helper service or administrator access is available
+- **Now**: battery time left, percentage, watts and health; the app that costs the most battery right now, with a *Slow down* button; and 10-minute charts for battery watts and for CPU, GPU and temperature. Click a chart for its details.
+- **Apps**: which apps use the CPU, the GPU and the battery. See [Apps Tab](#apps-tab).
+- **History**: battery use per day or per part of a day. See [History Tab](#history-tab).
 
-Memory, fan, and raw sensor details are intentionally kept out of the main dashboard so the tray popup stays dense and readable.
+The **quick bar** stays at the bottom of every tab:
 
-## CPU / GPU Details
+- **Power plan**: Power efficiency, Balanced or Performance, one click each. This row is always there.
+- **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets.
+- **Charging** and **Thermal**: the Dell charge mode and thermal profile. They need Dell Command | Configure.
 
-Click the CPU / GPU usage card to open the detailed usage view. It shows which apps used the CPU, and roughly how much battery each one cost:
+The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), dark or light Windows, Wi-Fi profiles, and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
+
+**Hide what you do not use** under *What to show* in Settings: the dimmer, the Dell row, each block of the Now tab, the Apps and History tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
+
+## Apps Tab
+
+The Apps tab shows which apps used the CPU, and roughly how much battery each one cost:
 
 - **Period**: 10 minutes (default), 1, 6 or 24 hours, or 7 days. Beyond 10 minutes the graph shows averages (1 to 5 minutes, or 1 hour for 7 days), and gaps stay empty where nothing was recorded (sleep, or PowerTray closed).
 - **Drag over the CPU graph** to list the apps for exactly that time. Click the graph to go back to the whole period.
 - **Click an app** to draw its CPU use over the total. Click it again to hide the line.
 - **7 d** compares each app with the 7 days before, once those are recorded.
-- **Right-click an app** for Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you turn it off the same way. After a few minutes its row shows CPU use before and since, and a notification sums it up after 10 minutes; the app may also simply have had less to do. *Always use Efficiency mode on battery* remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. Settings lists the remembered apps. It works for your own apps, not for parts of Windows or apps running as administrator.
-- **GPU Apps** follows the same period and selection.
+- **Slow down** turns on Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you click the button again. After a few minutes its row shows CPU use before and since, and a notification sums it up after 10 minutes; the app may also simply have had less to do. Right-click the button or the app for *Always use Efficiency mode on battery*, which remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. Settings lists the remembered apps. It works for your own apps, not for parts of Windows or apps running as administrator.
+- The list has four views. **Apps** is by CPU and estimated battery use. **GPU** follows the same period and selection. **Windows data** is what Windows itself recorded per app; it needs the helper service or administrator access. **Live score** ranks apps by CPU, GPU and battery watts since you last unplugged.
 - **On battery** counts only time without the charger and ranks apps by estimated battery use in Wh. *Screen* appears once PowerTray has learned what the screen of your PC uses. *Other hardware* is the rest of the measured drain: Wi-Fi, idle hardware, and the GPU until PowerTray has learned its watts.
 - **Away** counts only time with the screen off or Windows locked, to find apps that keep running while nobody uses the PC. It fills up from version 0.9.10 on.
 - On battery, a green line names the app whose closing would gain the most time, for example `Close Python (train.py): about +45 min`. It goes by the last 10 minutes. Hover any app to see its own number.
@@ -140,9 +144,9 @@ Longer periods need background readings, otherwise only time with the dashboard 
 
 <img src="assets/CPU_GPU_details.png" alt="CPU and GPU usage details" width="560">
 
-## Battery Usage Details
+## History Tab
 
-Click a battery usage block to open the detailed battery usage view. The selected range stays highlighted, and the lower panel shows Windows battery impact data for that time range when elevated access or the helper service is available. The graph also shows charge, charge-hold, sleep, missing-data, power plan, average watts, and Energy saver periods.
+The History tab opens with the whole day. Click a battery usage block to see only that part: it stays highlighted, and the lower panel shows Windows battery impact data for that time range when elevated access or the helper service is available. The graph also shows charge, charge-hold, sleep, missing-data, power plan, average watts, and Energy saver periods.
 
 The **Days** button switches to one bar per day for the last three months: the battery energy used that day, sleep included, going by the battery percentage. Hover a bar for the details.
 
@@ -154,8 +158,8 @@ The top of the page names the programs and drivers that keep the PC or its scree
 
 ### Background readings
 
-Right-click the tray icon and toggle **Background readings**, or use the circle
-button in the dashboard title bar. The same option is available in Settings.
+Right-click the tray icon and toggle **Background readings**, or use the same
+option in Settings.
 The choice is saved across restarts and defaults to off.
 
 With background readings off, closing the dashboard stops scheduled battery,

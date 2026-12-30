@@ -655,70 +655,42 @@
         <Setter Property="Margin" Value="0,0,5,5" />
     </Style>
 
-    <Style x:Key="SectionTabControlStyle" TargetType="TabControl">
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="0" />
+    <Style x:Key="SliderTrackPartStyle" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="TabControl">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="34" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <TabPanel Grid.Row="0"
-                                  IsItemsHost="True"
-                                  KeyboardNavigation.TabIndex="1"
-                                  Panel.ZIndex="1"
-                                  Margin="0,0,0,6" />
-                        <Border Grid.Row="0"
-                                Height="1"
-                                Background="{DynamicResource PanelBorder}"
-                                VerticalAlignment="Bottom"
-                                Opacity="0.65" />
-                        <ContentPresenter Grid.Row="1"
-                                          ContentSource="SelectedContent"
-                                          KeyboardNavigation.DirectionalNavigation="Contained" />
-                    </Grid>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Background="Transparent">
+                        <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" />
+                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <Style x:Key="SectionTabItemStyle" TargetType="TabItem">
-        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="12,0" />
-        <Setter Property="Margin" Value="0,0,5,0" />
-        <Setter Property="MinHeight" Value="34" />
-        <Setter Property="Height" Value="34" />
+    <Style TargetType="Slider">
+        <Setter Property="Height" Value="24" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="TabItem">
-                    <Grid x:Name="TabRoot" Background="{TemplateBinding Background}">
-                        <ContentPresenter ContentSource="Header"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Margin="{TemplateBinding Padding}" />
-                        <Border x:Name="SelectedUnderline"
-                                Height="3"
-                                Background="Transparent"
-                                CornerRadius="1.5"
-                                VerticalAlignment="Bottom" />
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                            <Setter TargetName="TabRoot" Property="Background" Value="{DynamicResource TabHoverBg}" />
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                            <Setter TargetName="SelectedUnderline" Property="Background" Value="{DynamicResource AccentBrush}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
+                <ControlTemplate TargetType="Slider">
+                    <Track x:Name="PART_Track">
+                        <Track.DecreaseRepeatButton>
+                            <RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource SliderTrackPartStyle}" Background="{DynamicResource AccentBrush}" />
+                        </Track.DecreaseRepeatButton>
+                        <Track.IncreaseRepeatButton>
+                            <RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource SliderTrackPartStyle}" Background="{DynamicResource PanelBorder}" />
+                        </Track.IncreaseRepeatButton>
+                        <Track.Thumb>
+                            <Thumb>
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Ellipse Width="16" Height="16" Fill="{DynamicResource AccentBrush}" />
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
+                        </Track.Thumb>
+                    </Track>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

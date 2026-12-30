@@ -95,6 +95,19 @@ public sealed class ScreenDimmerService : IDisposable
         SaveAndApply();
     }
 
+    public void Toggle()
+    {
+        if (IsDimming)
+        {
+            _settingsService.Current.ScreenDimmerLastLevel = DimLevel;
+            SetDimLevel(0);
+        }
+        else
+        {
+            SetDimLevel(_settingsService.Current.ScreenDimmerLastLevel);
+        }
+    }
+
     public void SetExtendBrightnessKeys(bool value)
     {
         if (_settingsService.Current.ExtendBrightnessKeysWithDimmer == value)

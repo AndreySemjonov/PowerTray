@@ -36,7 +36,6 @@ public sealed class TrayIconManager : IDisposable
         _dimmerWindowFactory = dimmerWindowFactory;
         _windowsThemeSettingsWindowFactory = windowsThemeSettingsWindowFactory;
         _viewModel.OpenSettingsRequested += (_, _) => ShowSettings();
-        _viewModel.OpenDimmerRequested += (_, _) => ShowDimmer();
         _viewModel.OpenWindowsThemeSettingsRequested += (_, _) => ShowWindowsThemeSettings();
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _viewModel.NotificationRequested += ViewModel_NotificationRequested;

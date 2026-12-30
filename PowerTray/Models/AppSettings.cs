@@ -26,7 +26,13 @@ public sealed class AppSettings
     public string EncryptedBiosSetupPassword { get; set; } = string.Empty;
     public bool ShowBatteryWattsTile { get; set; } = true;
     public bool ShowCpuGpuUsageTile { get; set; } = true;
+    // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
+    public bool ShowAppsTab { get; set; } = true;
+    public bool ShowTopDrain { get; set; } = true;
+    public bool ShowDellControls { get; set; } = true;
+    public bool ShowWindowBehaviorButton { get; set; } = true;
+    public bool ShowWifiProfilesButton { get; set; } = true;
     public DashboardWindowBehavior DashboardWindowBehavior { get; set; } = DashboardWindowBehavior.AutoHide;
     public AppTheme Theme { get; set; } = AppTheme.FollowSystem;
     public bool ShowWindowsThemeToggle { get; set; } = true;
@@ -35,6 +41,8 @@ public sealed class AppSettings
     public string LastDellThermalSetting { get; set; } = string.Empty;
     public bool EnableScreenDimmer { get; set; }
     public double ScreenDimmerLevel { get; set; }
+    // What the dimmer button goes back to.
+    public double ScreenDimmerLastLevel { get; set; } = 45;
     public bool ExtendBrightnessKeysWithDimmer { get; set; }
     public int DrainAlertWatts { get; set; }
     public int AppDrainAlertPercent { get; set; } = 20;

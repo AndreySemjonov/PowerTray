@@ -5,7 +5,10 @@ using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-public sealed record UsagePeriod(string Name, TimeSpan Length, TimeSpan Slot);
+public sealed record UsagePeriod(string Name, TimeSpan Length, TimeSpan Slot)
+{
+    public override string ToString() => Name;
+}
 
 // One place in the app list. It stays while its content changes, so a click never lands on a row that was just rebuilt.
 public sealed class AppUsageItem(AppUsageRow row) : ObservableObject
@@ -19,7 +22,15 @@ public sealed class AppUsageItem(AppUsageRow row) : ObservableObject
     }
 }
 
-// The CPU / GPU details page: the chosen period, the part of it selected on the graph, and the apps that ran in it.
+public enum DashboardPage
+{
+    Now,
+    Watts,
+    Apps,
+    History
+}
+
+// The Apps tab: the chosen period, the part of it selected on the graph, and the apps that ran in it.
 public sealed partial class MainViewModel
 {
     private static readonly TimeSpan LongPeriodRefreshInterval = TimeSpan.FromSeconds(10);
@@ -33,6 +44,8 @@ public sealed partial class MainViewModel
     private ICommand? _selectUsageRangeCommand;
     private ICommand? _selectUsageAppCommand;
     private ICommand? _toggleEfficiencyModeCommand;
+    private ICommand? _toggleSlowCommand;
+    private ICommand? _showTopDrainCommand;
     private ICommand? _toggleEfficiencyOnBatteryCommand;
     // Slowed by hand, until the app or PowerTray closes. The remembered ones are in the settings.
     private readonly HashSet<string> _slowedByHand = new(StringComparer.OrdinalIgnoreCase);
@@ -170,6 +183,22 @@ public sealed partial class MainViewModel
         RefreshUsagePeriod();
     });
 
+    // The button of a row. For a remembered app it ends that; the right-click menu sets it.
+    public ICommand ToggleSlowCommand => _toggleSlowCommand ??= new RelayCommand(parameter =>
+    {
+        ICommand command = parameter is AppUsageRow { IsRemembered: true } ? ToggleEfficiencyOnBatteryCommand : ToggleEfficiencyModeCommand;
+        command.Execute(parameter);
+        RefreshTopDrain(DateTimeOffset.Now);
+    });
+
+    public ICommand ShowTopDrainCommand => _showTopDrainCommand ??= new RelayCommand(() =>
+    {
+        if (TopDrain is { } app)
+        {
+            ShowAppUsage(app.Name);
+        }
+    });
+
     public bool IsSlowedOnBattery(string app) => _settingsService.Current.EfficiencyModeAppsOnBattery.Contains(app, StringComparer.OrdinalIgnoreCase);
 
     public bool CanSlowDown(string app) => !_efficiencyMode.IsOn(app) && WhyNotSlowDown(app) is null;
@@ -187,10 +216,11 @@ public sealed partial class MainViewModel
         RefreshUsagePeriod();
     }
 
-    // Opens the details page with the last 10 minutes and this app's line.
+    // Opens the Apps tab with the last 10 minutes and this app's line.
     public void ShowAppUsage(string app)
     {
-        ShowUsageDetails();
+        ShowPage(DashboardPage.Apps);
+        SelectedUsageView = 0;
         SelectedUsagePeriod = UsagePeriods[0];
         _usageSelectionTime = null;
         _selectedUsageApp = app;
@@ -326,7 +356,18 @@ public sealed partial class MainViewModel
     public IReadOnlyList<string> UsageTimeLabels { get; private set; } = [];
     public GraphSelection? UsageSelection { get; private set; }
     public int UsageSlotCount => (int)(SelectedUsagePeriod.Length / SelectedUsagePeriod.Slot);
-    public string UsageListTitle => UsageAwayOnly ? "Busy While Away" : UsageOnBatteryOnly ? "Battery Use (estimate)" : "CPU Drivers";
+    public string UsageStatsText => IsGpuView
+        ? $"Now {GpuNowDetailText}  |  Average {GpuAverageDetailText}  |  Highest {GpuMaxDetailText}  |  Above 50%: {GpuTimeAbove50Text}  |  Recorded: {GpuRecordedDetailText}"
+        : $"Now {CpuNowDetailText}  |  Average {CpuAverageDetailText}  |  Highest {CpuMaxDetailText}  |  Above 50%: {CpuTimeAbove50Text}  |  Recorded: {CpuRecordedDetailText}";
+    public AppUsageRow? TopDrain { get; private set; }
+    public bool HasTopDrain => TopDrain is not null;
+    public bool TopDrainGainsTime => TopDrain?.ExtraTime >= MinExtraTime;
+    public string TopDrainText => TopDrain is not { } app ? "No busy apps now"
+        : TopDrainGainsTime ? $"{app.ExtraTimeText} without {app.Name}"
+        : $"Busiest app: {app.Name}";
+    public string TopDrainDetailText => TopDrain is not { } app ? string.Empty
+        : TopDrainGainsTime ? "If you close it, going by the last 10 minutes"
+        : $"{app.AveragePercent:N1}% CPU over the last 2 minutes";
     public string UsageGpuEmptyText => UsageGpuApps.Count == 0 ? "No GPU use by apps recorded here." : string.Empty;
     public string UsageExtraTimeText { get; private set; } = string.Empty;
     public string UsageRangeText { get; private set; } = string.Empty;
@@ -391,12 +432,13 @@ public sealed partial class MainViewModel
         }
 
         IReadOnlyDictionary<string, TimeSpan> extraTimes = GetExtraTimes(now);
-        KeyValuePair<string, TimeSpan> best = extraTimes.Where(app => !ProcessUsageInfo.IsSystemName(app.Key)).DefaultIfEmpty().MaxBy(app => app.Value);
+        KeyValuePair<string, TimeSpan> best = BestToClose(extraTimes);
         UsageExtraTimeText = best.Value >= MinExtraTime ? $"Close {best.Key}: about +{AppUsageRow.FormatMinutes(best.Value)}" : string.Empty;
         UpdateItems(UsageApps, report.Rows.Select(row => row with
         {
             IsSelected = IsSelectedApp(row.Name),
             IsEfficient = row.IsApp && _efficiencyMode.IsOn(row.Name),
+            IsRemembered = row.IsApp && IsSlowedOnBattery(row.Name),
             Effect = row.IsApp ? GetEffect(row.Name, now) : null,
             ExtraTime = row.IsApp ? extraTimes.GetValueOrDefault(row.Name) : TimeSpan.Zero,
             LastWeek = row.IsApp && lastWeek?.Duration >= MinLastWeek
@@ -414,8 +456,8 @@ public sealed partial class MainViewModel
         foreach (string property in new[]
         {
             nameof(UsageSlotCount), nameof(UsageCpuValues), nameof(UsageGpuValues), nameof(UsageCpuPeaks), nameof(UsageGpuPeaks),
-            nameof(UsageTimeLabels), nameof(UsageSelection), nameof(UsageListTitle), nameof(UsageRangeText), nameof(UsageSummaryText),
-            nameof(UsageAppValues), nameof(UsageGpuEmptyText), nameof(UsageExtraTimeText), nameof(UsageSummaryToolTip)
+            nameof(UsageTimeLabels), nameof(UsageSelection), nameof(UsageRangeText), nameof(UsageSummaryText),
+            nameof(UsageAppValues), nameof(UsageGpuEmptyText), nameof(UsageExtraTimeText), nameof(UsageSummaryToolTip), nameof(UsageStatsText)
         })
         {
             OnPropertyChanged(property);
@@ -453,16 +495,34 @@ public sealed partial class MainViewModel
             : "Background readings are off: only time with the dashboard open is recorded.";
     }
 
-    // The two names on the dashboard card.
-    private void RefreshRecentCpuDrivers(DateTimeOffset now)
+    private static KeyValuePair<string, TimeSpan> BestToClose(IReadOnlyDictionary<string, TimeSpan> extraTimes) =>
+        extraTimes.Where(app => !ProcessUsageInfo.IsSystemName(app.Key)).DefaultIfEmpty().MaxBy(app => app.Value);
+
+    // The line on the Now tab: what to close for more battery time, else the busiest app.
+    private void RefreshTopDrain(DateTimeOffset now)
     {
+        if (!IsNowPageVisible || !IsDashboardVisible || !ShowTopDrain)
+        {
+            return;
+        }
+
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
         DateTimeOffset start = now - CpuDriverRecentWindow;
-        _recentCpuDrivers = AppUsageHistoryService.BuildReport(_processStatsService.UsageHistory.GetSlices(start), start, now, batteryOnly: false, _processStatsService.UsageHistory.DrainModel)
-            .Rows.Where(row => row.IsApp).Take(2).ToArray();
-        OnPropertyChanged(nameof(PrimaryCpuDriverText));
-        OnPropertyChanged(nameof(SecondaryCpuDriverText));
-        OnPropertyChanged(nameof(PrimaryCpuDriverToolTip));
-        OnPropertyChanged(nameof(SecondaryCpuDriverToolTip));
+        AppUsageRow[] apps = AppUsageHistoryService.BuildReport(history.GetSlices(start), start, now, batteryOnly: false, history.DrainModel).Rows.Where(row => row.IsApp).ToArray();
+        KeyValuePair<string, TimeSpan> best = BestToClose(GetExtraTimes(now));
+        AppUsageRow? top = best.Value >= MinExtraTime
+            ? apps.FirstOrDefault(row => row.Name.Equals(best.Key, StringComparison.OrdinalIgnoreCase)) ?? new AppUsageRow(best.Key, 0, 0, TimeSpan.Zero, 0, 0, 0, true)
+            : apps.FirstOrDefault(row => row.AveragePercent >= 1);
+        TopDrain = top is null ? null : top with
+        {
+            ExtraTime = best.Value >= MinExtraTime ? best.Value : TimeSpan.Zero,
+            IsEfficient = _efficiencyMode.IsOn(top.Name),
+            IsRemembered = IsSlowedOnBattery(top.Name)
+        };
+        foreach (string property in new[] { nameof(TopDrain), nameof(HasTopDrain), nameof(TopDrainGainsTime), nameof(TopDrainText), nameof(TopDrainDetailText) })
+        {
+            OnPropertyChanged(property);
+        }
     }
 
     private IReadOnlyDictionary<string, TimeSpan> GetExtraTimes(DateTimeOffset now)

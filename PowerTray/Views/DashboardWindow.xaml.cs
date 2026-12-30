@@ -51,7 +51,7 @@ public partial class DashboardWindow : Window
 
     private void ApplyDashboardWindowHeight()
     {
-        double targetHeight = Math.Clamp(_viewModel.DashboardWindowHeight, MinHeight, MaxHeight);
+        double targetHeight = Math.Clamp(_viewModel.DashboardWindowHeight, MinHeight, Math.Max(MinHeight, Math.Min(MaxHeight, SystemParameters.WorkArea.Height - 24))); // The quick bar stays on small screens too.
         if (Math.Abs(Height - targetHeight) < 0.5)
         {
             return;
@@ -115,25 +115,9 @@ public partial class DashboardWindow : Window
         DragMove();
     }
 
-    private void MinimizeButton_Click(object sender, RoutedEventArgs e)
-    {
-        WindowState = WindowState.Normal;
-        Close();
-    }
-
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
-    private void ModesButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (ModesButton.ContextMenu is null)
-        {
-            return;
-        }
-
-        OpenContextMenu(ModesButton);
-    }
-
-    private void ChargeModeButton_Click(object sender, RoutedEventArgs e)
+    private void ContextMenuButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement element || element.ContextMenu is null)
         {
@@ -143,39 +127,19 @@ public partial class DashboardWindow : Window
         OpenContextMenu(element);
     }
 
-    private void PowerButton_Click(object sender, RoutedEventArgs e)
+    // Keeps an auto-hiding window open while the right-click menu is.
+    private void ContextMenu_Opening(object sender, ContextMenuEventArgs e)
     {
-        if (PowerButton.ContextMenu is null)
-        {
-            return;
-        }
-
-        OpenContextMenu(PowerButton);
-    }
-
-    private void AboutButton_Click(object sender, RoutedEventArgs e)
-    {
-        var window = new AboutWindow
-        {
-            Owner = this
-        };
-        window.ShowDialog();
-    }
-
-    private void DashboardBehaviorButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement element || element.ContextMenu is null)
-        {
-            return;
-        }
-
-        OpenContextMenu(element);
+        e.Handled = true;
+        OpenContextMenu((FrameworkElement)sender);
     }
 
     private void UsageApp_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         e.Handled = true;
-        if (sender is not FrameworkElement { DataContext: AppUsageItem { Row: { IsApp: true } app } } element || element.ContextMenu is null)
+        object? data = (sender as FrameworkElement)?.DataContext;
+        AppUsageRow? app = data as AppUsageRow ?? (data as AppUsageItem)?.Row;
+        if (app is not { CanSlow: true } || sender is not FrameworkElement { ContextMenu: not null } element)
         {
             return;
         }

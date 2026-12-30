@@ -100,6 +100,14 @@ internal static class Program
             Console.WriteLine($"{(behaviorPreserved ? "PASS" : "FAIL")} opacity updates preserve click-through and non-activation styles");
             if (!behaviorPreserved) failures++;
 
+            service.SetDimLevel(10);
+            service.Toggle();
+            bool off = !service.IsDimming;
+            service.Toggle();
+            bool toggled = off && service.DimLevel == 10 && settings.Current.ScreenDimmerLastLevel == 10;
+            Console.WriteLine($"{(toggled ? "PASS" : "FAIL")} the dimmer button goes back to the last level");
+            if (!toggled) failures++;
+
             settings.Current.ScreenDimmerLevel = 0;
             service.ApplySettings();
             bool closed = overlays.All(window => !window.IsVisible);

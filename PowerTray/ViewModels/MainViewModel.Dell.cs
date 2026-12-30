@@ -28,8 +28,7 @@ public sealed partial class MainViewModel
             if (SetProperty(ref _dellThermalSetting, value))
             {
                 OnPropertyChanged(nameof(DellThermalProfileText));
-                OnPropertyChanged(nameof(ThermalModeText));
-                OnPropertyChanged(nameof(DellThermalProfileToolTip));
+                OnPropertyChanged(nameof(DellThermalButtonToolTip));
                 OnPropertyChanged(nameof(OptimizedThermalProfileMenuText));
                 OnPropertyChanged(nameof(CoolThermalProfileMenuText));
                 OnPropertyChanged(nameof(QuietThermalProfileMenuText));
@@ -478,12 +477,11 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsDellThermalManualVisible));
         OnPropertyChanged(nameof(IsDellThermalSyncVisible));
         OnPropertyChanged(nameof(DellThermalProfileText));
-        OnPropertyChanged(nameof(DellThermalProfileToolTip));
+        OnPropertyChanged(nameof(DellThermalButtonToolTip));
         OnPropertyChanged(nameof(OptimizedThermalProfileMenuText));
         OnPropertyChanged(nameof(CoolThermalProfileMenuText));
         OnPropertyChanged(nameof(QuietThermalProfileMenuText));
         OnPropertyChanged(nameof(UltraPerformanceThermalProfileMenuText));
-        NotifyDashboardWindowSizeChanged();
     }
 
     private string FormatFriendlyChargeMode(string raw)

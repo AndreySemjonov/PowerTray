@@ -77,6 +77,7 @@ internal static class Program
 #pragma warning restore CS0618
             SetBusy(false);
             viewModel.IsDashboardVisible = false;
+            Check("the dashboard always opens on the Now tab", viewModel.IsNowPageVisible && !viewModel.IsUsageDetailsVisible);
             Check("pause releases sensor connection and GPU samples", Field(provider, "_computer") is null && Field(processes, "_previousGpuSamples") is null);
             Check("pause clears battery activity baseline", Field(history, "_lastRecordTime") is null);
             Check("deliberate pause is marked as missing data instead of sleep", PausedGapIsMissing());
@@ -95,6 +96,14 @@ internal static class Program
             Check("without edits the Wi-Fi window follows rules saved elsewhere", wifi.WifiRules.Any(rule => rule.Ssid == "saved elsewhere"));
             wifi.Detach();
             settings.Current.WindowsThemeWifiRules.Clear();
+
+            Check("saving from Settings keeps every setting", SettingsSurviveSave());
+            settings.Current.ShowAppsTab = settings.Current.ShowTopDrain = settings.Current.EnableScreenDimmer = false;
+            viewModel.ShowUsageDetailsCommand.Execute(null);
+            double fullHeight = viewModel.DashboardWindowHeight;
+            viewModel.ReloadSettings();
+            Check("hiding the open tab goes back to Now", !viewModel.ShowAppsTab && viewModel.IsNowPageVisible && viewModel.DashboardWindowHeight < fullHeight);
+            settings.Current.ShowAppsTab = settings.Current.ShowTopDrain = true;
 
             // Saving from Settings uses the same live timer configuration.
             SetBusy(true);
@@ -125,6 +134,39 @@ internal static class Program
 
     private static object? Field(object target, string name) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target);
     private static void SetField(object target, string name, object value) => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
+
+    // Gives every simple setting another value than its default, then lets the Settings window build what it would save.
+    private static bool SettingsSurviveSave()
+    {
+        var service = new SettingsService(Path.Combine(LogService.AppDataRoot, "all-settings.json"));
+        foreach (PropertyInfo property in typeof(AppSettings).GetProperties())
+        {
+            object? changed = property.GetValue(service.Current) switch
+            {
+                bool value => !value,
+                int value => value + 1,
+                double value => value + 1,
+                string value => value + "x",
+                Enum value => Enum.GetValues(value.GetType()).Cast<object>().First(other => !other.Equals(value)),
+                _ => null
+            };
+            if (changed is not null)
+            {
+                property.SetValue(service.Current, changed);
+            }
+        }
+
+        service.Current.EnableScreenDimmer = service.Current.ExtendBrightnessKeysWithDimmer = true; // The second needs the first.
+        service.Current.StartWithWindows = false; // Read from Windows, not from the file.
+        var window = new SettingsViewModel(service, new StartupService());
+        AppSettings saved = (AppSettings)typeof(SettingsViewModel).GetMethod("BuildSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [service.Current.EncryptedBiosSetupPassword])!;
+        saved.StartWithWindows = false;
+        string[] lost = typeof(AppSettings).GetProperties()
+            .Where(property => JsonSerializer.Serialize(property.GetValue(saved)) != JsonSerializer.Serialize(property.GetValue(service.Current)))
+            .Select(property => property.Name).ToArray();
+        Console.WriteLine(lost.Length == 0 ? "All settings kept." : "Lost: " + string.Join(", ", lost));
+        return lost.Length == 0;
+    }
 
     private static bool BatteryReportIsParsed()
     {

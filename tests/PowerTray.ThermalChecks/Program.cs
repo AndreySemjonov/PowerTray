@@ -237,6 +237,10 @@ AppUsageReport half = AppUsageHistoryService.BuildReport(slices, minute0, minute
 Expect("a selection counts only its part of a minute", half.Rows[0].Name == "A" && Math.Abs(half.Rows[0].AveragePercent - (30 * 60 + 5 * 30) / 90d) < 0.01 && half.Duration == TimeSpan.FromSeconds(90));
 AppUsageReport onBattery = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: true, DrainModel.Empty);
 Expect("battery view splits the measured drain", onBattery.Rows[0].Name == "B" && Math.Abs(onBattery.Rows[0].WattHours - 0.6) < 0.001 && Math.Abs(onBattery.Rows.Sum(r => r.WattHours) - 1) < 0.001 && Math.Abs(onBattery.Rows[^1].WattHours - 0.2) < 0.001);
+var slowRow = new AppUsageRow("Editor", 1, 1, TimeSpan.Zero, 1, 1, 1, true);
+Expect("slow button text follows the app", slowRow is { CanSlow: true, SlowText: "Slow down" } && (slowRow with { IsEfficient = true }).SlowText == "Slowed" &&
+    (slowRow with { IsRemembered = true }).SlowText == "Slow on battery");
+Expect("no slow button for Windows itself or for rows that are no app", !(slowRow with { Name = "Desktop Window Manager" }).CanSlow && !(slowRow with { IsApp = false }).CanSlow);
 Expect("no battery time gives an empty list", AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(1), batteryOnly: true, DrainModel.Empty).Rows.Count == 0);
 SensorSample?[] slots = AppUsageHistoryService.BuildSlots([slices[0], Slice(180, 60, true, 1, 1, 0)], minute0, TimeSpan.FromSeconds(30), 8);
 Expect("graph slots: averages, names and empty gaps", slots.Select(s => s?.CpuUsagePercent).SequenceEqual(new double?[] { 40, 40, null, null, null, null, 2, 2 }) && slots[0]!.TopCpuProcessName == "A");

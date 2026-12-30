@@ -26,7 +26,15 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     // CPU use before and since the app was slowed down; null until there is enough to compare.
     public SlowdownEffect? Effect { get; init; }
 
-    public string NameText => IsEfficient ? $"{Name} (eco)" : Name;
+    // Always in Efficiency mode on battery.
+    public bool IsRemembered { get; init; }
+    public bool CanSlow => IsApp && !ProcessUsageInfo.IsSystemName(Name);
+    public string SlowText => IsRemembered ? "Slow on battery" : IsEfficient ? "Slowed" : "Slow down";
+    public string SlowLabel => $"{SlowText}: {Name}";
+    public string SlowToolTip => IsRemembered ? "Runs in Efficiency mode whenever the laptop is on battery. Click to stop that."
+        : IsEfficient ? "Runs in Efficiency mode. Click for normal speed."
+        : "Runs the app in Efficiency mode to save battery, until it closes or PowerTray closes. Right-click to do this always on battery.";
+    public string ExtraTimeText => ExtraTime >= TimeSpan.FromMinutes(1) ? $"+{FormatMinutes(ExtraTime)}" : string.Empty;
 
     public string CpuText => Note is not null ? Note
         : Effect is not null ? $"Eco: {Effect.CpuText}"

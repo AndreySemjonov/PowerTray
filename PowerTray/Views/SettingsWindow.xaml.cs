@@ -14,6 +14,8 @@ public partial class SettingsWindow : Window
         viewModel.Saved += (_, _) => Close();
     }
 
+    private void AboutButton_Click(object sender, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();
+
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
     private void BiosSetupPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
