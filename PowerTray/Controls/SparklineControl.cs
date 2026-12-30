@@ -39,6 +39,15 @@ public sealed class SparklineControl : FrameworkElement
         DependencyProperty.Register(nameof(Maximum), typeof(double), typeof(SparklineControl),
             new FrameworkPropertyMetadata(100d, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    // A dashed line: values above it are too high.
+    public static readonly DependencyProperty LimitProperty =
+        DependencyProperty.Register(nameof(Limit), typeof(double?), typeof(SparklineControl),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty StrokeThicknessProperty =
+        DependencyProperty.Register(nameof(StrokeThickness), typeof(double), typeof(SparklineControl),
+            new FrameworkPropertyMetadata(2d, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public IEnumerable<double?> Values
     {
         get => (IEnumerable<double?>)GetValue(ValuesProperty);
@@ -76,6 +85,18 @@ public sealed class SparklineControl : FrameworkElement
         set => SetValue(MaximumProperty, value);
     }
 
+    public double? Limit
+    {
+        get => (double?)GetValue(LimitProperty);
+        set => SetValue(LimitProperty, value);
+    }
+
+    public double StrokeThickness
+    {
+        get => (double)GetValue(StrokeThicknessProperty);
+        set => SetValue(StrokeThicknessProperty, value);
+    }
+
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
@@ -83,6 +104,12 @@ public sealed class SparklineControl : FrameworkElement
         double width = Math.Max(1, ActualWidth);
         MediaBrush gridBrush = ResourceBrush("PanelBorder", MediaColor.FromArgb(80, 88, 92, 98), 0.75);
         drawingContext.DrawLine(new MediaPen(gridBrush, 1), new WindowsPoint(0, bottom), new WindowsPoint(width, bottom));
+
+        if (Limit is { } limit && limit > Minimum && limit <= Maximum)
+        {
+            double y = bottom - (limit - Minimum) / (Maximum - Minimum) * (bottom - TopPadding);
+            drawingContext.DrawLine(new MediaPen(ResourceBrush("TitleCloseHover", MediaColor.FromRgb(196, 43, 28)), 1) { DashStyle = DashStyles.Dash }, new WindowsPoint(0, y), new WindowsPoint(width, y));
+        }
 
         (double[] values, double[] positions) = Visible(Values);
         if (values.Length < 2 || Maximum <= Minimum)
@@ -101,7 +128,7 @@ public sealed class SparklineControl : FrameworkElement
             drawingContext.DrawGeometry(CreateAreaBrush(Fill, line, bottom), null, areaGeometry);
         }
 
-        drawingContext.DrawGeometry(null, CreateCurvePen(Stroke), geometry);
+        drawingContext.DrawGeometry(null, CreateCurvePen(Stroke, StrokeThickness), geometry);
 
         (WindowsPoint Point, double Value) highest = points.MaxBy(point => point.Value);
         (WindowsPoint Point, double Value) lowest = points.MinBy(point => point.Value);
@@ -207,8 +234,8 @@ public sealed class SparklineControl : FrameworkElement
         return geometry;
     }
 
-    private static MediaPen CreateCurvePen(MediaBrush stroke) =>
-        new(stroke, 2)
+    private static MediaPen CreateCurvePen(MediaBrush stroke, double thickness) =>
+        new(stroke, thickness)
         {
             StartLineCap = PenLineCap.Round,
             EndLineCap = PenLineCap.Round,

@@ -296,13 +296,18 @@ public sealed class AppUsageHistoryService
             TopGpuProcessName = TopApp(slot.MaxBy(part => part.Slice.GpuPercent ?? 0).Slice.AppGpuSeconds)
         }).ToArray();
 
+    // The reading that covers a moment. Apps are read less often than the sensors, so the newest moments still belong to the last reading.
+    public static UsageSlice? FindSlice(IEnumerable<UsageSlice> slices, DateTimeOffset at) => slices
+        .Where(slice => slice.Start <= at.AddSeconds(2) && slice.Start.AddSeconds(slice.Seconds) >= at.AddSeconds(-10))
+        .MinBy(slice => Math.Abs((slice.Start.AddSeconds(slice.Seconds / 2) - at).TotalSeconds));
+
     // CPU use of one app in the same slots.
     public static double?[] BuildAppSlots(IEnumerable<UsageSlice> slices, DateTimeOffset start, TimeSpan slotLength, int count, string app) =>
         SplitIntoSlots(slices, start, slotLength, count).Select(slot => slot is null
             ? (double?)null
             : slot.Sum(part => part.Slice.AppCpuSeconds.GetValueOrDefault(app) / part.Slice.Seconds * part.Seconds) / slot.Sum(part => part.Seconds)).ToArray();
 
-    private static string? TopApp(Dictionary<string, double>? apps) =>
+    public static string? TopApp(Dictionary<string, double>? apps) =>
         apps?.Where(app => app.Key != OtherName).DefaultIfEmpty().MaxBy(app => app.Value).Key;
 
     private static List<(UsageSlice Slice, double Seconds)>?[] SplitIntoSlots(IEnumerable<UsageSlice> slices, DateTimeOffset start, TimeSpan slotLength, int count)

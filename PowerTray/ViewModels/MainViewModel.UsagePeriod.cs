@@ -483,6 +483,7 @@ public sealed partial class MainViewModel
             RunningCount = row.IsApp ? processes[row.Name].Count() : 0,
             MemoryBytes = processes[row.Name].Sum(process => process.MemoryBytes),
             Origin = processes[row.Name].Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty,
+            FileName = row.IsApp ? _processStatsService.FindFileNames(row.Name) : string.Empty,
             IsMeasured = costs.GetValueOrDefault(row.Name).IsMeasured,
             IsEfficient = row.IsApp && _efficiencyMode.IsOn(row.Name),
             IsRemembered = row.IsApp && IsSlowedOnBattery(row.Name),

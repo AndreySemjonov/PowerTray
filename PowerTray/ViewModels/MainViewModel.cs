@@ -15,7 +15,7 @@ public sealed partial class MainViewModel : ObservableObject
     // They follow the fixed heights in DashboardWindow.xaml, margins included.
     // 2 more than the page needs: screen scaling rounds each height up, and that would show a scrollbar.
     private const double NowBaseHeight = 106;
-    private const double NowAppsHeight = 180;
+    private const double NowAppsHeight = 207;
     private const double NowLanesHeight = 248;
     private const double NowChartHeight = NowLanesHeight + 42;
     private const double QuickBarHeight = 53;

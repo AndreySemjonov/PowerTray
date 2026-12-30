@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -20,7 +21,8 @@ public sealed class ProcessStatsService
     private long _previousTotalTicks;
     private long _previousInterruptTicks;
     private InstanceDataCollection? _previousGpuSamples;
-    private readonly Dictionary<string, string> _friendlyNameCache = new(StringComparer.OrdinalIgnoreCase);
+    // File name to shown name. The window reads it while the next reading adds to it.
+    private readonly ConcurrentDictionary<string, string> _friendlyNameCache = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _previousSample = DateTimeOffset.Now;
     private DateTimeOffset _lastEnergySave = DateTimeOffset.MinValue;
     private EnergyHistoryState _energyState = new();
@@ -199,6 +201,12 @@ public sealed class ProcessStatsService
         .ToArray();
 
     public IReadOnlySet<string> RunningNames => _previousProcesses.Values.Select(process => process.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    // The program files seen so far behind a name in the lists, also when they do not run any more.
+    public string FindFileNames(string name) => string.Join(", ", _friendlyNameCache
+        .Where(pair => pair.Value.Equals(name, StringComparison.OrdinalIgnoreCase))
+        .Select(pair => $"{pair.Key}.exe")
+        .Order(StringComparer.OrdinalIgnoreCase));
 
     public string? FindName(int processId) => _previousProcesses.TryGetValue(processId, out ProcessCpuSnapshot process) ? process.Name : null;
 
@@ -512,14 +520,14 @@ public sealed class ProcessStatsService
 
     private string GetFriendlyProcessName(string rawName, int processId)
     {
-        if (TryGetKnownProcessName(rawName, out string friendlyName))
-        {
-            return friendlyName;
-        }
-
         if (_friendlyNameCache.TryGetValue(rawName, out string? cached))
         {
             return cached;
+        }
+
+        if (TryGetKnownProcessName(rawName, out string friendlyName))
+        {
+            return _friendlyNameCache[rawName] = friendlyName;
         }
 
         if (TryGetVersionName(processId) is not { } versionName)

@@ -10,6 +10,10 @@ public sealed partial class MainViewModel
 {
     private const string WattsLane = "Watts", CpuLane = "CPU", GpuLane = "GPU", TemperatureLane = "Temperature";
     private const int ShownNowApps = 5;
+    private const int TrendSlots = 30;
+    public const string RestName = "Everything else";
+    // shortcut: about where Intel laptop CPUs slow themselves down, read the limit of the CPU if others need it.
+    private const double HotCelsius = 95;
     private const double SmallLaneHeight = 42;
     // Half a minute of the ten.
     private const double PointerReach = 0.05;
@@ -94,9 +98,13 @@ public sealed partial class MainViewModel
             if (!isSameReading)
             {
                 RefreshNowLanes();
+                RefreshNowApps(DateTimeOffset.Now);
             }
         }
     }
+
+    // The time of the reading below the pointer.
+    private DateTimeOffset? NowMoment => NearestReading(GraphPositions, _nowPointer) is { } index && index < _samples.Count ? _samples[index].Timestamp : null;
 
     // Null when there is no reading close to it.
     public static int? NearestReading(IReadOnlyList<double> positions, double? pointer)
@@ -143,18 +151,18 @@ public sealed partial class MainViewModel
         NowLane[] lanes = new[]
         {
             Lane(settings.ShowCpuGpuUsageTile, CpuLane, "CPU", CpuGraphValues, "%", "N0", 25),
-            Lane(settings.ShowTemperatureLane, TemperatureLane, "Temperature", TemperatureGraphValues, " °C", "N0", 20),
+            Lane(settings.ShowTemperatureLane, TemperatureLane, "Temperature", TemperatureGraphValues, " °C", "N0", 70, HotCelsius),
             Lane(settings.ShowBatteryWattsTile, WattsLane, !IsWattsLaneOfBattery ? "CPU power" : Battery.IsPluggedIn ? "Charging" : "Battery", watts, " W", "N1", 10),
             Lane(settings.ShowGpuLane, GpuLane, "GPU", GpuGraphValues, "%", "N0", 25)
         }.OfType<NowLane>().ToArray();
         bool isAnyLarge = lanes.Any(lane => lane.IsLarge);
         UpdateItems(NowLanes, lanes.Select(lane => lane with { Height = LaneHeight(lanes.Length, isAnyLarge, lane.IsLarge) }));
-        NowMomentText = moment is { } at && at < _samples.Count ? DescribeMoment(at) : string.Empty;
+        NowMomentText = NowMoment is { } at ? DescribeMoment(at) : string.Empty;
         OnPropertyChanged(nameof(HasNowLanes));
         OnPropertyChanged(nameof(NowMomentText));
 
         // The smallest range keeps noise from looking like a peak. Lanes without readings are left out, but not while the first ones are still coming.
-        NowLane? Lane(bool isShown, string kind, string name, IReadOnlyList<double?> values, string unit, string format, double smallestRange)
+        NowLane? Lane(bool isShown, string kind, string name, IReadOnlyList<double?> values, string unit, string format, double smallestRange, double? limit = null)
         {
             double[] known = values.OfType<double>().ToArray();
             if (!isShown || (known.Length == 0 && (_samples.Count > 0 || NowLanes.All(item => item.Row.Kind != kind))))
@@ -163,34 +171,35 @@ public sealed partial class MainViewModel
             }
 
             double lowest = known.DefaultIfEmpty().Min();
-            double minimum = kind == TemperatureLane ? lowest : Math.Min(0, lowest);
+            // A fixed scale: with the lowest reading at the bottom, 78 °C would look like nothing.
+            double minimum = Math.Min(kind == TemperatureLane ? 30 : 0, lowest);
             double? shown = moment is { } index ? values.ElementAtOrDefault(index) : values.LastOrDefault(value => value.HasValue);
-            return new NowLane(kind, name, shown is { } number ? number.ToString(format) + unit : "--",
+            bool isOverLimit = shown >= limit;
+            return new NowLane(kind, isOverLimit ? "Too hot" : name, shown is { } number ? number.ToString(format) + unit : "--",
                 AverageOverTime(values, _sampleSeconds) is { } average ? $"avg {average.ToString(format)}{Environment.NewLine}max {known.Max().ToString(format)}" : string.Empty,
-                values, minimum, Math.Max(minimum + smallestRange, known.DefaultIfEmpty().Max()), 0, kind == _largeLane);
+                values, minimum, Math.Max(minimum + smallestRange, known.DefaultIfEmpty().Max()), 0, kind == _largeLane, limit, isOverLimit);
         }
     }
 
-    // Apps are read less often than the sensors, so the name comes from the closest reading that has one.
-    private string DescribeMoment(int index)
+    // The same reading as the list of apps, so both name the same app.
+    private string DescribeMoment(DateTimeOffset at)
     {
-        string? app = _samples.Select((sample, i) => (sample.TopCpuProcessName, Distance: Math.Abs(i - index)))
-            .Where(item => item.TopCpuProcessName is not null && item.Distance <= 3)
-            .OrderBy(item => item.Distance)
-            .FirstOrDefault().TopCpuProcessName;
-        return $"{_samples[index].Timestamp:HH:mm:ss}{(app is null ? "" : $", busiest: {app}")}";
+        UsageSlice? slice = AppUsageHistoryService.FindSlice(_processStatsService.UsageHistory.GetSlices(DateTimeOffset.Now - AppUsageHistoryService.RecentPeriod), at);
+        return $"{at:HH:mm:ss}{(AppUsageHistoryService.TopApp(slice?.AppCpuSeconds) is { } app ? $", busiest: {app}" : "")}";
     }
 
     public ObservableCollection<RowItem<AppUsageRow>> NowApps { get; } = [];
     public string NowAppsTitle { get; private set; } = string.Empty;
     public string NowAppsHint { get; private set; } = string.Empty;
     public string NowAppsCostHeader { get; private set; } = string.Empty;
+    // The middle of every slot of the small lines.
+    public IReadOnlyList<double> NowTrendPositions { get; } = Enumerable.Range(0, TrendSlots).Select(i => (i + 0.5) / TrendSlots).ToArray();
 
     public ICommand ShowNowAppCommand => _showNowAppCommand ??= new RelayCommand(parameter =>
     {
         if (parameter is string app)
         {
-            ShowAppUsage(app);
+            ShowUsage(UsagePeriods[0], app == RestName ? null : app);
         }
     });
 
@@ -201,26 +210,55 @@ public sealed partial class MainViewModel
             return;
         }
 
-        IReadOnlyDictionary<string, AppCost> costs = GetAppCosts(now);
-        TimeSpan window = costs.Count > 0 ? AppUsageHistoryService.RecentPeriod : CpuDriverRecentWindow;
         AppUsageHistoryService history = _processStatsService.UsageHistory;
-        AppUsageReport report = AppUsageHistoryService.BuildReport(history.GetSlices(now - window), now - window, now, batteryOnly: false, history.DrainModel, allApps: true);
-        UpdateItems(NowApps, SelectNowApps(report.Rows, costs).Select(row => row with
+        DateTimeOffset tenMinutesAgo = now - AppUsageHistoryService.RecentPeriod;
+        IReadOnlyList<UsageSlice> recent = history.GetSlices(tenMinutesAgo);
+        DateTimeOffset? moment = _lesson is null ? NowMoment : null;
+        UsageSlice? momentSlice = moment is { } at ? AppUsageHistoryService.FindSlice(recent, at) : null;
+        // At one moment only who was busy counts, not what closing it gains now.
+        IReadOnlyDictionary<string, AppCost> costs = moment is null ? GetAppCosts(now) : new Dictionary<string, AppCost>();
+        TimeSpan window = costs.Count > 0 ? AppUsageHistoryService.RecentPeriod : CpuDriverRecentWindow;
+        DateTimeOffset start = now - window, end = now;
+        if (moment is not null)
         {
-            WattsOnBattery = Battery.IsPluggedIn ? costs.GetValueOrDefault(row.Name).Watts : 0,
-            IsMeasured = costs.GetValueOrDefault(row.Name).IsMeasured,
-            RunningCount = _processStatsService.Processes[row.Name].Count(),
-            MemoryBytes = _processStatsService.Processes[row.Name].Sum(process => process.MemoryBytes),
-            Origin = _processStatsService.Processes[row.Name].Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty,
-            IsEfficient = _efficiencyMode.IsOn(row.Name),
-            IsRemembered = IsSlowedOnBattery(row.Name)
+            (start, end) = momentSlice is null ? (now, now) : (momentSlice.Start, momentSlice.Start.AddSeconds(momentSlice.Seconds));
+        }
+
+        AppUsageReport report = AppUsageHistoryService.BuildReport(recent, start, end, batteryOnly: false, history.DrainModel, allApps: true);
+        double total = report.Rows.Sum(row => row.AveragePercent);
+        AppUsageRow[] shown = AddTheRest(SelectNowApps(report.Rows, costs), total).ToArray();
+        TimeSpan slot = AppUsageHistoryService.RecentPeriod / TrendSlots;
+        double?[][] trends = shown.Where(row => row.IsApp).Select(row => AppUsageHistoryService.BuildAppSlots(recent, tenMinutesAgo, slot, TrendSlots, row.Name)).ToArray();
+        SensorSample?[] whole = AppUsageHistoryService.BuildSlots(recent, tenMinutesAgo, slot, TrendSlots);
+        double?[] restTrend = whole.Select((sample, i) => sample is null ? (double?)null : Math.Max(0, sample.CpuUsagePercent - trends.Sum(trend => trend[i] ?? 0))).ToArray();
+        UpdateItems(NowApps, shown.Select((row, i) =>
+        {
+            AppProcess[] running = _processStatsService.Processes[row.Name].ToArray();
+            bool isEnded = row.CanSlow && running.Length == 0;
+            return row with
+            {
+                WattsOnBattery = Battery.IsPluggedIn ? costs.GetValueOrDefault(row.Name).Watts : 0,
+                IsMeasured = costs.GetValueOrDefault(row.Name).IsMeasured,
+                RunningCount = running.Length,
+                IsEnded = isEnded,
+                // Nothing left to close.
+                ExtraTime = isEnded ? TimeSpan.Zero : row.ExtraTime,
+                MemoryBytes = running.Sum(process => process.MemoryBytes),
+                Origin = running.Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty,
+                FileName = _processStatsService.FindFileNames(row.Name),
+                Trend = row.IsApp ? trends[i] : restTrend,
+                IsEfficient = _efficiencyMode.IsOn(row.Name),
+                IsRemembered = IsSlowedOnBattery(row.Name)
+            };
         }));
+        string period = moment is null ? $"{window.TotalMinutes:N0} min average" : $"{moment:HH:mm:ss}, {momentSlice?.Seconds ?? 0:N0} s average";
         NowAppsTitle = _lesson is { } lesson ? $"Learning this PC: {AppUsageRow.FormatMinutes(lesson.Left(now) + TimeSpan.FromMinutes(1))} left. Leave it alone."
-            : NowApps.Count == 0 ? "No busy apps now"
-            : costs.Count == 0 ? "Busiest apps now" : "Busiest apps, last 10 min";
-        NowAppsHint = costs.Count == 0 ? RemainingWattHours > 0 ? $"Battery cost: {history.DrainModel.LearningText}" : NowAppsTitle
-            : Battery.IsPluggedIn ? "What the apps of the last 10 minutes would cost on battery"
-            : "Most battery use in the last 10 minutes, and the time you gain by closing it";
+            : NowApps.Count > 0 ? $"{period}: {total:N0}%"
+            : moment is null ? "No busy apps now" : $"No busy apps at {moment:HH:mm:ss}";
+        NowAppsHint = moment is not null ? "The CPU use of all apps at this moment. Apps are read about every 5 seconds, so it can differ a little from the chart."
+            : costs.Count == 0 ? $"CPU use of all apps{(RemainingWattHours > 0 ? $". Battery cost: {history.DrainModel.LearningText}" : "")}"
+            : Battery.IsPluggedIn ? "CPU use of all apps in the last 10 minutes, and what they would cost on battery"
+            : "CPU use of all apps in the last 10 minutes. First the ones that use the most battery, with the time you gain by closing them";
         NowAppsCostHeader = NowApps.Count == 0 || costs.Count == 0 ? "" : Battery.IsPluggedIn ? "On battery" : "You gain";
         OnPropertyChanged(nameof(NowAppsTitle));
         OnPropertyChanged(nameof(NowAppsHint));
@@ -238,4 +276,16 @@ public sealed partial class MainViewModel
             .ThenByDescending(row => row.AveragePercent)
             .Take(ShownNowApps)
             .ToArray();
+
+    // One more row for all other CPU use, so the numbers shown add up to the total.
+    public static IReadOnlyList<AppUsageRow> AddTheRest(IReadOnlyList<AppUsageRow> shown, double total)
+    {
+        double rest = Whole(total) - shown.Sum(row => Whole(row.AveragePercent));
+        return shown.Count == 0 || rest < 1 ? shown : [.. shown, new AppUsageRow(RestName, rest, 0, TimeSpan.Zero, 0, 0, 0, false)
+        {
+            Note = "Less busy apps, parts of Windows, and programs that started and ended between two readings. Click for the longer list."
+        }];
+
+        static double Whole(double percent) => Math.Round(percent, MidpointRounding.AwayFromZero);
+    }
 }

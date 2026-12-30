@@ -160,6 +160,9 @@
                 <Setter Property="Padding" Value="4,0" />
                 <Setter Property="FontSize" Value="11" />
                 <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsEnded}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding IsEfficient}" Value="True">
                         <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
                         <Setter Property="BorderBrush" Value="{DynamicResource GoodAccentBrush}" />
@@ -269,9 +272,11 @@
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Row.Name}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
-                                                    <TextBlock x:Name="LaneValue" Text="{Binding Row.ValueText}" Foreground="{DynamicResource AccentBrush}" FontSize="17" FontWeight="SemiBold" />
+                                                    <Border x:Name="LaneValueBox" HorizontalAlignment="Left" CornerRadius="4">
+                                                        <TextBlock x:Name="LaneValue" Text="{Binding Row.ValueText}" Foreground="{DynamicResource AccentBrush}" FontSize="17" FontWeight="SemiBold" />
+                                                    </Border>
                                                 </StackPanel>
-                                                <controls:SparklineControl x:Name="LaneChart" Grid.Column="1" Margin="0,2" Values="{Binding Row.Values}" Minimum="{Binding Row.Minimum}" Maximum="{Binding Row.Maximum}" Positions="{Binding DataContext.GraphPositions, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource CpuGraphFill}" />
+                                                <controls:SparklineControl x:Name="LaneChart" Grid.Column="1" Margin="0,2" Values="{Binding Row.Values}" Minimum="{Binding Row.Minimum}" Maximum="{Binding Row.Maximum}" Limit="{Binding Row.Limit}" Positions="{Binding DataContext.GraphPositions, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource CpuGraphFill}" />
                                                 <TextBlock Grid.Column="2" Text="{Binding Row.StatsText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextAlignment="Right" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
@@ -294,6 +299,11 @@
                                             <Setter TargetName="LaneValue" Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
                                             <Setter TargetName="LaneChart" Property="Stroke" Value="{DynamicResource ThermalAccentBrush}" />
                                             <Setter TargetName="LaneChart" Property="Fill" Value="{DynamicResource ThermalGraphFill}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Row.IsOverLimit}" Value="True">
+                                            <Setter TargetName="LaneValueBox" Property="Background" Value="{DynamicResource TitleCloseHover}" />
+                                            <Setter TargetName="LaneValueBox" Property="Padding" Value="5,0" />
+                                            <Setter TargetName="LaneValue" Property="Foreground" Value="White" />
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
@@ -345,11 +355,11 @@
                     </Grid>
                 </Border>
 
-                <Border Style="{StaticResource CardStyle}" Height="172" Padding="14,8,12,6" Margin="0,0,0,8" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
+                <Border Style="{StaticResource CardStyle}" Height="199" Padding="14,8,12,6" Margin="0,0,0,8" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
                     <StackPanel>
                         <DockPanel Height="21">
                             <!-- The same widths as in a row. -->
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,114,0">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,110,0">
                                 <StackPanel.Style>
                                     <Style TargetType="StackPanel">
                                         <Style.Triggers>
@@ -359,9 +369,10 @@
                                         </Style.Triggers>
                                     </Style>
                                 </StackPanel.Style>
-                                <TextBlock Text="CPU" Width="44" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
-                                <TextBlock Text="Memory" Width="70" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
-                                <TextBlock Text="{Binding NowAppsCostHeader}" Width="116" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                <TextBlock Text="CPU" Width="40" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                <TextBlock Text="Memory" Width="58" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                <TextBlock Text="10 min" Width="66" Padding="12,0,0,0" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                <TextBlock Text="{Binding NowAppsCostHeader}" Width="112" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
                             </StackPanel>
                             <TextBlock Text="{Binding NowAppsTitle}" ToolTip="{Binding NowAppsHint}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
                             <TextBlock Visibility="{Binding IsLessonVisible, Converter={StaticResource Vis}}" FontSize="11" Margin="10,0,0,0" ToolTip="On battery: PowerTray learns the watts of this PC in 15 minutes instead of 2 hours. It changes the screen brightness and the CPU load by itself, so leave the PC alone.">
@@ -373,7 +384,7 @@
                                 <DataTemplate>
                                     <DockPanel Height="27">
                                         <!-- The column stays, also for rows without a button. -->
-                                        <Grid DockPanel.Dock="Right" Width="114">
+                                        <Grid DockPanel.Dock="Right" Width="110">
                                             <Button DataContext="{Binding Row}" Style="{StaticResource SlowButtonStyle}" Height="24" MinHeight="24" HorizontalAlignment="Right" ContextMenuOpening="UsageApp_ContextMenuOpening" Command="{Binding DataContext.ToggleSlowCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
                                                 <Button.ContextMenu>
                                                     <ContextMenu />
@@ -393,16 +404,26 @@
                                                                 <Grid Background="Transparent">
                                                                     <Grid.ColumnDefinitions>
                                                                         <ColumnDefinition Width="*" />
-                                                                        <ColumnDefinition Width="44" />
-                                                                        <ColumnDefinition Width="70" />
-                                                                        <ColumnDefinition Width="116" />
+                                                                        <ColumnDefinition Width="40" />
+                                                                        <ColumnDefinition Width="58" />
+                                                                        <ColumnDefinition Width="66" />
+                                                                        <ColumnDefinition Width="112" />
                                                                     </Grid.ColumnDefinitions>
                                                                     <TextBlock x:Name="AppName" Text="{Binding Row.Name}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                                     <TextBlock Grid.Column="1" Text="{Binding Row.AveragePercent, StringFormat={}{0:N0}%}" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                                                     <TextBlock Grid.Column="2" Text="{Binding Row.MemoryText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                                    <TextBlock Grid.Column="3" Text="{Binding Row.ExtraTimeText}" Style="{StaticResource AppCostStyle}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                                    <!-- Without battery costs the line gets their space too. -->
+                                                                    <controls:SparklineControl x:Name="Trend" Grid.Column="3" Margin="12,3,0,3" StrokeThickness="1.5" Values="{Binding Row.Trend}" Maximum="{Binding Row.TrendMaximum}" Positions="{Binding DataContext.NowTrendPositions, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Stroke="{DynamicResource AccentBrush}" />
+                                                                    <TextBlock Grid.Column="4" Text="{Binding Row.ExtraTimeText}" Style="{StaticResource AppCostStyle}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                                                 </Grid>
                                                                 <ControlTemplate.Triggers>
+                                                                    <DataTrigger Binding="{Binding DataContext.NowAppsCostHeader, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="">
+                                                                        <Setter TargetName="Trend" Property="Grid.ColumnSpan" Value="2" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Row.IsApp}" Value="False">
+                                                                        <Setter TargetName="AppName" Property="FontWeight" Value="Normal" />
+                                                                        <Setter TargetName="AppName" Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                                                    </DataTrigger>
                                                                     <Trigger Property="IsMouseOver" Value="True">
                                                                         <Setter TargetName="AppName" Property="Foreground" Value="{DynamicResource AccentBrush}" />
                                                                     </Trigger>
