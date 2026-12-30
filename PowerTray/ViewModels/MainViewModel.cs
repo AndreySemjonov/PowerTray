@@ -164,6 +164,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(IsUsageDetailsVisible));
         OnPropertyChanged(nameof(IsBatteryWattsDetailsVisible));
         OnPropertyChanged(nameof(IsBatteryUsageDetailsVisible));
+        OnPropertyChanged(nameof(IsSystemPageVisible));
         NotifyBatteryWattsDetailMetricsChanged();
         if (!IsDashboardVisible)
         {
@@ -183,6 +184,10 @@ public sealed partial class MainViewModel : ObservableObject
                     _ = SelectWholeDayAsync();
                 }
 
+                break;
+            case DashboardPage.System:
+                NotifySystemChanged();
+                _ = RefreshSystemAsync();
                 break;
             default:
                 RefreshGraphBindingsFromSamples();
@@ -1033,7 +1038,7 @@ public sealed partial class MainViewModel : ObservableObject
         NotifyDashboardSectionVisibilityChanged();
         OnPropertyChanged(nameof(CctkStatusText));
         OnPropertyChanged(nameof(FooterStatusText));
-        if ((_page == DashboardPage.History && !ShowHistoryTab) || (_page == DashboardPage.Apps && !ShowAppsTab))
+        if ((_page == DashboardPage.History && !ShowHistoryTab) || (_page == DashboardPage.Apps && !ShowAppsTab) || (_page == DashboardPage.System && !ShowSystemTab))
         {
             ShowPage(DashboardPage.Live);
         }
@@ -1338,6 +1343,10 @@ public sealed partial class MainViewModel : ObservableObject
 
             _ = RefreshKeepsAwakeAsync();
             RefreshWindowsListIfShown();
+            if (snapshot.ProcessStats is not null)
+            {
+                _ = RefreshSystemAsync();
+            }
 
             uiWatch.Stop();
             LogRefreshTiming(snapshot.Timing, uiWatch.Elapsed.TotalMilliseconds, dashboardVisible);
@@ -1627,7 +1636,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         foreach (string property in new[]
         {
-            nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
+            nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowSystemTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
             nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
             nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn)
         })

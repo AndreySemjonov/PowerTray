@@ -112,6 +112,12 @@ internal static class Program
             viewModel.ReloadSettings();
             Check("hiding the open tab goes back to Live", !viewModel.ShowAppsTab && viewModel.IsLivePageVisible);
             settings.Current.ShowAppsTab = settings.Current.ShowTopDrain = true;
+            viewModel.ShowSystemCommand.Execute(null);
+            bool wasOnSystem = viewModel.IsSystemPageVisible;
+            settings.Current.ShowSystemTab = false;
+            viewModel.ReloadSettings();
+            Check("hiding the System tab goes back to Live too", wasOnSystem && !viewModel.IsSystemPageVisible && viewModel.IsLivePageVisible);
+            settings.Current.ShowSystemTab = true;
 
             void Keep(string app, double watts, bool byItself) => typeof(MainViewModel).GetMethod("KeepMeasurement", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, [new AppTestResult(app, DateTime.Today, "", watts, byItself)]);
             Keep("A", 1, true);

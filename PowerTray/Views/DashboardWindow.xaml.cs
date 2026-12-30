@@ -189,6 +189,33 @@ public partial class DashboardWindow : Window
         }
     }
 
+    private async void SwitchSystemRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedSystemRow?.Row is not { } row)
+        {
+            return;
+        }
+
+        // Also while Windows asks for an administrator.
+        _keepsOpen = true;
+        try
+        {
+            if (row.Action != "Stop" || System.Windows.MessageBox.Show(this, $"Stop the service {row.Name}?\n\nWhat needs it stops working until it starts again.", "PowerTray", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK)
+            {
+                await _viewModel.SwitchSystemRowAsync(row);
+            }
+        }
+        catch (Exception ex)
+        {
+            Services.LogService.Error(ex, $"Could not switch {row.Name}.");
+            System.Windows.MessageBox.Show(this, ex.Message, "PowerTray", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _keepsOpen = false;
+        }
+    }
+
     private void OpenContextMenu(FrameworkElement owner)
     {
         if (owner.ContextMenu is null)

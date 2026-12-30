@@ -1,0 +1,288 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Input;
+using Microsoft.Win32;
+using PowerTray.Models;
+using PowerTray.Services;
+
+namespace PowerTray.ViewModels;
+
+// The System tab: what starts with Windows, services, connections, and what this PC is made of.
+public sealed partial class MainViewModel
+{
+    private SystemView _systemView;
+    private string _systemFilter = string.Empty;
+    private SystemColumn? _systemSort;
+    private bool _isSystemSortAscending;
+    private bool _isReadingSystem;
+    private IReadOnlyList<SystemRow> _systemRows = [];
+    private RowItem<SystemRow>? _selectedSystemRow;
+    private ICommand? _showSystemCommand;
+    private ICommand? _sortSystemCommand;
+    private ICommand? _openInWindowsCommand;
+
+    public bool ShowSystemTab => _settingsService.Current.ShowSystemTab;
+    public bool IsSystemPageVisible => _page == DashboardPage.System;
+    public ObservableCollection<RowItem<SystemRow>> SystemItems { get; } = [];
+    public IReadOnlyDictionary<string, string> SystemHeaders { get; private set; } = Enum.GetNames<SystemColumn>().ToDictionary(name => name, _ => string.Empty);
+    public IReadOnlyList<LiveFact> ComputerFacts { get; private set; } = [];
+    public string SystemText { get; private set; } = string.Empty;
+    public bool IsComputerView => _systemView == SystemView.Computer;
+    public bool IsSystemListVisible => !IsComputerView;
+    // Connections have nothing to switch.
+    public bool HasSystemActions => _systemView is SystemView.Startup or SystemView.Services;
+    public bool CanSwitchSelected => SelectedSystemRow?.Row.Action.Length > 0;
+    public string SwitchSelectedText => SelectedSystemRow?.Row is { Action.Length: > 0 } row ? row.Action : _systemView == SystemView.Startup ? "Turn off" : "Stop";
+    public string SwitchSelectedToolTip => _systemView == SystemView.Startup
+        ? "From the next sign-in on. Apps for everyone and from the Store can only be switched in Windows settings."
+        : "Windows asks for an administrator. Some services cannot be stopped or started.";
+    public string OpenInWindowsText => _systemView == SystemView.Startup ? "Windows settings" : "Windows services";
+
+    public int SystemViewIndex
+    {
+        get => (int)_systemView;
+        set
+        {
+            if (value < 0 || value == (int)_systemView)
+            {
+                return;
+            }
+
+            _systemView = (SystemView)value;
+            _systemSort = null;
+            _systemRows = [];
+            SystemItems.Clear();
+            SystemText = string.Empty;
+            NotifySystemChanged();
+            _ = RefreshSystemAsync();
+        }
+    }
+
+    public string SystemFilter
+    {
+        get => _systemFilter;
+        set
+        {
+            if (SetProperty(ref _systemFilter, value))
+            {
+                ArrangeSystemRows();
+            }
+        }
+    }
+
+    public RowItem<SystemRow>? SelectedSystemRow
+    {
+        get => _selectedSystemRow;
+        set
+        {
+            if (SetProperty(ref _selectedSystemRow, value))
+            {
+                NotifySystemSelectionChanged();
+            }
+        }
+    }
+
+    public ICommand ShowSystemCommand => _showSystemCommand ??= new RelayCommand(() => ShowPage(DashboardPage.System));
+
+    // The same column again turns the order around; the third time it is the first order again.
+    public ICommand SortSystemCommand => _sortSystemCommand ??= new RelayCommand(parameter =>
+    {
+        if (!Enum.TryParse(parameter as string, out SystemColumn column))
+        {
+            return;
+        }
+
+        // The third column holds numbers: the highest first.
+        bool startsAscending = column != SystemColumn.Third;
+        if (_systemSort != column)
+        {
+            (_systemSort, _isSystemSortAscending) = (column, startsAscending);
+        }
+        else if (_isSystemSortAscending == startsAscending)
+        {
+            _isSystemSortAscending = !startsAscending;
+        }
+        else
+        {
+            _systemSort = null;
+        }
+
+        ArrangeSystemRows();
+    });
+
+    public ICommand OpenInWindowsCommand => _openInWindowsCommand ??= new RelayCommand(() =>
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(_systemView == SystemView.Startup ? "ms-settings:startupapps" : "services.msc") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) // Also when the administrator question is answered with No.
+        {
+            StatusMessage = ex.Message;
+        }
+    });
+
+    // Switches a startup app, or starts or stops a service. The window asks first where that can hurt.
+    public async Task SwitchSystemRowAsync(SystemRow row)
+    {
+        if (row.Action.Length == 0)
+        {
+            return;
+        }
+
+        if (_systemView == SystemView.Startup)
+        {
+            if (StartupApps.ReadAll().FirstOrDefault(app => app.CanSwitch && app.IsOn == row.IsOn && KeyOf(app) == row.Key) is { } app)
+            {
+                StartupApps.Switch(Registry.CurrentUser, app, !app.IsOn);
+                LogService.Info($"Startup app {app.Name} turned {(app.IsOn ? "off" : "on")}.");
+            }
+        }
+        // It may have changed since the list was read.
+        else if (WindowsServices.ReadAll().FirstOrDefault(service => service.Id == row.Key) is { } service && (row.IsOn ? service.CanStop : service.CanStart)
+            && await WindowsServices.SwitchAsync(service, start: !row.IsOn) is { } problem)
+        {
+            Notify($"{service.Name}: {problem}");
+        }
+
+        await RefreshSystemAsync();
+    }
+
+    private async Task RefreshSystemAsync()
+    {
+        if (!IsSystemPageVisible || !IsDashboardVisible || _isReadingSystem)
+        {
+            return;
+        }
+
+        _isReadingSystem = true;
+        SystemView view = _systemView;
+        try
+        {
+            if (view == SystemView.Computer)
+            {
+                SystemMemoryInfo memory = Memory;
+                BatteryHealthInfo battery = Battery.BatteryHealth;
+                ComputerFacts = await Task.Run(() => ComputerInfo.Read(memory, battery));
+                OnPropertyChanged(nameof(ComputerFacts));
+            }
+            else
+            {
+                IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
+                (IReadOnlyList<SystemRow> rows, string text) = await Task.Run(() => view switch
+                {
+                    SystemView.Startup => ReadStartup(usage),
+                    SystemView.Services => ReadServices(usage),
+                    _ => ReadConnections(usage)
+                });
+                if (view == _systemView)
+                {
+                    _systemRows = rows;
+                    SystemText = text;
+                    ArrangeSystemRows();
+                    OnPropertyChanged(nameof(SystemText));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(ex, $"Could not read the {view} list.");
+            SystemText = ex.Message;
+            OnPropertyChanged(nameof(SystemText));
+        }
+        finally
+        {
+            _isReadingSystem = false;
+        }
+
+        if (view != _systemView)
+        {
+            await RefreshSystemAsync();
+        }
+    }
+
+    private static string KeyOf(StartupApp app) => $"{app.IsForEveryone} {app.ApprovedKey} {app.ValueName}";
+
+    private (IReadOnlyList<SystemRow>, string) ReadStartup(IReadOnlyList<ProcessUsageInfo> usage)
+    {
+        ILookup<string, double> cpu = usage.Where(process => process.Started != default).ToLookup(process => process.Name, process => process.CpuPercent, StringComparer.OrdinalIgnoreCase);
+        SystemRow[] rows = StartupApps.ReadAll()
+            .OrderByDescending(app => app.IsOn).ThenBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(app => new SystemRow(KeyOf(app), app.Name, Path.GetFileName(app.Path), app.Source, app.IsForEveryone ? "Everyone" : "You",
+                _processStatsService.FindName(Path.GetFileNameWithoutExtension(app.Path)) is { } name && cpu.Contains(name) ? CpuText(cpu[name].Sum()) : string.Empty, app.IsOn ? "On" : "Off", app.IsOn)
+            {
+                Icon = app.Path.Length > 0 ? _icons.FindFile(app.Path) : null,
+                Action = !app.CanSwitch ? string.Empty : app.IsOn ? "Turn off" : "Turn on"
+            }).ToArray();
+        return (rows, $"{rows.Count(row => row.IsOn)} of {rows.Length} start when you sign in");
+    }
+
+    private static (IReadOnlyList<SystemRow>, string) ReadServices(IReadOnlyList<ProcessUsageInfo> usage)
+    {
+        IReadOnlyDictionary<int, ProcessUsageInfo> processes = ByProcessId(usage);
+        SystemRow[] rows = WindowsServices.ReadAll()
+            .OrderByDescending(service => service.IsRunning).ThenBy(service => service.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(service => new SystemRow(service.Id, service.Name, service.Id == service.Name ? string.Empty : service.Id, service.Start, service.ProcessId > 0 ? service.ProcessId.ToString() : string.Empty,
+                processes.TryGetValue(service.ProcessId, out ProcessUsageInfo? process) ? CpuText(process.CpuPercent) : string.Empty, service.StateText, service.IsRunning)
+            {
+                Action = service.CanStop ? "Stop" : service.CanStart ? "Start" : string.Empty
+            }).ToArray();
+        return (rows, $"{rows.Count(row => row.IsOn)} of {rows.Length} are running");
+    }
+
+    private (IReadOnlyList<SystemRow>, string) ReadConnections(IReadOnlyList<ProcessUsageInfo> usage)
+    {
+        IReadOnlyDictionary<int, ProcessUsageInfo> processes = ByProcessId(usage);
+        (TcpConnection Connection, SystemRow Row)[] rows = TcpConnections.ReadAll()
+            .Select(connection =>
+            {
+                string name = processes.TryGetValue(connection.ProcessId, out ProcessUsageInfo? process) ? process.Name : connection.ProcessId == 4 ? "System" : "Unknown";
+                string place = connection.IsWaiting ? System.Net.IPAddress.IsLoopback(connection.Local.Address) ? "Only this PC" : "Any" : TcpConnections.PlaceOf(connection.Remote.Address);
+                return (connection, new SystemRow($"{connection.ProcessId} {connection.Local} {connection.Remote}", name, $"PID {connection.ProcessId}", connection.IsWaiting ? string.Empty : connection.Remote.ToString(), place,
+                    connection.Local.Port.ToString(), connection.StateText, connection.IsConnected) { Icon = _icons.Find(name) });
+            })
+            // Two sockets can wait at the same address.
+            .DistinctBy(item => item.Item2.Key)
+            .OrderBy(item => item.connection.IsWaiting).ThenBy(item => item.Item2.Second == "This PC").ThenBy(item => item.Item2.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(item => item.Item2.First, StringComparer.Ordinal)
+            .ToArray();
+        return (rows.Select(item => item.Row).ToArray(), $"{rows.Count(item => item.Row.Second == "Internet")} to the internet, {rows.Count(item => item.Connection.IsWaiting)} waiting for others");
+    }
+
+    // What ended since the last reading has no start time, and its number can belong to another one by now.
+    private static IReadOnlyDictionary<int, ProcessUsageInfo> ByProcessId(IReadOnlyList<ProcessUsageInfo> usage) =>
+        usage.Where(process => process.Started != default).ToDictionary(process => process.ProcessId);
+
+    private static string CpuText(double percent) => percent >= 0.05 ? $"{percent:N1}%" : "0%";
+
+    private void ArrangeSystemRows()
+    {
+        SyncItems(SystemItems, SystemRows.Arrange(_systemRows, SystemFilter, _systemSort, _isSystemSortAscending), row => row.Key);
+        NotifySystemChanged();
+    }
+
+    private void NotifySystemChanged()
+    {
+        string[] names = _systemView switch
+        {
+            SystemView.Startup => ["Name", "From", "For", "CPU now", "Status"],
+            SystemView.Services => ["Name", "Starts", "PID", "CPU now", "Status"],
+            _ => ["App", "Other side", "Where", "Port here", "Status"]
+        };
+        SystemHeaders = Enum.GetValues<SystemColumn>().ToDictionary(column => column.ToString(), column => names[(int)column] + (column != _systemSort ? "" : _isSystemSortAscending ? " ↑" : " ↓"));
+        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(OpenInWindowsText) })
+        {
+            OnPropertyChanged(property);
+        }
+
+        NotifySystemSelectionChanged();
+    }
+
+    private void NotifySystemSelectionChanged()
+    {
+        foreach (string property in new[] { nameof(CanSwitchSelected), nameof(SwitchSelectedText), nameof(SwitchSelectedToolTip) })
+        {
+            OnPropertyChanged(property);
+        }
+    }
+}

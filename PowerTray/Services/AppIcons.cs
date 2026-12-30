@@ -16,6 +16,8 @@ public sealed class AppIcons
 
     public ImageSource? Find(string name) => _byName.GetValueOrDefault(name);
 
+    public ImageSource? FindFile(string path) => _byPath.GetOrAdd(path, Read);
+
     // Reads the missing ones in the background: the first time these are hundreds of files.
     public async Task<bool> LoadAsync(IEnumerable<(string Name, int ProcessId)> apps)
     {

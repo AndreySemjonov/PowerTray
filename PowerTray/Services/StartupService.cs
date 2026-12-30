@@ -56,7 +56,7 @@ public sealed class StartupService
     }
 
     private static bool IsDisabledValue(object? value) =>
-        value is byte[] bytes && bytes.Length > 0 && bytes[0] == 3;
+        StartupApps.IsOff(value);
 
     private static void SetStartupApprovedEnabled()
     {

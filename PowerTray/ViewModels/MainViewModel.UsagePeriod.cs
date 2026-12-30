@@ -27,7 +27,8 @@ public enum DashboardPage
     Live,
     Watts,
     Apps,
-    History
+    History,
+    System
 }
 
 // The Apps tab: the chosen period, the part of it selected on the graph, and the apps that ran in it.

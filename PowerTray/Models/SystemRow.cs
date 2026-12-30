@@ -1,0 +1,67 @@
+using System.Globalization;
+using System.Windows.Media;
+
+namespace PowerTray.Models;
+
+// The list on the System tab.
+public enum SystemView
+{
+    Startup,
+    Services,
+    Connections,
+    Computer
+}
+
+public enum SystemColumn
+{
+    Name,
+    First,
+    Second,
+    Third,
+    Status
+}
+
+// One line of a list on the System tab: a startup app, a service or a connection. What the middle columns mean depends on the list.
+public sealed record SystemRow(string Key, string Name, string Detail, string First, string Second, string Third, string Status, bool IsOn)
+{
+    public ImageSource? Icon { get; init; }
+    // What the button does with it, empty when PowerTray cannot change it.
+    public string Action { get; init; } = string.Empty;
+
+    // For screen readers.
+    public string Label => string.Join(", ", new[] { Name, Detail, First, Second, Third, Status }.Where(text => text.Length > 0));
+}
+
+public static class SystemRows
+{
+    // Without a column in the order they come.
+    public static IReadOnlyList<SystemRow> Arrange(IEnumerable<SystemRow> rows, string filter, SystemColumn? sort, bool isAscending)
+    {
+        filter = filter.Trim();
+        IEnumerable<SystemRow> shown = rows.Where(row => row.Label.Contains(filter, StringComparison.CurrentCultureIgnoreCase));
+        if (sort is not { } column)
+        {
+            return shown.ToArray();
+        }
+
+        IEnumerable<(SystemRow Row, string Text, double? Number)> cells = shown.Select(row =>
+        {
+            string text = column switch
+            {
+                SystemColumn.Name => row.Name,
+                SystemColumn.First => row.First,
+                SystemColumn.Second => row.Second,
+                SystemColumn.Third => row.Third,
+                _ => row.Status
+            };
+            return (row, text, double.TryParse(text.TrimEnd('%'), NumberStyles.Float, CultureInfo.CurrentCulture, out double number) ? number : (double?)null);
+        });
+        // Empty cells stay at the end in both directions.
+        var filledFirst = cells.OrderBy(cell => cell.Text.Length == 0);
+        return (isAscending
+                ? filledFirst.ThenBy(cell => cell.Number).ThenBy(cell => cell.Text, StringComparer.CurrentCultureIgnoreCase)
+                : filledFirst.ThenByDescending(cell => cell.Number).ThenByDescending(cell => cell.Text, StringComparer.CurrentCultureIgnoreCase))
+            .ThenBy(cell => cell.Row.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(cell => cell.Row).ToArray();
+    }
+}

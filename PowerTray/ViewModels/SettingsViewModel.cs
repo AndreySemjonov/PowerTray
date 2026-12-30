@@ -48,6 +48,7 @@ public sealed class SettingsViewModel : ObservableObject
     private AppTheme _theme;
     private bool _enableScreenDimmer;
     private bool _showAppsTab;
+    private bool _showSystemTab;
     private bool _showTopDrain;
     private bool _showSaveBattery;
     private bool _showDellControls;
@@ -112,6 +113,7 @@ public sealed class SettingsViewModel : ObservableObject
         _showDiskColumn = settings.ShowDiskColumn;
         _showBatteryUsageSection = settings.ShowBatteryUsageSection;
         _showAppsTab = settings.ShowAppsTab;
+        _showSystemTab = settings.ShowSystemTab;
         _showTopDrain = settings.ShowTopDrain;
         _showSaveBattery = settings.ShowSaveBattery;
         _showDellControls = settings.ShowDellControls;
@@ -409,6 +411,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _showAppsTab;
         set => SetProperty(ref _showAppsTab, value);
+    }
+
+    public bool ShowSystemTab
+    {
+        get => _showSystemTab;
+        set => SetProperty(ref _showSystemTab, value);
     }
 
     public bool ShowTopDrain
@@ -715,6 +723,7 @@ public sealed class SettingsViewModel : ObservableObject
             DashboardWindowBehavior = _settingsService.Current.DashboardWindowBehavior,
             Theme = Theme,
             ShowAppsTab = ShowAppsTab,
+            ShowSystemTab = ShowSystemTab,
             ShowTopDrain = ShowTopDrain,
             ShowSaveBattery = ShowSaveBattery,
             ShowDellControls = ShowDellControls,

@@ -512,6 +512,71 @@ Expect("network: a new adapter or one that starts counting again makes no jump, 
 var interfaces = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().ToLookup(adapter => adapter.Name);
 Expect("network: names and bytes are those .NET tells", DiskAndNetwork.ReadAdapters().Values.All(adapter => interfaces[adapter.Name].Any(same => Math.Abs(same.GetIPStatistics().BytesReceived - adapter.Received) < 50_000_000)));
 
+// Startup apps, in a registry key and a folder of their own.
+string startupKey = $@"Software\PowerTrayChecks-{Guid.NewGuid():N}", startupFolder = Path.Combine(Path.GetTempPath(), $"powertray-startup-{Guid.NewGuid():N}");
+const string runPath = @"Software\Microsoft\Windows\CurrentVersion\Run", approvedPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
+Directory.CreateDirectory(startupFolder);
+using (Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(startupKey))
+{
+    try
+    {
+        using (Microsoft.Win32.RegistryKey run = root.CreateSubKey(runPath), approved = root.CreateSubKey(approvedPath + "Run"))
+        {
+            run.SetValue("Chat", @"""C:\Program Files\Chat\chat.exe"" --token secret");
+            run.SetValue("Mail", @"C:\Program Files\Mail\mail.exe /background");
+            run.SetValue("Old", "old.exe");
+            approved.SetValue("Mail", new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            approved.SetValue("Old", new byte[] { 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+        }
+
+        File.WriteAllText(Path.Combine(startupFolder, "Notes.lnk"), "");
+        File.WriteAllText(Path.Combine(startupFolder, "desktop.ini"), "");
+        StartupApp[] Read() => StartupApps.Read(root, startupFolder, isForEveryone: false).OrderBy(app => app.Name).ToArray();
+        Expect("startup apps: from the registry and the folder, on unless switched off, and without what follows the program", Read().Select(app => (app.Name, Path.GetFileName(app.Path), app.IsOn)).SequenceEqual([("Chat", "chat.exe", true), ("Mail", "mail.exe", true), ("Notes", "Notes.lnk", true), ("Old", "old.exe", false)])
+            && Read().All(app => app.CanSwitch && !app.Path.Contains("secret")));
+        StartupApps.Switch(root, Read()[0], false);
+        StartupApps.Switch(root, Read()[2], false);
+        StartupApps.Switch(root, Read()[3], true);
+        Expect("startup apps: switched like Task Manager does it, and only that one", Read().Select(app => app.IsOn).SequenceEqual([false, true, false, true]) && root.OpenSubKey(approvedPath + "Run")!.GetValue("Chat") is byte[] { Length: 12 } off && off[0] == 3 && BitConverter.ToInt64(off, 4) > 0);
+        Expect("startup apps: those for everyone are left to Windows", StartupApps.Read(root, startupFolder, isForEveryone: true).All(app => !app.CanSwitch));
+    }
+    finally
+    {
+        Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(startupKey);
+        Directory.Delete(startupFolder, true);
+    }
+}
+
+IReadOnlyList<WindowsServiceInfo> services = WindowsServices.ReadAll();
+Expect("services: all with their state, start and process", services.Count > 50 && services.Single(service => service.Id == "RpcSs") is { IsRunning: true, ProcessId: > 0, Start: "Automatic", CanStop: false, CanStart: false });
+Expect("services: only running or stopped ones can be switched, never disabled ones", new WindowsServiceInfo("A", "A", 1, "When needed", 0, false) is { CanStart: true, CanStop: false } && !new WindowsServiceInfo("A", "A", 1, "Disabled", 0, false).CanStart && new WindowsServiceInfo("A", "A", 4, "Automatic", 5, true) is { CanStart: false, CanStop: true } && !new WindowsServiceInfo("A", "A", 3, "", 5, true).CanStop);
+Expect("services: a name with spaces stays one word of the command", WindowsServices.BuildCommand("My Service & more", start: false).ArgumentList.SequenceEqual(["stop", "My Service & more"]));
+using (var command = System.Diagnostics.Process.Start(WindowsServices.BuildCommand("PowerTrayNoSuchService", start: false))!)
+{
+    const int noSuchService = 1060;
+    Expect("services: the command tells what went wrong", command.WaitForExit(10000) && command.ExitCode == noSuchService);
+}
+
+foreach (System.Net.IPAddress address in new[] { System.Net.IPAddress.Loopback, System.Net.IPAddress.IPv6Loopback })
+{
+    using var listener = new System.Net.Sockets.TcpListener(address, 0);
+    listener.Start();
+    var here = (System.Net.IPEndPoint)listener.LocalEndpoint;
+    using var client = new System.Net.Sockets.TcpClient(address.AddressFamily);
+    client.Connect(here);
+    TcpConnection[] own = TcpConnections.ReadAll().Where(connection => connection.ProcessId == Environment.ProcessId).ToArray();
+    Expect($"connections: both sides and the waiting one, {address.AddressFamily}", own.Any(connection => connection.IsWaiting && connection.Local.Equals(here)) && own.Any(connection => connection.IsConnected && connection.Remote.Equals(here) && connection.Local.Equals(client.Client.LocalEndPoint)));
+}
+
+string[] Places(params string[] addresses) => addresses.Select(address => TcpConnections.PlaceOf(System.Net.IPAddress.Parse(address))).ToArray();
+Expect("connections: where the other side is", Places("127.0.0.1", "::1").All(place => place == "This PC") && Places("10.1.2.3", "172.16.0.1", "192.168.1.5", "169.254.1.1", "100.100.1.1", "fe80::1", "fd00::1").All(place => place == "Local network") && Places("8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1").All(place => place == "Internet"));
+SystemRow Line(string name, string first, string third) => new(name, name, "", first, "", third, "", false);
+SystemRow[] lines = [Line("b", "10.0.0.2", ""), Line("a", "", $"{9.5:N1}%"), Line("c", "10.0.0.1", $"{10.2:N1}%")];
+string Order(SystemColumn? column, bool isAscending = true, string filter = "") => string.Concat(SystemRows.Arrange(lines, filter, column, isAscending).Select(row => row.Name));
+Expect("system lists: numbers sort as numbers, empty cells stay last, no column keeps the order", Order(null) == "bac" && Order(SystemColumn.Name) == "abc" && Order(SystemColumn.Name, false) == "cba" && Order(SystemColumn.Third) == "acb" && Order(SystemColumn.Third, false) == "cab" && Order(SystemColumn.First) == "cba" && Order(null, filter: " 10.0") == "bc");
+Expect("this PC: Windows 11 by its build, and no empty lines", ComputerInfo.WindowsName("Windows 10 Pro", 26100, "24H2", "1") == "Windows 11 Pro 24H2 (26100.1)" && ComputerInfo.WindowsName("Windows 10 Pro", 19045, "22H2", "") == "Windows 10 Pro 22H2 (19045)" && ComputerInfo.Date("10/05/2026") == new DateTime(2026, 10, 5).ToString("d")
+    && ComputerInfo.Read(new SystemMemoryInfo(), new BatteryHealthInfo()).Any(fact => fact.Name == "Processor"));
+
 SensorSample[] Power(Func<int, double> cpu, Func<int, double?> watts) => Enumerable.Range(0, 40).Select(i => new SensorSample { CpuUsagePercent = cpu(i), CpuPackagePowerWatts = watts(i) }).ToArray();
 Expect("CPU watts: learned from the power reading of the CPU", Math.Abs(CpuWatts.PerPercent(Power(i => i, i => 4 + 0.3 * i)) ?? 0) is > 0.299 and < 0.301);
 Expect("CPU watts: nothing without a change in load, without power readings, or when they do not fit", CpuWatts.PerPercent(Power(_ => 5, i => i)) is null && CpuWatts.PerPercent(Power(i => i, _ => null)) is null && CpuWatts.PerPercent(Power(i => i, i => 40 - i)) is null);

@@ -116,7 +116,7 @@ The custom ranges can be changed in Settings.
 
 ## Dashboard Layout
 
-Three tabs with a quick bar above them. The window opens on **Live**. You can resize and maximize it, and it remembers its place.
+Four tabs with a quick bar above them. The window opens on **Live**. You can resize and maximize it, and it remembers its place.
 
 - **Live** has two parts. On top, what the PC does right now, as graphs that glide along:
   - On the left one card per reading: battery, CPU, temperature, memory, GPU, disk and network. A card is there only when something reports it. Click one to see it large. The battery card shows the watts of the battery on battery and while charging, and those of the CPU otherwise.
@@ -136,6 +136,7 @@ Three tabs with a quick bar above them. The window opens on **Live**. You can re
   The graphs move only while the window is open, and in larger steps on battery.
 - **Apps**: which apps use the CPU, the GPU and the battery. See [Apps Tab](#apps-tab).
 - **History**: battery use per day or per part of a day, every sleep, and battery health. See [History Tab](#history-tab).
+- **System**: startup apps, services, network connections, and what this PC is made of. See [System Tab](#system-tab).
 
 The **quick bar** stays at the top of every tab:
 
@@ -146,7 +147,7 @@ The **quick bar** stays at the top of every tab:
 
 The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), dark or light Windows, Wi-Fi profiles, and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
 
-**Hide what you do not use** under *What to show* in Settings: the *Save battery* button, the dimmer, the Dell buttons, each card, the process list and its columns, the Apps and History tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
+**Hide what you do not use** under *What to show* in Settings: the *Save battery* button, the dimmer, the Dell buttons, each card, the process list and its columns, the Apps, History and System tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
 
 ## Apps Tab
 
@@ -203,6 +204,15 @@ Below the chart, **Sleep** lists every sleep of a minute or more that ended on t
 The top of the page names the programs and drivers that keep the PC or its screen awake at the moment. Windows shows those to administrators only, so this needs the helper service of version 0.9.10 or newer.
 
 <img src="assets/Battery_usage_details.png" alt="Battery usage details" width="560">
+
+## System Tab
+
+Four lists. Click a column to sort by it, again to turn the order around, and a third time for the first order. The filter looks in every column.
+
+- **Startup apps**: what starts when you sign in, from the registry, the startup folders and the Store, whether it is on, and how much CPU it uses now. *Turn off* works for your own apps, from the next sign-in on. Apps for everyone and from the Store can only be switched in Windows: *Windows settings* opens that page. Scheduled tasks are not listed.
+- **Services**: every Windows service with how it starts, its process, and the CPU that process uses. Several services can share one process. *Stop* asks first, and Windows asks for an administrator. *Windows services* opens the list of Windows, where you can also change how a service starts.
+- **Connections**: every TCP connection with its app, the address of the other side, and whether that is on the internet, in your local network or on this PC. *Waiting* means the app lets others connect to it. Windows does not tell the other side of UDP connections, which browsers also use, so those are not listed. PowerTray does not look up names for the addresses.
+- **This PC**: model, Windows version, processor, memory, graphics driver, screens, drives, battery, network address and BIOS version. Your serial number is not shown.
 
 ## Advanced Sensors
 

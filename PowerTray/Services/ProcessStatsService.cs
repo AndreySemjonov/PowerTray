@@ -210,6 +210,9 @@ public sealed class ProcessStatsService
 
     public IReadOnlySet<string> RunningNames => _previousProcesses.Values.Select(process => process.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    // The name in the lists of a program file, without its ending. Null when it has not run yet.
+    public string? FindName(string fileName) => _friendlyNameCache.GetValueOrDefault(fileName);
+
     // The program files seen so far behind a name in the lists, also when they do not run any more.
     public string FindFileNames(string name) => string.Join(", ", _friendlyNameCache
         .Where(pair => pair.Value.Equals(name, StringComparison.OrdinalIgnoreCase))

@@ -47,6 +47,7 @@ public sealed class AppSettings
     // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;
+    public bool ShowSystemTab { get; set; } = true;
     // The process list on the Live tab; the name is from when it held the five busiest apps.
     public bool ShowTopDrain { get; set; } = true;
     public bool ShowSaveBattery { get; set; } = true;

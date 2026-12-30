@@ -134,6 +134,7 @@
                                 <TextBlock Text="Tabs" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Apps" IsChecked="{Binding ShowAppsTab}" />
                                 <CheckBox Content="History" IsChecked="{Binding ShowBatteryUsageSection}" />
+                                <CheckBox Content="System" IsChecked="{Binding ShowSystemTab}" />
                                 <TextBlock Text="Top buttons" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Window behavior" IsChecked="{Binding ShowWindowBehaviorButton}" />
                                 <CheckBox Content="Dark or light Windows" IsChecked="{Binding ShowWindowsThemeToggle}" />
