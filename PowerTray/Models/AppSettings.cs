@@ -39,6 +39,9 @@ public sealed class AppSettings
     public int DrainAlertWatts { get; set; }
     public int AppDrainAlertPercent { get; set; } = 20;
     public bool EnableChargerAlert { get; set; } = true;
+    public bool EnableBatterySummary { get; set; } = true;
+    public bool EnableSleepDrainAlert { get; set; } = true;
+    public List<string> EfficiencyModeAppsOnBattery { get; set; } = [];
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
 }
 

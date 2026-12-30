@@ -943,6 +943,15 @@
                 </Border>
 
                 <Border Grid.Row="2" Grid.Column="0" Style="{StaticResource CardStyle}" Padding="12">
+                    <Border.Resources>
+                        <Style x:Key="HiddenWithBatteryDays" TargetType="FrameworkElement">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsBatteryDaysVisible}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Resources>
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="30" />
@@ -953,14 +962,41 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding BatteryUsageTitle}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock Foreground="{DynamicResource GoodAccentBrush}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{Binding BatteryUsageTitle}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBatteryDaysVisible}" Value="True">
+                                                <Setter Property="Text" Value="Battery used per day" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Content="&lt;" Command="{Binding PreviousBatteryUsageDayCommand}" Width="30" MinWidth="30" Height="26" MinHeight="26" Padding="0" FontSize="12" ToolTip="Previous day" />
-                                <Button Content="{Binding BatteryUsageDateText}" Command="{Binding TodayBatteryUsageCommand}" Width="68" MinWidth="68" Height="26" MinHeight="26" Padding="4,0" FontSize="11" Margin="5,0" ToolTip="Today" />
-                                <Button Content="&gt;" Command="{Binding NextBatteryUsageDayCommand}" IsEnabled="{Binding CanShowNextBatteryUsageDay}" Width="30" MinWidth="30" Height="26" MinHeight="26" Padding="0" FontSize="12" ToolTip="Next day" />
+                                <StackPanel Orientation="Horizontal" Style="{StaticResource HiddenWithBatteryDays}">
+                                    <Button Content="&lt;" Command="{Binding PreviousBatteryUsageDayCommand}" Width="30" MinWidth="30" Height="26" MinHeight="26" Padding="0" FontSize="12" ToolTip="Previous day" />
+                                    <Button Content="{Binding BatteryUsageDateText}" Command="{Binding TodayBatteryUsageCommand}" Width="68" MinWidth="68" Height="26" MinHeight="26" Padding="4,0" FontSize="11" Margin="5,0" ToolTip="Today" />
+                                    <Button Content="&gt;" Command="{Binding NextBatteryUsageDayCommand}" IsEnabled="{Binding CanShowNextBatteryUsageDay}" Width="30" MinWidth="30" Height="26" MinHeight="26" Padding="0" FontSize="12" ToolTip="Next day" />
+                                </StackPanel>
+                                <Button Content="{Binding BatteryDaysButtonText}" Command="{Binding ToggleBatteryDaysCommand}" Width="52" MinWidth="52" Height="26" MinHeight="26" Padding="4,0" FontSize="11" Margin="10,0,0,0" ToolTip="Switch between one day and the last three months" />
                             </StackPanel>
                         </Grid>
+                        <controls:BatteryDaysChartControl Grid.Row="1" Days="{Binding BatteryDays}" Height="230" VerticalAlignment="Top">
+                            <controls:BatteryDaysChartControl.Style>
+                                <Style TargetType="controls:BatteryDaysChartControl">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsBatteryDaysVisible}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </controls:BatteryDaysChartControl.Style>
+                        </controls:BatteryDaysChartControl>
                         <controls:BatteryUsageCombinedControl Grid.Row="1"
+                                                              Style="{StaticResource HiddenWithBatteryDays}"
                                                               Buckets="{Binding BatteryUsageBuckets}"
                                                               SelectedStart="{Binding SelectedBatteryUsageStart}"
                                                               SelectedEnd="{Binding SelectedBatteryUsageEnd}"
@@ -1273,6 +1309,18 @@
                                               ToolTip="Rank apps by estimated battery use, counting only time without the charger" />
                                     <TextBlock Text="{Binding UsageRangeText}" Foreground="{DynamicResource AccentBrush}" FontSize="10" HorizontalAlignment="Center" Margin="0,3,0,0" />
                                     <TextBlock Text="{Binding UsageSummaryText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding UsageExtraTimeText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
+                                               ToolTip="How much longer the battery would last without this app, going by the last 10 minutes">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <Trigger Property="Text" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                 </StackPanel>
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <ScrollViewer.Resources>

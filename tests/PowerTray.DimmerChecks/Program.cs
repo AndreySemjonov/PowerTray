@@ -11,6 +11,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        LogService.AppDataRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PowerTrayDimmerChecks"); // Not the user's real log.
         if (args is ["--inspect-process", var processId])
         {
             var expected = GetMonitorBounds();

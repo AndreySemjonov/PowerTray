@@ -23,6 +23,7 @@ public sealed class ProcessStatsService
     private DateTimeOffset _lastEnergySave = DateTimeOffset.MinValue;
     private EnergyHistoryState _energyState = new();
     private bool _energyStateLoaded;
+    private readonly object _energySync = new();
     private bool _gpuCountersUnavailableLogged;
     private bool? _lastPluggedIn;
 
@@ -44,9 +45,25 @@ public sealed class ProcessStatsService
         _previousProcesses = [];
     }
 
+    public void Flush()
+    {
+        UsageHistory.Flush();
+        lock (_energySync)
+        {
+            if (_energyStateLoaded)
+            {
+                SaveEnergyStateIfNeeded(DateTimeOffset.Now, force: true);
+            }
+        }
+    }
+
     public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery, double? gpuPercent)
     {
-        EnsureEnergyStateLoaded();
+        lock (_energySync)
+        {
+            EnsureEnergyStateLoaded();
+        }
+
         (long busyTicks, long totalTicks) = ProcessReader.ReadSystemTicks();
         IReadOnlyList<RawProcess> processes = _processReader.ReadAll();
         DateTimeOffset now = DateTimeOffset.Now;
@@ -90,7 +107,10 @@ public sealed class ProcessStatsService
         if (hasBaseline)
         {
             UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent));
-            UpdateEnergyHistory(usage, elapsedSeconds, now, battery, overallCpu);
+            lock (_energySync)
+            {
+                UpdateEnergyHistory(usage, elapsedSeconds, now, battery, overallCpu);
+            }
         }
 
         IReadOnlyList<ProcessUsageInfo> topCpu = usage.OrderByDescending(p => p.CpuPercent).Take(10).ToArray();
@@ -125,7 +145,7 @@ public sealed class ProcessStatsService
             .Where(process => process.GpuPercent > 0)
             .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(app => app.Key, app => Math.Min(100, app.Sum(process => process.GpuPercent)) * seconds, StringComparer.OrdinalIgnoreCase);
-        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps);
+        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent);
     }
 
     // The running processes behind one name in the lists, with their start time because Windows reuses process numbers.
@@ -280,7 +300,7 @@ public sealed class ProcessStatsService
         if (battery.ChargeRateWatts is < -0.05)
         {
             double sampleMilliWattHours = Math.Abs(battery.ChargeRateWatts.Value) * elapsedSeconds / 3600d * 1000d;
-            sampleScore = sampleMilliWattHours * UsageHistory.DrainModel.CpuShare(totalCpu, -battery.ChargeRateWatts.Value);
+            sampleScore = sampleMilliWattHours * UsageHistory.DrainModel.Shares(totalCpu, null, -battery.ChargeRateWatts.Value).Cpu;
         }
         else
         {
@@ -373,7 +393,7 @@ public sealed class ProcessStatsService
 
     private void SaveEnergyStateIfNeeded(DateTimeOffset now, bool force)
     {
-        if (!force && now - _lastEnergySave < TimeSpan.FromSeconds(30))
+        if (!force && now - _lastEnergySave < TimeSpan.FromMinutes(5))
         {
             return;
         }
@@ -422,9 +442,14 @@ public sealed class ProcessStatsService
             return cached;
         }
 
-        friendlyName = TryGetVersionName(process.Id) ?? rawName;
-        _friendlyNameCache[rawName] = friendlyName;
-        return friendlyName;
+        if (TryGetVersionName(process.Id) is not { } versionName)
+        {
+            // Not remembered: a process that just ended has no name, but the next one with this file name does.
+            return rawName;
+        }
+
+        _friendlyNameCache[rawName] = versionName;
+        return versionName;
     }
 
     private static bool TryGetKnownProcessName(string rawName, out string friendlyName)
@@ -437,9 +462,16 @@ public sealed class ProcessStatsService
     {
         try
         {
-            using Process process = Process.GetProcessById(processId);
-            FileVersionInfo? versionInfo = process.MainModule?.FileVersionInfo;
-            string? candidate = FirstUsefulVersionString(versionInfo?.ProductName, versionInfo?.FileDescription);
+            if (ProcessReader.ReadImagePath(processId) is not { } path)
+            {
+                return null;
+            }
+
+            FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(path);
+            // Every program that comes with Windows has the same product name, so only its description tells them apart.
+            string? candidate = versionInfo.ProductName == ProcessUsageInfo.WindowsProductName
+                ? FirstUsefulVersionString(versionInfo.FileDescription, Path.GetFileNameWithoutExtension(path))
+                : FirstUsefulVersionString(versionInfo.ProductName, versionInfo.FileDescription);
             return candidate is null ? null : NormalizeProcessName(candidate);
         }
         catch

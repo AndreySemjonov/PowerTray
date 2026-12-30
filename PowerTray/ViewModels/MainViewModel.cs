@@ -635,6 +635,7 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(BatteryUsageRemainingText));
                 OnPropertyChanged(nameof(BatteryUsageRuntimeSummaryText));
                 OnPropertyChanged(nameof(BatteryUsageBuckets));
+                OnPropertyChanged(nameof(BatteryDays));
                 OnPropertyChanged(nameof(BatteryUsageDateText));
             }
         }
@@ -816,6 +817,7 @@ public sealed partial class MainViewModel : ObservableObject
     public string FooterStatusText => $"{AdminChipText} | {HwinfoChipText} | {SampleIntervalText} | Window 10 min | power: {PowerModeText} | cctk: {CctkStatusText}";
     public string FriendlyChargeMode => FormatFriendlyChargeMode(DellChargeSetting);
     public string BatteryUsageTitle => BatteryUsage.Title;
+    public IReadOnlyList<BatteryDay> BatteryDays => BatteryUsage.Days;
     public string BatteryUsageSessionText => BatteryUsage.SessionText;
     public string BatteryUsageActiveText => BatteryUsage.ActiveText;
     public string BatteryUsageIdleText => BatteryUsage.IdleText;
@@ -1016,7 +1018,7 @@ public sealed partial class MainViewModel : ObservableObject
         _chargeTopUpTimer.Stop();
         ConfigureTimer();
         _batteryUsageService.Flush();
-        _processStatsService.UsageHistory.Flush();
+        _processStatsService.Flush();
         _efficiencyMode.RestoreAll();
     }
 
@@ -1026,7 +1028,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             // History is saved every few minutes; a laptop that dies asleep would lose the rest.
             _batteryUsageService.Flush();
-            _processStatsService.UsageHistory.Flush();
+            _processStatsService.Flush();
             return;
         }
 
@@ -1059,6 +1061,11 @@ public sealed partial class MainViewModel : ObservableObject
         CurrentWindowsPowerMode = mode;
         SyncDellThermalForPowerSourceChangeIfNeeded(status.IsPluggedIn, mode);
         RunChargeTopUpCheck(status);
+        if (status.IsPluggedIn)
+        {
+            UpdateEfficiencyMode(pluggedIn: true); // At once, also while readings are paused.
+        }
+
         // Only here, where the state was just read: a refresh can deliver an older one and look like a dropout.
         NotifyChargerProblem(_chargerDropouts.Observe(status.IsPluggedIn, DateTimeOffset.Now));
     }
@@ -1181,6 +1188,8 @@ public sealed partial class MainViewModel : ObservableObject
         _sensorService.Suspend();
         _processStatsService.Suspend();
         _batteryUsageService.PauseRecording();
+        _sleepDrain.Reset();
+        _wasOnBattery = false;
     }
 
     private async void OnTimerTick(object? sender, EventArgs e) => await RefreshAsync();
@@ -1404,9 +1413,12 @@ public sealed partial class MainViewModel : ObservableObject
                 CheckDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
                 if (snapshot.ProcessStats is not null)
                 {
+                    UpdateEfficiencyMode(battery.IsPluggedIn);
                     CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
+                    CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
                 }
 
+                CheckSleepDrain(battery, snapshot.Timestamp);
                 NotifyChargerProblem(ChargerAlertRules.CheckPower(_samples, snapshot.Timestamp, battery.Percentage));
             }
 

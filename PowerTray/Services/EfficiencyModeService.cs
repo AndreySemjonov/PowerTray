@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using PowerTray.Models;
 
 namespace PowerTray.Services;
 
@@ -11,58 +10,70 @@ public sealed class EfficiencyModeService
     private const int ProcessPowerThrottling = 4;
     private const uint IdlePriority = 0x40;
 
-    // Changed processes with the priority they had before.
-    private readonly Dictionary<(int Id, long StartFileTime), uint> _changed = [];
+    // Changed processes with their app and the priority they had before.
+    private readonly Dictionary<(int Id, long StartFileTime), (string App, uint Priority)> _changed = [];
 
-    public bool IsOn(IEnumerable<(int Id, long StartFileTime)> processes) => processes.Any(_changed.ContainsKey);
+    public IReadOnlyCollection<string> Apps => _changed.Values.Select(change => change.App).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    public CommandResult Toggle(string appName, IReadOnlyList<(int Id, long StartFileTime)> processes)
+    public bool IsOn(string app) => _changed.Values.Any(change => IsSame(change.App, app));
+
+    // Slows down every process of the app that is not slowed yet. Call it again to include processes that started later.
+    public void SlowDown(string app, IReadOnlyList<(int Id, long StartFileTime)> processes)
     {
-        if (processes.Count == 0)
+        foreach ((int, long) ended in _changed.Where(change => IsSame(change.Value.App, app)).Select(change => change.Key).Except(processes).ToArray())
         {
-            return new CommandResult { Message = $"{appName} is not running now." };
+            _changed.Remove(ended);
         }
 
-        bool turnOn = !IsOn(processes);
-        int done = processes.Count(process => turnOn ? TurnOn(process) : !_changed.ContainsKey(process) || TurnOff(process));
-        string state = turnOn ? "on" : "off";
-        return done == 0
-            ? new CommandResult { Message = $"Windows does not allow PowerTray to change {appName}." }
-            : new CommandResult
-            {
-                Success = done == processes.Count,
-                Message = done == processes.Count
-                    ? $"Efficiency mode {state} for {appName}."
-                    : $"Efficiency mode {state} for {done} of {processes.Count} processes of {appName}."
-            };
+        foreach ((int, long) process in processes.Where(process => !_changed.ContainsKey(process)))
+        {
+            TurnOn(app, process);
+        }
     }
 
-    // Nothing else would undo it once PowerTray is closed.
-    public void RestoreAll()
+    public void Restore(string app)
     {
-        foreach ((int Id, long StartFileTime) process in _changed.Keys.ToArray())
+        foreach ((int, long) process in _changed.Where(change => IsSame(change.Value.App, app)).Select(change => change.Key).ToArray())
         {
             TurnOff(process);
         }
     }
 
-    private bool TurnOn((int Id, long StartFileTime) process) => WithProcess(process, handle =>
+    // Nothing else would undo it once PowerTray is closed.
+    public void RestoreAll()
+    {
+        foreach (string app in Apps)
+        {
+            Restore(app);
+        }
+    }
+
+    public static bool CanChange(IReadOnlyList<(int Id, long StartFileTime)> processes) => processes.Any(process => WithProcess(process, _ => true));
+
+    private static bool IsSame(string left, string right) => left.Equals(right, StringComparison.OrdinalIgnoreCase);
+
+    private void TurnOn(string app, (int Id, long StartFileTime) process) => WithProcess(process, handle =>
     {
         uint priority = GetPriorityClass(handle);
+        if (priority == IdlePriority && _changed.Values.FirstOrDefault(change => IsSame(change.App, app)) is { App: not null } sibling)
+        {
+            // A process started by a slowed one inherits its priority: go back to what the app had before.
+            priority = sibling.Priority;
+        }
+
         if (priority == 0 || !SetPriorityClass(handle, IdlePriority))
         {
             return false;
         }
 
-        _changed.TryAdd(process, priority);
+        _changed[process] = (app, priority);
         return SetThrottling(handle, on: true);
     });
 
-    private bool TurnOff((int Id, long StartFileTime) process)
+    private void TurnOff((int Id, long StartFileTime) process)
     {
-        bool restored = WithProcess(process, handle => SetPriorityClass(handle, _changed[process]) & SetThrottling(handle, on: false));
+        WithProcess(process, handle => SetPriorityClass(handle, _changed[process].Priority) & SetThrottling(handle, on: false));
         _changed.Remove(process);
-        return restored;
     }
 
     private static bool WithProcess((int Id, long StartFileTime) process, Func<IntPtr, bool> action)

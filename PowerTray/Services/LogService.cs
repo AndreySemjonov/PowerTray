@@ -23,10 +23,11 @@ public static class LogService
         [LogFeature.BatteryUsage] = true
     };
 
-    public static string AppDataRoot { get; } =
+    // Settable so the checks can keep their files and log lines out of the user's real data.
+    public static string AppDataRoot { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppDataFolderName);
 
-    public static string LogPath { get; } = Path.Combine(AppDataRoot, "logs", "app.log");
+    public static string LogPath => Path.Combine(AppDataRoot, "logs", "app.log");
 
     public static void ConfigureFeatureLogging(bool batteryWatts, bool cpuGpuUsage, bool batteryUsage)
     {

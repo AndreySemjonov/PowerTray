@@ -5,10 +5,14 @@ using PowerTray.Models;
 
 namespace PowerTray.Services;
 
+// Battery used on one day, sleep included, going by the battery percentage. Minutes are only the ones awake.
+public sealed record BatteryDay(DateOnly Date, double WattHours, double Percent, double Minutes);
+
 public sealed class BatteryUsageService
 {
     private const int RetentionDays = 7;
     private const int BucketCount = 96;
+    private const int KeptDays = 365;
     private const int FullChargePercentThreshold = 99;
     private const double ChargeInferenceMinimumPercent = 1;
     private const double SleepDrainMaximumPercent = 3;
@@ -23,6 +27,9 @@ public sealed class BatteryUsageService
     private readonly JsonLinesFile<BatteryUsageSample> _samplesFile;
     private DateTimeOffset _lastSavedSample = DateTimeOffset.MinValue;
     private BatteryUsageState _state = new();
+    private readonly JsonLinesFile<BatteryDay> _daysFile;
+    private readonly List<BatteryDay> _days = [];
+    private DateOnly _daysFinishedOn;
     private bool _loaded;
     private DateTimeOffset _lastSave = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastRecordTime;
@@ -34,6 +41,7 @@ public sealed class BatteryUsageService
         dataFolder ??= LogService.AppDataRoot;
         _historyPath = Path.Combine(dataFolder, "battery-usage-history.json");
         _samplesFile = new JsonLinesFile<BatteryUsageSample>(Path.Combine(dataFolder, "battery-usage-samples.jsonl"), JsonOptions);
+        _daysFile = new JsonLinesFile<BatteryDay>(Path.Combine(dataFolder, "battery-days.jsonl"), JsonOptions);
     }
 
     public BatteryUsageSnapshot Record(BatteryStatus battery, DateTime selectedDate, WindowsPowerMode? powerMode)
@@ -49,6 +57,7 @@ public sealed class BatteryUsageService
             }
 
             AddActivityTime(now);
+            FinishDays(now);
             AddOrUpdateSample(now, battery, powerMode);
             SaveIfNeeded(now, force: false);
             return BuildSnapshot(selectedDate.Date, now);
@@ -94,6 +103,7 @@ public sealed class BatteryUsageService
         _loaded = true;
         try
         {
+            _days.AddRange(_daysFile.Load().OrderBy(day => day.Date));
             if (File.Exists(_historyPath))
             {
                 _state = JsonSerializer.Deserialize<BatteryUsageState>(File.ReadAllText(_historyPath), JsonOptions) ?? new BatteryUsageState();
@@ -118,6 +128,61 @@ public sealed class BatteryUsageService
             LogService.FeatureError(LogFeature.BatteryUsage, ex, "Failed to load battery usage history; starting fresh.");
             _state = new BatteryUsageState();
         }
+    }
+
+    // Samples are kept for a week. Before they go, every day that is over leaves one total.
+    private void FinishDays(DateTimeOffset now)
+    {
+        DateOnly today = LocalDate(now);
+        if (_daysFinishedOn == today)
+        {
+            return;
+        }
+
+        _daysFinishedOn = today;
+        // Part of the oldest day may be gone already.
+        DateOnly firstWholeDay = LocalDate(now.AddDays(-RetentionDays)).AddDays(1);
+        DateOnly next = _days.Count > 0 ? _days[^1].Date.AddDays(1) : DateOnly.MinValue;
+        BatteryDay[] finished = _state.Samples
+            .Select(sample => LocalDate(sample.Timestamp))
+            .Distinct()
+            .Where(date => date >= firstWholeDay && date >= next && date < today)
+            .Select(SumDay)
+            .ToArray();
+        _days.AddRange(finished);
+        _days.RemoveAll(day => day.Date < today.AddDays(-KeptDays));
+        try
+        {
+            _daysFile.Append(finished, _days);
+        }
+        catch (Exception ex)
+        {
+            LogService.FeatureError(LogFeature.BatteryUsage, ex, "Failed to save daily battery use.");
+        }
+    }
+
+    private static DateOnly LocalDate(DateTimeOffset time) => DateOnly.FromDateTime(time.LocalDateTime);
+
+    private BatteryDay SumDay(DateOnly date)
+    {
+        double percent = 0, minutes = 0;
+        for (int i = 1; i < _state.Samples.Count; i++)
+        {
+            BatteryUsageSample before = _state.Samples[i - 1], after = _state.Samples[i];
+            int used = before.BatteryPercent - after.BatteryPercent;
+            // The reading can wobble by 1%; a bigger rise means it was charged in a gap nobody saw.
+            if (before.IsPluggedIn || LocalDate(after.Timestamp) != date || used < -1)
+            {
+                continue;
+            }
+
+            TimeSpan gap = after.Timestamp - before.Timestamp;
+            percent += used;
+            minutes += gap <= SaveInterval ? gap.TotalMinutes : 0;
+        }
+
+        percent = Math.Max(0, percent);
+        return new BatteryDay(date, percent / 100 * (_state.LastFullChargeCapacityMilliWattHours ?? 0) / 1000, percent, Math.Round(minutes, 1));
     }
 
     private void AddActivityTime(DateTimeOffset now)
@@ -196,7 +261,8 @@ public sealed class BatteryUsageService
             SleepDrainText = BuildSleepDrainText(buckets),
             ChargeBehaviorText = BuildChargeBehaviorText(buckets),
             SinceFullChargeText = BuildSinceFullChargeText(selectedDate, now),
-            Buckets = buckets
+            Buckets = buckets,
+            Days = [.. _days, SumDay(LocalDate(now))]
         };
     }
 

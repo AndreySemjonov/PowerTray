@@ -92,7 +92,11 @@ The custom ranges can be changed in Settings.
 
 **Drain alert**: set *Drain alert watts* in Settings to get a notification when the battery drains at least that much on average for 5 minutes, with the busiest CPU process named. It needs background readings while the dashboard is closed, and repeats at most every 30 minutes.
 
-**App alert** (on by default at 20%, *App alert CPU %* in Settings, 0 turns it off): names an app that used at least that much of the whole CPU on average for 10 minutes on battery. It needs background readings while the dashboard is closed, and repeats at most every 2 hours per app.
+**App alert** (on by default at 20%, *App alert CPU %* in Settings, 0 turns it off): names an app that used at least that much of the whole CPU on average for 10 minutes on battery. It says how much longer the battery would last without the app, and has two buttons: *Slow it down* (Efficiency mode) and *Show* (the details page with that app). It needs background readings while the dashboard is closed, and repeats at most every 2 hours per app.
+
+**Summary when plugged in** (on by default): after at least 10 minutes on battery, a notification says how long it was, how much it used, and the top two apps.
+
+**Sleep loss alert** (on by default, *Alert on battery loss during sleep* in Settings): notifies you after waking up when the battery lost 5% or more in at least an hour of sleep, at 0.5% per hour or faster. PowerTray must have been running, with background readings on if the dashboard is closed.
 
 **Charger problem alert** (on by default, *Alert on charger problems* in Settings): PowerTray notifies you when the charger drops out for up to 30 seconds twice within 30 minutes. It also notifies you when, for 10 minutes on the charger, the battery drains at 2 W or more, or charges at under 10 W while below 70%. The 10-minute checks need background readings while the dashboard is closed. It repeats at most every 3 hours.
 
@@ -120,19 +124,22 @@ Click the CPU / GPU usage card to open the detailed usage view. It shows which a
 - **Drag over the CPU graph** to list the apps for exactly that time. Click the graph to go back to the whole period.
 - **Click an app** to draw its CPU use over the total. Click it again to hide the line.
 - **7 d** compares each app with the 7 days before, once those are recorded.
-- **Right-click an app** for Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you turn it off the same way. It works for your own apps, not for parts of Windows or apps running as administrator.
+- **Right-click an app** for Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you turn it off the same way. *Always use Efficiency mode on battery* remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. It works for your own apps, not for parts of Windows or apps running as administrator.
 - **GPU Apps** follows the same period and selection.
-- **On battery only** counts only time without the charger and ranks apps by estimated battery use in Wh. *Not CPU* is the part of the measured drain that goes to the screen, Wi-Fi, GPU and idle hardware.
+- **On battery only** counts only time without the charger and ranks apps by estimated battery use in Wh. *Screen* appears once PowerTray has learned what the screen of your PC uses. *Other hardware* is the rest of the measured drain: Wi-Fi, GPU and idle hardware.
+- On battery, a green line names the app whose closing would gain the most time, for example `Close Python (train.py): about +45 min`. It goes by the last 10 minutes. Hover any app to see its own number.
 - The list includes Windows and other users' processes and adds up to the graph. *Other / short-lived* is CPU time of processes that ended between two readings, and of hardware interrupts.
 - Python processes show their script or module name, for example `Python (train.py)`.
 
-Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use. PowerTray learns how many watts your PC uses when idle and per 1% CPU from about 2 hours on battery with varying CPU use; until then it uses a rule of thumb (2% of the drain per 1% CPU). *On battery only* shows which one is in use. Screen brightness and GPU load blur the result: good for finding the apps that drain the battery most, not an exact measurement.
+Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use. PowerTray learns how many watts your PC uses when idle, per 1% CPU and for the screen from about 2 hours on battery with varying CPU use and brightness; until then it uses a rule of thumb (2% of the drain per 1% CPU). *On battery only* shows which one is in use. GPU load and external screens blur the result: good for finding the apps that drain the battery most, not an exact measurement.
 
 <img src="assets/CPU_GPU_details.png" alt="CPU and GPU usage details" width="560">
 
 ## Battery Usage Details
 
 Click a battery usage block to open the detailed battery usage view. The selected range stays highlighted, and the lower panel shows Windows battery impact data for that time range when elevated access or the helper service is available. The graph also shows charge, charge-hold, sleep, missing-data, power plan, average watts, and Energy saver periods.
+
+The **Days** button switches to one bar per day for the last three months: the battery energy used that day, sleep included, going by the battery percentage. Hover a bar for the details.
 
 <img src="assets/Battery_usage_details.png" alt="Battery usage details" width="560">
 
@@ -205,6 +212,12 @@ Battery readings of the last 7 days, and the battery session totals:
 ```text
 %AppData%\PowerTray\battery-usage-samples.jsonl
 %AppData%\PowerTray\battery-usage-history.json
+```
+
+Battery used per day, one line per day for a year:
+
+```text
+%AppData%\PowerTray\battery-days.jsonl
 ```
 
 Logs:

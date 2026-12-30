@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PowerTray Settings"
         Width="820"
-        Height="896"
+        SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         WindowStyle="None"
@@ -64,174 +64,18 @@
                                Margin="0,1,0,0" />
                 </StackPanel>
 
-                <Grid Grid.Row="1">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="8" />
-                        <RowDefinition Height="300" />
-                        <RowDefinition Height="8" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                <!-- On small screens the window stops at the screen height and this part scrolls. -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="8" />
+                            <RowDefinition Height="300" />
+                            <RowDefinition Height="8" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                    <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="10">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <TextBlock Text="Dell Command"
-                                       Foreground="{DynamicResource AccentBrush}"
-                                       FontSize="14"
-                                       FontWeight="SemiBold" />
-                            <DockPanel Grid.Row="1" Margin="0,8,0,0">
-                                <Button DockPanel.Dock="Right"
-                                        Content="Browse"
-                                        Command="{Binding BrowseCommand}"
-                                        Width="86"
-                                        Height="32"
-                                        Margin="8,0,0,0" />
-                                 <TextBox Text="{Binding CctkPath, UpdateSourceTrigger=PropertyChanged}" />
-                             </DockPanel>
-                            <CheckBox Grid.Row="2"
-                                      Content="Use BIOS setup password for Dell commands"
-                                      IsChecked="{Binding UseBiosSetupPassword}"
-                                      Margin="0,8,0,0" />
-                            <Grid Grid.Row="3" Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="86" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <PasswordBox x:Name="BiosSetupPasswordBox"
-                                             PasswordChanged="BiosSetupPasswordBox_PasswordChanged"
-                                             ToolTip="Stored encrypted for the current Windows user. Leave empty to keep the saved password." />
-                                <Button Grid.Column="1"
-                                        Content="Clear"
-                                        Command="{Binding ClearBiosSetupPasswordCommand}"
-                                        Height="32"
-                                        Margin="8,0,0,0" />
-                                <TextBlock Grid.Row="1"
-                                           Grid.ColumnSpan="2"
-                                           Text="{Binding BiosSetupPasswordStatusText}"
-                                           Foreground="{DynamicResource MutedTextBrush}"
-                                           FontSize="10"
-                                           Margin="0,4,0,0" />
-                            </Grid>
-                        </Grid>
-                    </Border>
-
-                    <Grid Grid.Row="2">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="10">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Text="Dell Thermal Profile"
-                                           Foreground="{DynamicResource AccentBrush}"
-                                           FontSize="14"
-                                           FontWeight="SemiBold" />
-                                <Grid Grid.Row="1" Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="104" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Control mode"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <ComboBox Grid.Column="1"
-                                              ItemsSource="{Binding DellThermalControlModes}"
-                                              DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Value"
-                                              SelectedValue="{Binding DellThermalControlMode}" />
-                                </Grid>
-
-                                <Grid Grid.Row="2" Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="104" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="8" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="8" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="10" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="8" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <TextBlock Text="Efficiency"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <ComboBox Grid.Column="1"
-                                              ItemsSource="{Binding DellThermalProfiles}"
-                                              DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Value"
-                                              SelectedValue="{Binding PowerEfficiencyThermalProfile}" />
-
-                                    <TextBlock Grid.Row="2"
-                                               Text="Balanced"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <ComboBox Grid.Row="2"
-                                              Grid.Column="1"
-                                              ItemsSource="{Binding DellThermalProfiles}"
-                                              DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Value"
-                                              SelectedValue="{Binding BalancedThermalProfile}" />
-
-                                    <TextBlock Grid.Row="4"
-                                               Text="Performance"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <ComboBox Grid.Row="4"
-                                              Grid.Column="1"
-                                              ItemsSource="{Binding DellThermalProfiles}"
-                                              DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Value"
-                                              SelectedValue="{Binding PerformanceThermalProfile}" />
-
-                                    <TextBlock Grid.Row="6"
-                                               Text="Plugged in"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <ComboBox Grid.Row="6"
-                                              Grid.Column="1"
-                                              ItemsSource="{Binding DellThermalProfiles}"
-                                              DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Value"
-                                              SelectedValue="{Binding ManualPluggedInThermalProfile}" />
-
-                                    <TextBlock Grid.Row="8"
-                                               Text="On battery"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <ComboBox Grid.Row="8"
-                                              Grid.Column="1"
-                                              ItemsSource="{Binding DellThermalProfiles}"
-                                              DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Value"
-                                              SelectedValue="{Binding ManualBatteryThermalProfile}" />
-                                </Grid>
-                            </Grid>
-                        </Border>
-
-                        <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="10">
+                        <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="10">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -239,166 +83,333 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Text="Startup And Sensors"
+                                <TextBlock Text="Dell Command"
                                            Foreground="{DynamicResource AccentBrush}"
                                            FontSize="14"
                                            FontWeight="SemiBold" />
-                                <UniformGrid Grid.Row="1" Columns="1" Margin="0,8,0,0">
-                                    <CheckBox Content="Start with Windows" IsChecked="{Binding StartWithWindows}" />
-                                    <CheckBox Content="Start minimized to tray" IsChecked="{Binding StartMinimized}" />
-                                    <CheckBox Content="Enable background readings"
-                                              IsChecked="{Binding EnableBackgroundReadings}"
-                                              ToolTip="Off pauses battery, sensor and process readings while hidden. Live readings resume when you open the dashboard." />
-                                    <CheckBox Content="Enable HWiNFO shared-memory sensors" IsChecked="{Binding EnableHwinfoIntegration}" />
-                                    <CheckBox Content="Auto-restart HWiNFO if shared memory disappears" IsChecked="{Binding EnableHwinfoAutoRestart}" />
-                                    <CheckBox Content="Run personal HWiNFO recovery script" IsChecked="{Binding EnableHwinfoPersonalRecoveryScript}" />
-                                    <CheckBox Content="Enable built-in LibreHardwareMonitor sensors" IsChecked="{Binding EnableLibreHardwareMonitorIntegration}" />
-                                </UniformGrid>
-
-                                <TextBlock Grid.Row="2"
-                                           Text="Personal recovery script"
-                                           Foreground="{DynamicResource MutedTextBrush}"
-                                           Margin="0,2,0,4" />
-                                <DockPanel Grid.Row="3">
+                                <DockPanel Grid.Row="1" Margin="0,8,0,0">
                                     <Button DockPanel.Dock="Right"
                                             Content="Browse"
-                                            Command="{Binding BrowseHwinfoRecoveryScriptCommand}"
+                                            Command="{Binding BrowseCommand}"
                                             Width="86"
                                             Height="32"
                                             Margin="8,0,0,0" />
-                                    <TextBox Text="{Binding HwinfoPersonalRecoveryScriptPath, UpdateSourceTrigger=PropertyChanged}" />
-                                </DockPanel>
+                                     <TextBox Text="{Binding CctkPath, UpdateSourceTrigger=PropertyChanged}" />
+                                 </DockPanel>
+                                <CheckBox Grid.Row="2"
+                                          Content="Use BIOS setup password for Dell commands"
+                                          IsChecked="{Binding UseBiosSetupPassword}"
+                                          Margin="0,8,0,0" />
+                                <Grid Grid.Row="3" Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="86" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <PasswordBox x:Name="BiosSetupPasswordBox"
+                                                 PasswordChanged="BiosSetupPasswordBox_PasswordChanged"
+                                                 ToolTip="Stored encrypted for the current Windows user. Leave empty to keep the saved password." />
+                                    <Button Grid.Column="1"
+                                            Content="Clear"
+                                            Command="{Binding ClearBiosSetupPasswordCommand}"
+                                            Height="32"
+                                            Margin="8,0,0,0" />
+                                    <TextBlock Grid.Row="1"
+                                               Grid.ColumnSpan="2"
+                                               Text="{Binding BiosSetupPasswordStatusText}"
+                                               Foreground="{DynamicResource MutedTextBrush}"
+                                               FontSize="10"
+                                               Margin="0,4,0,0" />
+                                </Grid>
                             </Grid>
                         </Border>
-                    </Grid>
 
-                    <Border Grid.Row="4" Style="{StaticResource CardStyle}" Padding="10">
-                        <Grid>
+                        <Grid Grid.Row="2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="18" />
+                                <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel>
-                                <TextBlock Text="Behavior"
-                                           Foreground="{DynamicResource AccentBrush}"
-                                           FontSize="14"
-                                           FontWeight="SemiBold" />
+                            <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="10">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="Dell Thermal Profile"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold" />
+                                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="104" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Control mode"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Column="1"
+                                                  ItemsSource="{Binding DellThermalControlModes}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{Binding DellThermalControlMode}" />
+                                    </Grid>
 
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="64" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Sample interval seconds"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="1"
-                                             Style="{StaticResource CompactNumberTextBoxStyle}"
-                                             Text="{Binding SensorSampleIntervalSeconds, UpdateSourceTrigger=PropertyChanged}" />
-                                </Grid>
+                                    <Grid Grid.Row="2" Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="104" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="8" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="8" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="10" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="8" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
 
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="58" />
-                                        <ColumnDefinition Width="18" />
-                                        <ColumnDefinition Width="58" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Health preset start / stop"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="1" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding HealthStart}" />
-                                    <TextBlock Grid.Column="2"
-                                               Text="-"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="3" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding HealthStop}" />
-                                </Grid>
+                                        <TextBlock Text="Efficiency"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Column="1"
+                                                  ItemsSource="{Binding DellThermalProfiles}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{Binding PowerEfficiencyThermalProfile}" />
 
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="58" />
-                                        <ColumnDefinition Width="18" />
-                                        <ColumnDefinition Width="58" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Balanced preset start / stop"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="1" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding BalancedStart}" />
-                                    <TextBlock Grid.Column="2"
-                                               Text="-"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="3" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding BalancedStop}" />
-                                </Grid>
+                                        <TextBlock Grid.Row="2"
+                                                   Text="Balanced"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="2"
+                                                  Grid.Column="1"
+                                                  ItemsSource="{Binding DellThermalProfiles}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{Binding BalancedThermalProfile}" />
 
-                                <Grid Margin="0,8,0,0"
-                                      ToolTip="Notify when the battery drains at least this many watts on average for 5 minutes. 0 turns it off. Needs background readings while the dashboard is closed.">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="64" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Drain alert watts (0 = off)"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="1"
-                                             Style="{StaticResource CompactNumberTextBoxStyle}"
-                                             Text="{Binding DrainAlertWatts}" />
-                                </Grid>
-                                <Grid Margin="0,8,0,0"
-                                      ToolTip="Notify when one app uses at least this much of the whole CPU on average for 10 minutes on battery. 0 turns it off. Needs background readings while the dashboard is closed.">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="64" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="App alert CPU % (0 = off)"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <TextBox Grid.Column="1"
-                                             Style="{StaticResource CompactNumberTextBoxStyle}"
-                                             Text="{Binding AppDrainAlertPercent}" />
-                                </Grid>
-                                <CheckBox Content="Alert on charger problems"
-                                          IsChecked="{Binding EnableChargerAlert}"
-                                          Margin="0,8,0,0"
-                                          ToolTip="Notify when the charger keeps dropping out, or when the battery drains or barely charges for 10 minutes while plugged in. The second check needs background readings while the dashboard is closed." />
-                            </StackPanel>
+                                        <TextBlock Grid.Row="4"
+                                                   Text="Performance"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="4"
+                                                  Grid.Column="1"
+                                                  ItemsSource="{Binding DellThermalProfiles}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{Binding PerformanceThermalProfile}" />
 
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Appearance"
-                                           Foreground="{DynamicResource AccentBrush}"
-                                           FontSize="14"
-                                           FontWeight="SemiBold" />
-                                <StackPanel Margin="0,8,0,0">
-                                <CheckBox Content="Show Battery Watts tile" IsChecked="{Binding ShowBatteryWattsTile}" />
-                                <CheckBox Content="Show CPU / GPU Usage tile" IsChecked="{Binding ShowCpuGpuUsageTile}" />
-                                <CheckBox Content="Show Battery Usage / Impact (24h)" IsChecked="{Binding ShowBatteryUsageSection}" />
-                                <CheckBox Content="Enable screen dimmer" IsChecked="{Binding EnableScreenDimmer}" />
-                                <CheckBox Content="Extend brightness keys below minimum" IsChecked="{Binding ExtendBrightnessKeysWithDimmer}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" />
-                                <Grid Margin="0,6,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="156" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Theme"
-                                               Foreground="{DynamicResource MutedTextBrush}"
-                                               VerticalAlignment="Center" />
-                                    <ComboBox Grid.Column="1"
-                                              ItemsSource="{Binding Themes}"
-                                              DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Value"
-                                              SelectedValue="{Binding Theme}" />
+                                        <TextBlock Grid.Row="6"
+                                                   Text="Plugged in"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="6"
+                                                  Grid.Column="1"
+                                                  ItemsSource="{Binding DellThermalProfiles}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{Binding ManualPluggedInThermalProfile}" />
+
+                                        <TextBlock Grid.Row="8"
+                                                   Text="On battery"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="8"
+                                                  Grid.Column="1"
+                                                  ItemsSource="{Binding DellThermalProfiles}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{Binding ManualBatteryThermalProfile}" />
+                                    </Grid>
                                 </Grid>
-                                </StackPanel>
-                            </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="10">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="Startup And Sensors"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold" />
+                                    <UniformGrid Grid.Row="1" Columns="1" Margin="0,8,0,0">
+                                        <CheckBox Content="Start with Windows" IsChecked="{Binding StartWithWindows}" />
+                                        <CheckBox Content="Start minimized to tray" IsChecked="{Binding StartMinimized}" />
+                                        <CheckBox Content="Enable background readings"
+                                                  IsChecked="{Binding EnableBackgroundReadings}"
+                                                  ToolTip="Off pauses battery, sensor and process readings while hidden. Live readings resume when you open the dashboard." />
+                                        <CheckBox Content="Enable HWiNFO shared-memory sensors" IsChecked="{Binding EnableHwinfoIntegration}" />
+                                        <CheckBox Content="Auto-restart HWiNFO if shared memory disappears" IsChecked="{Binding EnableHwinfoAutoRestart}" />
+                                        <CheckBox Content="Run personal HWiNFO recovery script" IsChecked="{Binding EnableHwinfoPersonalRecoveryScript}" />
+                                        <CheckBox Content="Enable built-in LibreHardwareMonitor sensors" IsChecked="{Binding EnableLibreHardwareMonitorIntegration}" />
+                                    </UniformGrid>
+
+                                    <TextBlock Grid.Row="2"
+                                               Text="Personal recovery script"
+                                               Foreground="{DynamicResource MutedTextBrush}"
+                                               Margin="0,2,0,4" />
+                                    <DockPanel Grid.Row="3">
+                                        <Button DockPanel.Dock="Right"
+                                                Content="Browse"
+                                                Command="{Binding BrowseHwinfoRecoveryScriptCommand}"
+                                                Width="86"
+                                                Height="32"
+                                                Margin="8,0,0,0" />
+                                        <TextBox Text="{Binding HwinfoPersonalRecoveryScriptPath, UpdateSourceTrigger=PropertyChanged}" />
+                                    </DockPanel>
+                                </Grid>
+                            </Border>
                         </Grid>
-                    </Border>
-                </Grid>
+
+                        <Border Grid.Row="4" Style="{StaticResource CardStyle}" Padding="10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="18" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel>
+                                    <TextBlock Text="Behavior"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold" />
+
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="64" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Sample interval seconds"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1"
+                                                 Style="{StaticResource CompactNumberTextBoxStyle}"
+                                                 Text="{Binding SensorSampleIntervalSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                                    </Grid>
+
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="58" />
+                                            <ColumnDefinition Width="18" />
+                                            <ColumnDefinition Width="58" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Health preset start / stop"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding HealthStart}" />
+                                        <TextBlock Grid.Column="2"
+                                                   Text="-"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="3" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding HealthStop}" />
+                                    </Grid>
+
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="58" />
+                                            <ColumnDefinition Width="18" />
+                                            <ColumnDefinition Width="58" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Balanced preset start / stop"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding BalancedStart}" />
+                                        <TextBlock Grid.Column="2"
+                                                   Text="-"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="3" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding BalancedStop}" />
+                                    </Grid>
+
+                                    <Grid Margin="0,8,0,0"
+                                          ToolTip="Notify when the battery drains at least this many watts on average for 5 minutes. 0 turns it off. Needs background readings while the dashboard is closed.">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="64" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Drain alert watts (0 = off)"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1"
+                                                 Style="{StaticResource CompactNumberTextBoxStyle}"
+                                                 Text="{Binding DrainAlertWatts}" />
+                                    </Grid>
+                                    <Grid Margin="0,8,0,0"
+                                          ToolTip="Notify when one app uses at least this much of the whole CPU on average for 10 minutes on battery. 0 turns it off. Needs background readings while the dashboard is closed.">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="64" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="App alert CPU % (0 = off)"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1"
+                                                 Style="{StaticResource CompactNumberTextBoxStyle}"
+                                                 Text="{Binding AppDrainAlertPercent}" />
+                                    </Grid>
+                                    <CheckBox Content="Alert on charger problems"
+                                              IsChecked="{Binding EnableChargerAlert}"
+                                              Margin="0,8,0,0"
+                                              ToolTip="Notify when the charger keeps dropping out, or when the battery drains or barely charges for 10 minutes while plugged in. The second check needs background readings while the dashboard is closed." />
+                                    <CheckBox Content="Summary when plugged in"
+                                              IsChecked="{Binding EnableBatterySummary}"
+                                              Margin="0,8,0,0"
+                                              ToolTip="After at least 10 minutes on battery: how long it was, how much it used, and the top apps. Needs background readings while the dashboard is closed." />
+                                    <CheckBox Content="Alert on battery loss during sleep"
+                                              IsChecked="{Binding EnableSleepDrainAlert}"
+                                              Margin="0,8,0,0"
+                                              ToolTip="Notify when the battery lost 5% or more in an hour or more of sleep, at 0.5% per hour or faster. Needs background readings while the dashboard is closed." />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Appearance"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold" />
+                                    <StackPanel Margin="0,8,0,0">
+                                    <CheckBox Content="Show Battery Watts tile" IsChecked="{Binding ShowBatteryWattsTile}" />
+                                    <CheckBox Content="Show CPU / GPU Usage tile" IsChecked="{Binding ShowCpuGpuUsageTile}" />
+                                    <CheckBox Content="Show Battery Usage / Impact (24h)" IsChecked="{Binding ShowBatteryUsageSection}" />
+                                    <CheckBox Content="Enable screen dimmer" IsChecked="{Binding EnableScreenDimmer}" />
+                                    <CheckBox Content="Extend brightness keys below minimum" IsChecked="{Binding ExtendBrightnessKeysWithDimmer}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" />
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="156" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Theme"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Column="1"
+                                                  ItemsSource="{Binding Themes}"
+                                                  DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Value"
+                                                  SelectedValue="{Binding Theme}" />
+                                    </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ScrollViewer>
 
                 <Grid Grid.Row="2" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>

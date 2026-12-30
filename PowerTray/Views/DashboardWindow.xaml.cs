@@ -182,11 +182,23 @@ public partial class DashboardWindow : Window
 
         // The menu keeps the app it was opened for, also when the list changes order below it.
         element.ContextMenu.Items.Clear();
+        bool onBattery = _viewModel.IsSlowedOnBattery(app.Name);
+        if (!onBattery)
+        {
+            element.ContextMenu.Items.Add(new MenuItem
+            {
+                Header = app.IsEfficient ? $"Turn off Efficiency mode for {app.Name}" : $"Efficiency mode for {app.Name}",
+                ToolTip = "Runs the app slower to save battery, until it closes or PowerTray closes.",
+                Command = _viewModel.ToggleEfficiencyModeCommand,
+                CommandParameter = app
+            });
+        }
+
         element.ContextMenu.Items.Add(new MenuItem
         {
-            Header = app.IsEfficient ? $"Turn off Efficiency mode for {app.Name}" : $"Efficiency mode for {app.Name}",
-            ToolTip = "Runs the app slower to save battery, until it closes or PowerTray closes.",
-            Command = _viewModel.ToggleEfficiencyModeCommand,
+            Header = $"{(onBattery ? "✓ " : "")}Always use Efficiency mode on battery for {app.Name}",
+            ToolTip = "Slows the app down when the laptop is unplugged and restores it when the charger is back. Needs background readings while the dashboard is closed.",
+            Command = _viewModel.ToggleEfficiencyOnBatteryCommand,
             CommandParameter = app
         });
         OpenContextMenu(element);

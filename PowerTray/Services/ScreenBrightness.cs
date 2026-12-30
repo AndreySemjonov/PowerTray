@@ -1,0 +1,77 @@
+using System.Runtime.InteropServices;
+
+namespace PowerTray.Services;
+
+// Brightness of the built-in screen. Windows calls back once at the start and then on every change, so nothing is polled.
+public static class ScreenBrightness
+{
+    private const uint DeviceNotifyCallback = 2;
+    private static readonly Guid MonitorBrightness = new("8ffee2c6-2d01-46be-adb9-398addc5b4ff");
+    private static readonly Guid ConsoleDisplayState = new("6fe69556-704a-47a0-8f24-c28d936fda47");
+    // Kept in a static field: Windows holds only a raw pointer to it.
+    private static readonly NotifyCallback Callback = OnPowerSetting;
+    private static volatile int _brightness = -1;
+    private static volatile bool _isOff;
+
+    private static int _started;
+
+    // Not in a static constructor: Windows may call back on another thread before registering returns, which would deadlock there.
+    private static void Start()
+    {
+        foreach (Guid setting in new[] { MonitorBrightness, ConsoleDisplayState })
+        {
+            var parameters = new SubscribeParameters { Callback = Callback };
+            uint error = PowerSettingRegisterNotification(setting, DeviceNotifyCallback, parameters, out _);
+            if (error != 0)
+            {
+                LogService.Error($"Windows does not report screen brightness (error {error}).");
+            }
+        }
+    }
+
+    // 0 while the screen is off, null when Windows does not know (no built-in screen).
+    public static double? Percent
+    {
+        get
+        {
+            if (Interlocked.Exchange(ref _started, 1) == 0)
+            {
+                Start();
+            }
+
+            return _brightness < 0 ? null : _isOff ? 0 : _brightness;
+        }
+    }
+
+    private static uint OnPowerSetting(IntPtr context, uint type, IntPtr setting)
+    {
+        // POWERBROADCAST_SETTING: a Guid, the data length, then the data.
+        if (setting != IntPtr.Zero && Marshal.ReadInt32(setting, 16) >= 4)
+        {
+            Guid id = Marshal.PtrToStructure<Guid>(setting);
+            int value = Marshal.ReadInt32(setting, 20);
+            if (id == MonitorBrightness)
+            {
+                _brightness = Math.Clamp(value, 0, 100);
+            }
+            else if (id == ConsoleDisplayState)
+            {
+                _isOff = value == 0;
+            }
+        }
+
+        return 0;
+    }
+
+    private delegate uint NotifyCallback(IntPtr context, uint type, IntPtr setting);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SubscribeParameters
+    {
+        public NotifyCallback Callback;
+        public IntPtr Context;
+    }
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerSettingRegisterNotification(in Guid setting, uint flags, in SubscribeParameters recipient, out IntPtr registration);
+}

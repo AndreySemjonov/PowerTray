@@ -1,0 +1,51 @@
+<Window x:Class="PowerTray.Views.AppAlertWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PowerTray alert"
+        Width="360"
+        SizeToContent="Height"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Foreground="{DynamicResource TextBrush}">
+    <Border Background="{DynamicResource WindowBg}"
+            BorderBrush="{DynamicResource PanelBorder}"
+            BorderThickness="1"
+            CornerRadius="11"
+            Padding="16,12"
+            SnapsToDevicePixels="True">
+        <StackPanel>
+            <DockPanel>
+                <Button Content="X"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource TitleCloseButtonStyle}"
+                        AutomationProperties.Name="Close"
+                        Click="CloseButton_Click" />
+                <TextBlock Text="High CPU use on battery"
+                           Foreground="{DynamicResource AccentBrush}"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock x:Name="MessageText"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Margin="0,8,0,12"
+                       AutomationProperties.LiveSetting="Assertive" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="SlowDownButton"
+                        Content="Slow it down"
+                        ToolTip="Windows' Efficiency mode: the app runs slower and uses less power until it closes"
+                        Click="SlowDownButton_Click" />
+                <Button Content="Show"
+                        Margin="8,0,0,0"
+                        ToolTip="Open the CPU details page with this app"
+                        Click="ShowButton_Click" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

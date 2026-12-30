@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace PowerTray.Services;
@@ -74,6 +75,28 @@ public sealed class ProcessReader
     }
 
     // The script or module a Python process runs, or null when Windows does not allow reading it (other users' processes).
+    // Works right after a process started and for administrator processes, unlike Process.MainModule.
+    public static string? ReadImagePath(int processId)
+    {
+        const int queryLimitedInformation = 0x1000;
+        IntPtr process = OpenProcess(queryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            var path = new StringBuilder(1024);
+            int length = path.Capacity;
+            return QueryFullProcessImageName(process, 0, path, ref length) ? path.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
     public static string? ReadPythonScriptName(int processId)
     {
         for (int depth = 0; depth < 5 && ReadCommandLine(processId) is { } commandLine; depth++)
@@ -172,4 +195,7 @@ public sealed class ProcessReader
 
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int length);
 }

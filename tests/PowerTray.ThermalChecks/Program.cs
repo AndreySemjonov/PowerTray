@@ -41,6 +41,11 @@ if (args is ["--live"])
     }
 }
 
+string checksRoot = Path.Combine(Path.GetTempPath(), "PowerTrayChecks-" + Guid.NewGuid().ToString("N"));
+string realLog = LogService.LogPath;
+LogService.AppDataRoot = checksRoot; // The checks cause errors on purpose: keep them out of the user's real log.
+
+
 int failures = 0;
 await Check("Performance-only Dell accepts the retry", "--thermalmanagement=ultraperformance", [147, 0],
     ["--thermalmanagement=ultraperformance", "--thermalmanagement=performance"], 0);
@@ -245,21 +250,52 @@ Expect("GPU apps are ranked for the chosen time", gpuRows.Select(r => r.Name).Se
 DrainModel drain = DrainModel.Empty;
 var random = new Random(1);
 for (int i = 0; i < 100; i++) AddDrain(i % 40);
-Expect("too little time on battery: rule of thumb", drain.Learned() is null && drain.CpuShare(20, 20) == 0.4);
+Expect("too little time on battery: rule of thumb", drain.Learned() is null && drain.Shares(20, 80, 20) == (0.4, 0));
 for (int i = 0; i < 200; i++) AddDrain(i % 40);
-Expect("learns idle watts and watts per CPU percent", drain.Learned() is { } learned && Math.Abs(learned.IdleWatts - 8) < 0.5 && Math.Abs(learned.WattsPerCpuPercent - 0.5) < 0.03 && Math.Abs(drain.CpuShare(20, 18) - 10 / 18d) < 0.03);
+Expect("learns idle watts and watts per CPU percent", drain.Learned() is { } learned && Math.Abs(learned.IdleWatts - 8) < 0.5 && Math.Abs(learned.WattsPerCpuPercent - 0.5) < 0.03 && Math.Abs(drain.Shares(20, null, 18).Cpu - 10 / 18d) < 0.03);
 DrainModel steady = Enumerable.Range(0, 300).Aggregate(DrainModel.Empty, (model, i) => model.Add(10 + i % 2, 12));
 DrainModel backwards = Enumerable.Range(0, 300).Aggregate(DrainModel.Empty, (model, i) => model.Add(i % 40, 30 - 0.5 * (i % 40)));
 Expect("steady or senseless readings are not learned from", steady.Learned() is null && backwards.Learned() is null);
+DrainModel lit = drain;
+for (int i = 0; i < 300; i++) lit = lit.Add(i % 40, 6 + 0.5 * (i % 40) + 0.04 * (i % 7 * 15) + (random.NextDouble() - 0.5) * 2, i % 7 * 15);
+Expect("learns the screen apart from the CPU", lit.Learned() is { } screen && Math.Abs(screen.IdleWatts - 6) < 0.5 && Math.Abs(screen.WattsPerCpuPercent - 0.5) < 0.03 && Math.Abs(screen.WattsPerBrightnessPercent - 0.04) < 0.006);
+Expect("the parts never exceed the drain", lit.Shares(100, 100, 5) is { Cpu: 0.85, Screen: > 0 and <= 0.1001 });
+DrainModel together = Enumerable.Range(0, 300).Aggregate(DrainModel.Empty, (model, i) => model.Add(i % 40, 6 + 0.6 * (i % 40), 2.5 * (i % 40)));
+Expect("screen and CPU that always change together are not told apart", together.Learned() is { WattsPerBrightnessPercent: 0 });
+Expect("a drain model saved by 0.9.8 still loads", System.Text.Json.JsonSerializer.Deserialize<DrainModel>("{\"Minutes\":5,\"Cpu\":1,\"Watts\":2,\"CpuCpu\":3,\"CpuWatts\":4}") is { Minutes: 5, Screen: null } && System.Text.Json.JsonSerializer.Deserialize<DrainModel>(System.Text.Json.JsonSerializer.Serialize(lit)) == lit);
+AppUsageReport litReport = AppUsageHistoryService.BuildReport([Slice(0, 3600, true, 20, 0, 0) with { DrainWattHours = 20, Brightness = 60 }], minute0, minute0.AddHours(1), true, lit);
+Expect("the screen gets its own row and everything adds up", litReport.Rows.Select(r => r.Name).SequenceEqual(["A", "Screen", "Other hardware"]) && Math.Abs(litReport.Rows.Sum(r => r.SharePercent) - 100) < 0.001 && litReport.Rows[1].CpuText == "Avg brightness 60%");
 void AddDrain(double cpu) => drain = drain.Add(cpu, 8 + 0.5 * cpu + (random.NextDouble() - 0.5) * 4);
 
 UsageSlice[] busy = Enumerable.Range(0, 10).Select(i => Slice(i * 60, 60, true, 35, 2, 1)).ToArray();
 DateTimeOffset busyEnd = minute0.AddMinutes(10);
-Expect("alert names the app that keeps the CPU busy", AppDrainAlertRules.Check(busy, busyEnd, 20, DrainModel.Empty) is { Name: "A" } alert && AppDrainAlertRules.Describe(alert).StartsWith("A has averaged 35% CPU for 10 min on battery"));
+Expect("alert names the app that keeps the CPU busy", AppDrainAlertRules.Check(busy, busyEnd, 20, DrainModel.Empty) is { Name: "A" } alert && AppDrainAlertRules.Describe(alert, TimeSpan.FromMinutes(45)) is { } alertText && alertText.StartsWith("A has averaged 35% CPU for 10 min on battery") && alertText.EndsWith("Without it: about 45 min more."));
 Expect("no app alert below the limit, on the charger or after a short time",
     AppDrainAlertRules.Check(busy, busyEnd, 40, DrainModel.Empty) is null &&
     AppDrainAlertRules.Check([.. busy[..9], Slice(540, 60, false, 35, 2, 1)], busyEnd, 20, DrainModel.Empty) is null &&
     AppDrainAlertRules.Check(busy[..5], busyEnd, 20, DrainModel.Empty) is null);
+
+// 1 Wh per minute is 60 W, and A takes the rule of thumb's share of it.
+IReadOnlyDictionary<string, TimeSpan> extra = BatteryTimeRules.ExtraTimes(busy, busyEnd, 60, DrainModel.Empty);
+double appWatts = AppUsageHistoryService.BuildReport(busy, minute0, busyEnd, true, DrainModel.Empty).Rows[0].WattHours * 6;
+Expect("minutes gained by closing an app", Math.Abs(extra["A"].TotalHours - (60 / (60 - appWatts) - 1)) < 0.001 && extra["A"] > extra["B"]);
+Expect("no minutes gained without battery readings", BatteryTimeRules.ExtraTimes([Slice(0, 600, false, 35, 2, 1)], busyEnd, 60, DrainModel.Empty).Count == 0);
+
+UsageSlice[] session = [Slice(0, 60, true, 90, 1, 1), Slice(60, 600, false, 9, 9, 1), .. Enumerable.Range(11, 8).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1140, 60, false, 5, 5, 1), .. Enumerable.Range(20, 10).Select(i => Slice(i * 60, 60, true, 30, 10, 1)), Slice(1800, 5, false, 5, 5, 1)];
+Expect("summary covers the last time on battery, over a short plug-in", BatteryTimeRules.DescribeSession(session, minute0.AddSeconds(1805), DrainModel.Empty) is { } summary && summary.StartsWith("18 min on battery, ") && summary.Contains("Top: A ") && summary.Contains(", B "));
+Expect("no summary after a few minutes", BatteryTimeRules.DescribeSession(session[^4..], minute0.AddSeconds(1805), DrainModel.Empty) is null);
+
+string? Sleep(int before, bool pluggedBefore, int after, double hours)
+{
+    var watch = new SleepDrainWatch();
+    watch.Observe(minute0, before, pluggedBefore);
+    // The first reading after waking up is still the old one.
+    return watch.Observe(minute0.AddHours(hours), before, false) ?? watch.Observe(minute0.AddHours(hours).AddSeconds(30), after, false);
+}
+
+Expect("battery loss during sleep is reported", Sleep(80, false, 71, 8) is { } lost && lost.StartsWith("The battery lost 9% in 8h 0m of sleep"));
+Expect("normal loss, charging, short gaps and slow loss are not", Sleep(77, false, 73, 7.7) is null && Sleep(80, false, 95, 8) is null && Sleep(80, true, 71, 8) is null && Sleep(80, false, 71, 0.5) is null && Sleep(80, false, 71, 48) is null);
+Expect("chart scale is a round number above the highest bar", PowerTray.Controls.BatteryDaysChartControl.NiceMaximum(67) == 80 && PowerTray.Controls.BatteryDaysChartControl.NiceMaximum(18.2) == 20 && PowerTray.Controls.BatteryDaysChartControl.NiceMaximum(0) > 0);
 
 string dataFolder = Path.Combine(Path.GetTempPath(), "PowerTrayUsage-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(dataFolder);
@@ -306,6 +342,21 @@ try
     var batteryAgain = new BatteryUsageService(batteryFolder);
     batteryAgain.Record(new BatteryStatus { Percentage = 57 }, DateTime.Today, null);
     batteryAgain.Flush();
+    // Two days ago: 80 -> 70% on battery with a 1% wobble, a charge nobody saw, then 90 -> 85% asleep.
+    string daysFolder = Path.Combine(dataFolder, "days");
+    Directory.CreateDirectory(daysFolder);
+    DateTime dayStart = DateTime.Today.AddDays(-2).AddHours(10);
+    string Reading(double minute, int percent, bool plugged) => $"{{\"timestamp\":\"{new DateTimeOffset(dayStart.AddMinutes(minute)):O}\",\"batteryPercent\":{percent},\"isPluggedIn\":{(plugged ? "true" : "false")},\"batteryWatts\":-99}}";
+    File.WriteAllLines(Path.Combine(daysFolder, "battery-usage-samples.jsonl"), [Reading(0, 80, false), Reading(1, 79, false), Reading(2, 80, false), Reading(3, 70, false), Reading(200, 90, false), Reading(500, 85, true), Reading(501, 84, true)]);
+    BatteryStatus full = new() { Percentage = 84, IsPluggedIn = true, BatteryHealth = new BatteryHealthInfo { FullChargeCapacityMilliWattHours = 70000 } };
+    for (int i = 0; i < 2; i++)
+    {
+        var dayHistory = new BatteryUsageService(daysFolder);
+        dayHistory.Record(full, DateTime.Today, null);
+        IReadOnlyList<BatteryDay> days = dayHistory.Record(full, DateTime.Today, null).Days;
+        Expect($"one total per day, sleep included (start {i + 1})", days.Count == 2 && days[0] is { Percent: 15, Minutes: 3 } && days[1] is { Percent: 0 } && File.ReadLines(Path.Combine(daysFolder, "battery-days.jsonl")).Count() == 1);
+    }
+
     Expect("saving again adds to the battery history, never repeats it", File.ReadAllText(samplesFile).StartsWith(firstLines) && File.ReadLines(samplesFile).Distinct().Count() == File.ReadLines(samplesFile).Count() && File.ReadLines(samplesFile).Count() is 3 or 4);
 }
 finally
@@ -314,25 +365,46 @@ finally
 }
 
 using (var slowed = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 30 127.0.0.1") { RedirectStandardOutput = true, CreateNoWindow = true })!)
+using (var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 30 127.0.0.1") { RedirectStandardOutput = true, CreateNoWindow = true })!)
 {
     try
     {
         var target = (slowed.Id, slowed.StartTime.ToFileTimeUtc());
         var before = slowed.PriorityClass; // Not always Normal: it can come from the parent process.
         var efficiency = new EfficiencyModeService();
-        CommandResult on = efficiency.Toggle("Ping", [target]);
+        efficiency.SlowDown("Ping", [target]);
         slowed.Refresh();
-        Expect("Efficiency mode lowers an app's priority", on.Success && efficiency.IsOn([target]) && slowed.PriorityClass == System.Diagnostics.ProcessPriorityClass.Idle);
-        CommandResult off = efficiency.Toggle("Ping", [target]);
+        using var ended = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 30 127.0.0.1") { RedirectStandardOutput = true, CreateNoWindow = true })!;
+        ended.Kill();
+        ended.WaitForExit(); // Windows still lists it while this handle is open, but its name cannot be read any more.
+        var pingStats = new ProcessStatsService(checksRoot);
+        pingStats.Sample(new BatteryStatus { IsPluggedIn = true }, null);
+        Expect("a Windows tool has its own name, not the one all of Windows shares", pingStats.FindProcesses("TCP/IP Ping Command").Contains(target) && ProcessUsageInfo.IsSystemName(ProcessUsageInfo.WindowsProductName));
+        Expect("Efficiency mode lowers an app's priority", efficiency.IsOn("ping") && slowed.PriorityClass == System.Diagnostics.ProcessPriorityClass.Idle);
+        // What a process started by a slowed one looks like: already at the lowest priority.
+        child.PriorityClass = System.Diagnostics.ProcessPriorityClass.Idle;
+        efficiency.SlowDown("Ping", [target, (child.Id, child.StartTime.ToFileTimeUtc())]);
+        efficiency.Restore("Ping");
         slowed.Refresh();
-        Expect("turning it off restores the priority", off.Success && !efficiency.IsOn([target]) && slowed.PriorityClass == before);
-        Expect("a reused process number is left alone", !efficiency.Toggle("Ping", [(slowed.Id, 1)]).Success);
+        child.Refresh();
+        Expect("turning it off restores the priority", !efficiency.IsOn("Ping") && slowed.PriorityClass == before);
+        Expect("processes started later get the app's old priority too", child.PriorityClass == before);
+        efficiency.SlowDown("Ping", [(slowed.Id, 1)]);
+        Expect("a reused process number is left alone", !efficiency.IsOn("Ping") && !EfficiencyModeService.CanChange([(slowed.Id, 1)]) && EfficiencyModeService.CanChange([target]));
+        efficiency.SlowDown("Ping", [target]);
+        efficiency.SlowDown("Ping", []);
+        Expect("a closed app is forgotten", efficiency.Apps.Count == 0);
     }
     finally
     {
         slowed.Kill();
+        child.Kill();
     }
 }
+
+LogService.Info("last line of the checks");
+Expect("the checks write to their own log", LogService.LogPath != realLog && File.ReadAllText(LogService.LogPath).Contains("last line of the checks"));
+Directory.Delete(checksRoot, recursive: true);
 
 return failures == 0 ? 0 : 1;
 

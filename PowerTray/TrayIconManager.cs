@@ -26,6 +26,7 @@ public sealed class TrayIconManager : IDisposable
     private SettingsWindow? _settingsWindow;
     private DimmerWindow? _dimmerWindow;
     private WindowsThemeSettingsWindow? _windowsThemeSettingsWindow;
+    private AppAlertWindow? _appAlertWindow;
     private bool _disposed;
 
     public TrayIconManager(MainViewModel viewModel, Func<SettingsWindow> settingsWindowFactory, Func<DimmerWindow> dimmerWindowFactory, Func<WindowsThemeSettingsWindow> windowsThemeSettingsWindowFactory)
@@ -39,6 +40,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.OpenWindowsThemeSettingsRequested += (_, _) => ShowWindowsThemeSettings();
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _viewModel.NotificationRequested += ViewModel_NotificationRequested;
+        _viewModel.AppAlertRequested += ViewModel_AppAlertRequested;
         _appIcon = LoadTrayIcon();
         _notifyIcon = CreateNotifyIcon();
         UpdateTrayStatus();
@@ -166,6 +168,8 @@ public sealed class TrayIconManager : IDisposable
         _disposed = true;
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _viewModel.NotificationRequested -= ViewModel_NotificationRequested;
+        _viewModel.AppAlertRequested -= ViewModel_AppAlertRequested;
+        _appAlertWindow?.Close();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
         _appIcon.Dispose();
@@ -272,6 +276,33 @@ public sealed class TrayIconManager : IDisposable
         {
             _notifyIcon.ShowBalloonTip(6000, AppDisplayName, message, ToolTipIcon.Info);
         }
+    }
+
+    // Tray balloons cannot have buttons, so this one is a small window of our own.
+    private void ViewModel_AppAlertRequested(object? sender, (string Message, string App) alert)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!AppAlertWindow.CanShowNow())
+        {
+            // During a full-screen game or presentation Windows decides what happens with the balloon.
+            ViewModel_NotificationRequested(sender, alert.Message);
+            return;
+        }
+
+        _appAlertWindow?.Close();
+        _appAlertWindow = new AppAlertWindow(
+            alert.Message,
+            slowDown: _viewModel.CanSlowDown(alert.App) ? () => _viewModel.SlowDownApp(alert.App) : null,
+            show: () =>
+            {
+                ShowDashboard();
+                _viewModel.ShowAppUsage(alert.App);
+            });
+        _appAlertWindow.Show();
     }
 
     private void UpdateTrayStatus()

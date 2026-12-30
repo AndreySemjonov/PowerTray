@@ -12,10 +12,14 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public bool IsSelected { get; init; }
     public bool IsEfficient { get; init; }
 
+    // For rows that are not about CPU: what they are instead.
+    public string? Note { get; init; }
+    // How much longer the battery would last without this app.
+    public TimeSpan ExtraTime { get; init; }
+
     public string NameText => IsEfficient ? $"{Name} (eco)" : Name;
 
-    public string CpuText => AveragePercent <= 0
-        ? "Screen, Wi-Fi, GPU, idle"
+    public string CpuText => Note is not null ? Note
         : LastWeek is not null ? $"Avg {AveragePercent:N1}%, before {LastWeek.AveragePercent:N1}%"
         : IsApp ? $"Avg {AveragePercent:N1}% | Max {MaxPercent:N0}%" : $"Avg {AveragePercent:N1}%";
 
@@ -26,7 +30,8 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
         Name,
-        $"Average CPU: {AveragePercent:N1}%",
+        Note ?? $"Average CPU: {AveragePercent:N1}%",
+        ExtraTime >= TimeSpan.FromMinutes(1) ? $"Closing it now: about {FormatMinutes(ExtraTime)} more on battery" : null,
         IsApp ? $"Highest CPU: {MaxPercent:N1}%" : null,
         IsApp ? $"Time above 1% CPU: {FormatDuration(ActiveTime)}" : null,
         WattHours > 0 ? $"Estimated battery use: {WattHours:N2} Wh" : null,
@@ -34,6 +39,9 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         WattHours > 0 ? "Battery use is estimated from CPU use: good for ranking apps, not an exact measurement." : null,
         IsApp ? "Click to show this app on the graph. Right-click for Efficiency mode." : null
     }.Where(line => line is not null));
+
+    // For estimates, where seconds would only look exact.
+    public static string FormatMinutes(TimeSpan value) => value.TotalHours >= 1 ? FormatDuration(value) : $"{(int)value.TotalMinutes} min";
 
     public static string FormatDuration(TimeSpan value) =>
         value.TotalHours >= 1 ? $"{(int)value.TotalHours}h {value.Minutes}m"

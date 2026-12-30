@@ -14,6 +14,7 @@ internal static class Program
     {
         string fixtureRoot = Path.Combine(Path.GetTempPath(), "PowerTrayMonitoringChecks-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(fixtureRoot);
+        LogService.AppDataRoot = fixtureRoot; // Not the user's real log and history.
         try
         {
             return RunChecks(Path.Combine(fixtureRoot, "settings.json"));

@@ -2,20 +2,36 @@ namespace PowerTray.Models;
 
 public sealed class ProcessUsageInfo
 {
+    public const string WindowsProductName = "Microsoft\u00AE Windows\u00AE Operating System";
+
     private static readonly HashSet<string> SystemProcessNames = new(StringComparer.OrdinalIgnoreCase)
     {
+        WindowsProductName, // In history saved before 0.9.9.
+        "Application Frame Host",
+        "COM Surrogate",
         "Console Window Host",
+        "Data Exchange Host",
         "Desktop Window Manager",
         "File Explorer",
+        "Host Process for Windows Services",
+        "Host Process for Windows Tasks",
         "Microsoft Defender",
+        "Microsoft Defender SmartScreen",
+        "Runtime Broker",
+        "Shell Infrastructure Host",
+        "ShellHost",
         "Start Menu",
         "System",
         "System Idle",
         "Text Input",
+        "User OOBE Broker",
+        "Windows Explorer",
         "Windows Search",
         "Windows Security",
         "Windows Service Host",
         "Windows Shell",
+        "Windows Shell Experience Host",
+        "Windows Start Experience Host",
         "WMI Provider Host"
     };
 

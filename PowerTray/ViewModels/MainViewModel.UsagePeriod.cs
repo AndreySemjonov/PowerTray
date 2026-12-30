@@ -23,6 +23,7 @@ public sealed class AppUsageItem(AppUsageRow row) : ObservableObject
 public sealed partial class MainViewModel
 {
     private static readonly TimeSpan LongPeriodRefreshInterval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan MinExtraTime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan MinLastWeek = TimeSpan.FromHours(1);
     private UsagePeriod _selectedUsagePeriod = UsagePeriods[0];
     private bool _usageOnBatteryOnly;
@@ -32,6 +33,9 @@ public sealed partial class MainViewModel
     private ICommand? _selectUsageRangeCommand;
     private ICommand? _selectUsageAppCommand;
     private ICommand? _toggleEfficiencyModeCommand;
+    private ICommand? _toggleEfficiencyOnBatteryCommand;
+    // Slowed by hand, until the app or PowerTray closes. The remembered ones are in the settings.
+    private readonly HashSet<string> _slowedByHand = new(StringComparer.OrdinalIgnoreCase);
     private string? _selectedUsageApp;
     private static readonly TimeSpan AppDrainAlertCooldown = TimeSpan.FromHours(2);
     private readonly Dictionary<string, DateTimeOffset> _lastAppDrainAlerts = new(StringComparer.OrdinalIgnoreCase);
@@ -92,15 +96,108 @@ public sealed partial class MainViewModel
 
     public ICommand ToggleEfficiencyModeCommand => _toggleEfficiencyModeCommand ??= new RelayCommand(parameter =>
     {
-        if (parameter is AppUsageRow { IsApp: true } app)
+        if (parameter is not AppUsageRow { IsApp: true } app)
         {
-            CommandResult result = ProcessUsageInfo.IsSystemName(app.Name)
-                ? new CommandResult { Message = $"{app.Name} is part of Windows and stays as it is." }
-                : _efficiencyMode.Toggle(app.Name, _processStatsService.FindProcesses(app.Name));
-            Notify(result.Message);
+            return;
+        }
+
+        if (_efficiencyMode.IsOn(app.Name))
+        {
+            _slowedByHand.Remove(app.Name);
+            _efficiencyMode.Restore(app.Name);
+            Notify($"Efficiency mode off for {app.Name}.");
             RefreshUsagePeriod();
         }
+        else
+        {
+            SlowDownApp(app.Name);
+        }
     });
+
+    public ICommand ToggleEfficiencyOnBatteryCommand => _toggleEfficiencyOnBatteryCommand ??= new RelayCommand(parameter =>
+    {
+        if (parameter is not AppUsageRow { IsApp: true } app)
+        {
+            return;
+        }
+
+        List<string> remembered = _settingsService.Current.EfficiencyModeAppsOnBattery;
+        if (remembered.RemoveAll(name => name.Equals(app.Name, StringComparison.OrdinalIgnoreCase)) > 0)
+        {
+            Notify($"{app.Name} keeps its normal speed on battery.");
+        }
+        else if (WhyNotSlowDown(app.Name) is { } reason)
+        {
+            Notify(reason);
+            return;
+        }
+        else
+        {
+            remembered.Add(app.Name);
+            _slowedByHand.Remove(app.Name);
+            Notify($"{app.Name} runs in Efficiency mode whenever the laptop is on battery.");
+        }
+
+        _settingsService.Save(_settingsService.Current);
+        UpdateEfficiencyMode(Battery.IsPluggedIn);
+        RefreshUsagePeriod();
+    });
+
+    public bool IsSlowedOnBattery(string app) => _settingsService.Current.EfficiencyModeAppsOnBattery.Contains(app, StringComparer.OrdinalIgnoreCase);
+
+    public bool CanSlowDown(string app) => !_efficiencyMode.IsOn(app) && WhyNotSlowDown(app) is null;
+
+    public void SlowDownApp(string app)
+    {
+        string? reason = WhyNotSlowDown(app);
+        if (reason is null)
+        {
+            _slowedByHand.Add(app);
+            _efficiencyMode.SlowDown(app, _processStatsService.FindProcesses(app));
+        }
+
+        Notify(reason ?? $"Efficiency mode on for {app}.");
+        RefreshUsagePeriod();
+    }
+
+    // Opens the details page with the last 10 minutes and this app's line.
+    public void ShowAppUsage(string app)
+    {
+        ShowUsageDetails();
+        SelectedUsagePeriod = UsagePeriods[0];
+        _usageSelectionTime = null;
+        _selectedUsageApp = app;
+        RefreshUsagePeriod();
+    }
+
+    private string? WhyNotSlowDown(string app)
+    {
+        IReadOnlyList<(int, long)> processes = _processStatsService.FindProcesses(app);
+        return ProcessUsageInfo.IsSystemName(app) ? $"{app} is part of Windows and stays as it is."
+            : processes.Count == 0 ? $"{app} is not running now."
+            : !EfficiencyModeService.CanChange(processes) ? $"Windows does not allow PowerTray to change {app}."
+            : null;
+    }
+
+    // Runs after every process reading, so processes that an app starts later are slowed too.
+    private void UpdateEfficiencyMode(bool pluggedIn)
+    {
+        string[] wanted = _slowedByHand.Concat(pluggedIn ? [] : _settingsService.Current.EfficiencyModeAppsOnBattery).ToArray();
+        foreach (string app in _efficiencyMode.Apps.Except(wanted, StringComparer.OrdinalIgnoreCase))
+        {
+            _efficiencyMode.Restore(app);
+        }
+
+        if (!IsMonitoringPaused) // While paused there is no process list to go by.
+        {
+            foreach (string app in wanted)
+            {
+                _efficiencyMode.SlowDown(app, _processStatsService.FindProcesses(app));
+            }
+
+            _slowedByHand.RemoveWhere(app => !_efficiencyMode.IsOn(app));
+        }
+    }
 
     public ObservableCollection<AppUsageItem> UsageApps { get; } = [];
     public ObservableCollection<AppUsageItem> UsageGpuApps { get; } = [];
@@ -114,6 +211,7 @@ public sealed partial class MainViewModel
     public int UsageSlotCount => (int)(SelectedUsagePeriod.Length / SelectedUsagePeriod.Slot);
     public string UsageListTitle => UsageOnBatteryOnly ? "Battery Use (estimate)" : "CPU Drivers";
     public string UsageGpuEmptyText => UsageGpuApps.Count == 0 ? "No GPU use by apps recorded here." : string.Empty;
+    public string UsageExtraTimeText { get; private set; } = string.Empty;
     public string UsageRangeText { get; private set; } = string.Empty;
     public string UsageSummaryText { get; private set; } = string.Empty;
 
@@ -167,10 +265,14 @@ public sealed partial class MainViewModel
             _selectedUsageApp = null; // Without its row there is nothing to click to hide the line again.
         }
 
+        IReadOnlyDictionary<string, TimeSpan> extraTimes = GetExtraTimes(now);
+        KeyValuePair<string, TimeSpan> best = extraTimes.Where(app => !ProcessUsageInfo.IsSystemName(app.Key)).DefaultIfEmpty().MaxBy(app => app.Value);
+        UsageExtraTimeText = best.Value >= MinExtraTime ? $"Close {best.Key}: about +{AppUsageRow.FormatMinutes(best.Value)}" : string.Empty;
         UpdateItems(UsageApps, report.Rows.Select(row => row with
         {
             IsSelected = IsSelectedApp(row.Name),
-            IsEfficient = row.IsApp && _efficiencyMode.IsOn(_processStatsService.FindProcesses(row.Name)),
+            IsEfficient = row.IsApp && _efficiencyMode.IsOn(row.Name),
+            ExtraTime = row.IsApp ? extraTimes.GetValueOrDefault(row.Name) : TimeSpan.Zero,
             LastWeek = row.IsApp && lastWeek?.Duration >= MinLastWeek
                 ? lastWeek.Rows.FirstOrDefault(old => old.Name.Equals(row.Name, StringComparison.OrdinalIgnoreCase)) ?? new AppUsageRow(row.Name, 0, 0, TimeSpan.Zero, 0, 0, 0, true)
                 : null
@@ -187,7 +289,7 @@ public sealed partial class MainViewModel
         {
             nameof(UsageSlotCount), nameof(UsageCpuValues), nameof(UsageGpuValues), nameof(UsageCpuPeaks), nameof(UsageGpuPeaks),
             nameof(UsageTimeLabels), nameof(UsageSelection), nameof(UsageListTitle), nameof(UsageRangeText), nameof(UsageSummaryText),
-            nameof(UsageAppValues), nameof(UsageGpuEmptyText)
+            nameof(UsageAppValues), nameof(UsageGpuEmptyText), nameof(UsageExtraTimeText)
         })
         {
             OnPropertyChanged(property);
@@ -232,6 +334,18 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(SecondaryCpuDriverToolTip));
     }
 
+    private IReadOnlyDictionary<string, TimeSpan> GetExtraTimes(DateTimeOffset now)
+    {
+        if (Battery.IsPluggedIn)
+        {
+            return new Dictionary<string, TimeSpan>();
+        }
+
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        double fullWattHours = (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours ?? 0) / 1000d;
+        return BatteryTimeRules.ExtraTimes(history.GetSlices(now - AppUsageHistoryService.RecentPeriod), now, fullWattHours * Battery.Percentage / 100, history.DrainModel);
+    }
+
     private bool IsSelectedApp(string name) => name.Equals(_selectedUsageApp, StringComparison.OrdinalIgnoreCase);
 
     private static void UpdateItems(ObservableCollection<AppUsageItem> items, IEnumerable<AppUsageRow> rows)
@@ -271,7 +385,10 @@ public sealed partial class MainViewModel
             now - _lastAppDrainAlerts.GetValueOrDefault(app.Name) >= AppDrainAlertCooldown)
         {
             _lastAppDrainAlerts[app.Name] = now;
-            Notify(AppDrainAlertRules.Describe(app));
+            string message = AppDrainAlertRules.Describe(app, GetExtraTimes(now).GetValueOrDefault(app.Name));
+            LogService.Info(message);
+            StatusMessage = message;
+            AppAlertRequested?.Invoke(this, (message, app.Name));
         }
     }
 }

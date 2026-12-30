@@ -41,6 +41,8 @@ public sealed class SettingsViewModel : ObservableObject
     private int _drainAlertWatts;
     private int _appDrainAlertPercent;
     private bool _enableChargerAlert;
+    private bool _enableBatterySummary;
+    private bool _enableSleepDrainAlert;
     private string _status = string.Empty;
 
     public SettingsViewModel(SettingsService settingsService, StartupService startupService)
@@ -79,6 +81,8 @@ public sealed class SettingsViewModel : ObservableObject
         _drainAlertWatts = settings.DrainAlertWatts;
         _appDrainAlertPercent = settings.AppDrainAlertPercent;
         _enableChargerAlert = settings.EnableChargerAlert;
+        _enableBatterySummary = settings.EnableBatterySummary;
+        _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
 
         BrowseCommand = new RelayCommand(Browse);
         BrowseHwinfoRecoveryScriptCommand = new RelayCommand(BrowseHwinfoRecoveryScript);
@@ -327,6 +331,18 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _enableChargerAlert, value);
     }
 
+    public bool EnableBatterySummary
+    {
+        get => _enableBatterySummary;
+        set => SetProperty(ref _enableBatterySummary, value);
+    }
+
+    public bool EnableSleepDrainAlert
+    {
+        get => _enableSleepDrainAlert;
+        set => SetProperty(ref _enableSleepDrainAlert, value);
+    }
+
     public string Status
     {
         get => _status;
@@ -444,6 +460,9 @@ public sealed class SettingsViewModel : ObservableObject
             DrainAlertWatts = DrainAlertWatts,
             AppDrainAlertPercent = AppDrainAlertPercent,
             EnableChargerAlert = EnableChargerAlert,
+            EnableBatterySummary = EnableBatterySummary,
+            EnableSleepDrainAlert = EnableSleepDrainAlert,
+            EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode
         };
 

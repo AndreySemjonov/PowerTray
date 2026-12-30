@@ -9,6 +9,7 @@ public partial class SettingsWindow : Window
     public SettingsWindow(SettingsViewModel viewModel)
     {
         InitializeComponent();
+        MaxHeight = SystemParameters.WorkArea.Height;
         DataContext = viewModel;
         viewModel.Saved += (_, _) => Close();
     }

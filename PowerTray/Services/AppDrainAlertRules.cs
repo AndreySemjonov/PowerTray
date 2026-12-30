@@ -16,9 +16,10 @@ public static class AppDrainAlertRules
             : null;
     }
 
-    public static string Describe(AppUsageRow app)
+    public static string Describe(AppUsageRow app, TimeSpan extraTime)
     {
         string text = $"{app.Name} has averaged {app.AveragePercent:N0}% CPU for {Window.TotalMinutes:N0} min on battery";
-        return app.WattHours > 0 ? $"{text}, about {app.WattHours / Window.TotalHours:N1} W." : $"{text}.";
+        text = app.WattHours > 0 ? $"{text}, about {app.WattHours / Window.TotalHours:N1} W." : $"{text}.";
+        return extraTime >= TimeSpan.FromMinutes(1) ? $"{text} Without it: about {AppUsageRow.FormatMinutes(extraTime)} more." : text;
     }
 }

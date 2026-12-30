@@ -12,4 +12,6 @@ public sealed class BatteryUsageSnapshot
     public string ChargeBehaviorText { get; init; } = "Usage: collecting";
     public string SinceFullChargeText { get; init; } = "Since full: not available";
     public IReadOnlyList<BatteryUsageBucket> Buckets { get; init; } = [];
+    // One total per day, today last.
+    public IReadOnlyList<Services.BatteryDay> Days { get; init; } = [];
 }

@@ -13,12 +13,14 @@ public sealed record UsageSlice(
     double? GpuPercent,
     double DrainWattHours,
     Dictionary<string, double> AppCpuSeconds,
-    Dictionary<string, double>? AppGpuSeconds = null);
+    Dictionary<string, double>? AppGpuSeconds = null,
+    double? Brightness = null);
 
 public sealed class AppUsageHistoryService
 {
     public const string OtherName = "Other / short-lived";
-    private const string NotCpuName = "Not CPU";
+    private const string ScreenName = "Screen";
+    private const string OtherHardwareName = "Other hardware";
     private const int MaxRows = 15;
     private const double SmallestRowShare = 0.005;
     private const double ActivePercent = 1;
@@ -121,7 +123,7 @@ public sealed class AppUsageHistoryService
     // One list for one time range: by CPU, or by battery energy with only the time on battery counted. Rows always add up to 100%.
     public static AppUsageReport BuildReport(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly, DrainModel model, bool allApps = false)
     {
-        double seconds = 0, batterySeconds = 0, cpuSeconds = 0, drain = 0, cpuDrain = 0;
+        double seconds = 0, batterySeconds = 0, cpuSeconds = 0, drain = 0, cpuDrain = 0, screenDrain = 0, brightnessSeconds = 0, brightness = 0;
         var apps = new Dictionary<string, AppTotal>(StringComparer.OrdinalIgnoreCase);
         foreach (UsageSlice slice in slices)
         {
@@ -143,8 +145,12 @@ public sealed class AppUsageHistoryService
             cpuSeconds += sliceCpuSeconds * part;
             drain += slice.DrainWattHours * part;
             // Without any CPU use there is no app to give the CPU part to.
-            double sliceCpuDrain = sliceCpuSeconds > 0 ? slice.DrainWattHours * part * model.CpuShare(slice.CpuPercent, slice.DrainWattHours * 3600 / slice.Seconds) : 0;
+            (double cpuShare, double screenShare) = model.Shares(slice.CpuPercent, slice.Brightness, slice.DrainWattHours * 3600 / slice.Seconds);
+            double sliceCpuDrain = sliceCpuSeconds > 0 ? slice.DrainWattHours * part * cpuShare : 0;
             cpuDrain += sliceCpuDrain;
+            screenDrain += slice.DrainWattHours * part * screenShare;
+            brightnessSeconds += slice.Brightness is null ? 0 : overlap;
+            brightness += (slice.Brightness ?? 0) * overlap;
             foreach ((string name, double appSeconds) in slice.AppCpuSeconds)
             {
                 double percent = appSeconds / slice.Seconds;
@@ -178,9 +184,14 @@ public sealed class AppUsageHistoryService
             rows.Add(Row(OtherName, other, isApp: false));
         }
 
-        if (batteryOnly && drain - cpuDrain > 0)
+        if (batteryOnly && screenDrain > 0)
         {
-            rows.Add(Row(NotCpuName, new AppTotal(0, 0, 0, drain - cpuDrain), isApp: false));
+            rows.Add(Row(ScreenName, new AppTotal(0, 0, 0, screenDrain), isApp: false) with { Note = $"Avg brightness {brightness / brightnessSeconds:N0}%" });
+        }
+
+        if (batteryOnly && drain - cpuDrain - screenDrain > 0)
+        {
+            rows.Add(Row(OtherHardwareName, new AppTotal(0, 0, 0, drain - cpuDrain - screenDrain), isApp: false) with { Note = screenDrain > 0 ? "Wi-Fi, GPU, idle" : "Screen, Wi-Fi, GPU, idle" });
         }
 
         double largest = rows.Select(row => row.SharePercent).DefaultIfEmpty(0).Max();
@@ -293,10 +304,14 @@ public sealed class AppUsageHistoryService
             seconds,
             a.OnBattery,
             (a.CpuPercent * a.Seconds + b.CpuPercent * b.Seconds) / seconds,
-            a.GpuPercent is { } gpuA && b.GpuPercent is { } gpuB ? (gpuA * a.Seconds + gpuB * b.Seconds) / seconds : a.GpuPercent ?? b.GpuPercent,
+            Average(a.GpuPercent, b.GpuPercent),
             a.DrainWattHours + b.DrainWattHours,
             Add(a.AppCpuSeconds, b.AppCpuSeconds),
-            a.AppGpuSeconds is null ? b.AppGpuSeconds : b.AppGpuSeconds is null ? a.AppGpuSeconds : Add(a.AppGpuSeconds, b.AppGpuSeconds));
+            a.AppGpuSeconds is null ? b.AppGpuSeconds : b.AppGpuSeconds is null ? a.AppGpuSeconds : Add(a.AppGpuSeconds, b.AppGpuSeconds),
+            Average(a.Brightness, b.Brightness));
+
+        double? Average(double? first, double? second) =>
+            first is { } x && second is { } y ? (x * a.Seconds + y * b.Seconds) / seconds : first ?? second;
 
         static Dictionary<string, double> Add(Dictionary<string, double> first, Dictionary<string, double> second)
         {
@@ -330,7 +345,7 @@ public sealed class AppUsageHistoryService
     {
         if (minute.OnBattery && minute.DrainWattHours > 0 && minute.Seconds >= 30)
         {
-            _drainModel = _drainModel.Add(minute.CpuPercent, minute.DrainWattHours * 3600 / minute.Seconds);
+            _drainModel = _drainModel.Add(minute.CpuPercent, minute.DrainWattHours * 3600 / minute.Seconds, minute.Brightness);
         }
     }
 
