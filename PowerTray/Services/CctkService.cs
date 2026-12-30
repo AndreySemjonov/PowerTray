@@ -43,19 +43,22 @@ public sealed class CctkService
 
     public async Task<CommandResult> ShowCurrentAsync(bool allowElevation = false)
     {
+        // The helper goes first: without admin rights Dell usually refuses the direct read, after a second or more.
+        CommandResult? helperResult = IsAdministrator() ? null : await TryReadViaHelperAsync(WindowsBatteryUsageIpc.PrimaryBatteryChargeReadback);
+        if (helperResult is { Success: true })
+        {
+            return helperResult;
+        }
+
         CommandResult result = await ExecuteAsync(QueryArgument, requiresAdmin: false);
         if (result.Success || IsAdministrator())
         {
             return result;
         }
 
-        if (RequiresAdministrator(result))
+        if (helperResult is not null && RequiresAdministrator(result))
         {
-            CommandResult? helperResult = await TryReadViaHelperAsync(WindowsBatteryUsageIpc.PrimaryBatteryChargeReadback);
-            if (helperResult is not null)
-            {
-                return helperResult;
-            }
+            return helperResult;
         }
 
         return allowElevation
@@ -65,6 +68,12 @@ public sealed class CctkService
 
     public async Task<CommandResult> ShowThermalManagementAsync(bool allowElevation = false)
     {
+        CommandResult? helperResult = IsAdministrator() ? null : await TryReadViaHelperAsync(WindowsBatteryUsageIpc.ThermalManagementReadback);
+        if (helperResult is { Success: true })
+        {
+            return helperResult;
+        }
+
         CommandResult result = await ExecuteAsync(ThermalQueryArgument, requiresAdmin: false);
         if (result.Success)
         {
@@ -73,7 +82,6 @@ public sealed class CctkService
 
         if (RequiresAdministrator(result) && !IsAdministrator())
         {
-            CommandResult? helperResult = await TryReadViaHelperAsync(WindowsBatteryUsageIpc.ThermalManagementReadback);
             if (helperResult is not null)
             {
                 return helperResult;

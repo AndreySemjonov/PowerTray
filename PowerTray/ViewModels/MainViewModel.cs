@@ -21,11 +21,8 @@ public sealed partial class MainViewModel : ObservableObject
     private static readonly TimeSpan DiagnosticProcessRefreshInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan WindowsBatteryUsageRefreshInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DellThermalStartupRetryDelay = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan CpuDriverHistoryWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan CpuDriverRecentWindow = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan CpuDriverShortWindow = TimeSpan.FromSeconds(30);
     private const int DellThermalStartupRetryAttempts = 6;
-    private const double CpuDriverActiveThreshold = 1.0;
     private const double SlowRefreshThresholdMs = 1000;
     private const double SlowUiRefreshThresholdMs = 200;
 
@@ -42,8 +39,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly DispatcherTimer _timer = new();
     private readonly List<SensorSample> _samples = [];
     private readonly List<BatteryAverageSample> _batteryAverageSamples = [];
-    private readonly List<CpuDriverSample> _cpuDriverSamples = [];
-    private readonly List<DateTimeOffset> _cpuDriverSampleTimes = [];
+    private IReadOnlyList<AppUsageRow> _recentCpuDrivers = [];
     private bool _isRefreshing;
     private bool _started;
     private bool _isSyncingDellThermalForPowerSource;
@@ -83,8 +79,6 @@ public sealed partial class MainViewModel : ObservableObject
     private IReadOnlyList<double?> _batteryDrainGraphValues = [];
     private IReadOnlyList<double?> _cpuPowerGraphValues = [];
     private IReadOnlyList<double?> _fanGraphValues = [];
-    private IReadOnlyList<UsagePeakInfo> _cpuUsagePeaks = [];
-    private IReadOnlyList<UsagePeakInfo> _gpuUsagePeaks = [];
     private IReadOnlyList<UsagePeakInfo> _batteryDrainPeaks = [];
     private string _cpuGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
     private string _systemUsageGraphSummary = "CPU cur -- | GPU cur -- | CPU avg -- | GPU avg --";
@@ -126,7 +120,6 @@ public sealed partial class MainViewModel : ObservableObject
         TopMemoryProcesses = new ObservableCollection<ProcessUsageInfo>();
         TopGpuProcesses = new ObservableCollection<ProcessUsageInfo>();
         EnergyImpactProcesses = new ObservableCollection<ProcessUsageInfo>();
-        CpuDriverProcesses = new ObservableCollection<CpuDriverInfo>();
         BatteryDrainEvents = new ObservableCollection<BatteryDrainEventInfo>();
         WindowsBatteryUsageProcesses = new ObservableCollection<WindowsBatteryUsageInfo>();
         SelectedWindowsBatteryUsageProcesses = new ObservableCollection<WindowsBatteryUsageInfo>();
@@ -178,11 +171,10 @@ public sealed partial class MainViewModel : ObservableObject
 
             ConfigureTimer();
             OnPropertyChanged(nameof(DetailSamplingText));
-            NotifyUsageDetailMetricsChanged();
             NotifyDashboardWindowSizeChanged();
             if (value)
             {
-                _processStatsService.ResetProcessSampling();
+                RefreshUsagePeriod();
                 _ = RefreshAsync();
             }
         }
@@ -266,7 +258,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             ResetBatteryUsageDateOnDashboardOpen();
-            _processStatsService.ResetProcessSampling();
+            RefreshUsagePeriod();
             _ = RefreshAsync();
             if (SelectedSectionIndex == 1 && ShowBatteryUsageSection)
             {
@@ -294,8 +286,6 @@ public sealed partial class MainViewModel : ObservableObject
 
             if (value)
             {
-                _processStatsService.ResetProcessSampling();
-                _lastProcessRefresh = DateTimeOffset.MinValue;
                 _ = RefreshAsync();
             }
             else if (!IsDashboardVisible)
@@ -491,18 +481,6 @@ public sealed partial class MainViewModel : ObservableObject
         private set => SetProperty(ref _fanGraphValues, value);
     }
 
-    public IReadOnlyList<UsagePeakInfo> CpuUsagePeaks
-    {
-        get => _cpuUsagePeaks;
-        private set => SetProperty(ref _cpuUsagePeaks, value);
-    }
-
-    public IReadOnlyList<UsagePeakInfo> GpuUsagePeaks
-    {
-        get => _gpuUsagePeaks;
-        private set => SetProperty(ref _gpuUsagePeaks, value);
-    }
-
     public IReadOnlyList<UsagePeakInfo> BatteryDrainPeaks
     {
         get => _batteryDrainPeaks;
@@ -687,7 +665,6 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<ProcessUsageInfo> TopMemoryProcesses { get; }
     public ObservableCollection<ProcessUsageInfo> TopGpuProcesses { get; }
     public ObservableCollection<ProcessUsageInfo> EnergyImpactProcesses { get; }
-    public ObservableCollection<CpuDriverInfo> CpuDriverProcesses { get; }
     public ObservableCollection<BatteryDrainEventInfo> BatteryDrainEvents { get; }
     public ObservableCollection<WindowsBatteryUsageInfo> WindowsBatteryUsageProcesses { get; }
     public ObservableCollection<WindowsBatteryUsageInfo> SelectedWindowsBatteryUsageProcesses { get; }
@@ -863,20 +840,19 @@ public sealed partial class MainViewModel : ObservableObject
     public bool CanShowNextBatteryUsageDay => SelectedBatteryUsageDate < DateTime.Today;
     public string TopAppUsageEmptyText => EnergyImpactProcesses.Count == 0 ? "No resource impact data yet" : string.Empty;
     public string TopGpuUsageEmptyText => TopGpuProcesses.Count == 0 ? "No per-process GPU usage detected." : string.Empty;
-    public string CpuDriverEmptyText => CpuDriverProcesses.Count == 0 ? "Collecting CPU driver history..." : string.Empty;
     public string WindowsBatteryUsageEmptyText => WindowsBatteryUsageProcesses.Count == 0 ? WindowsBatteryUsageStatusText : string.Empty;
     public string SelectedWindowsBatteryUsageEmptyText => SelectedWindowsBatteryUsageProcesses.Count == 0 ? SelectedBatteryUsageImpactStatusText : string.Empty;
     public string CpuNowDetailText => $"{CpuUsagePercent:N0}%";
     public string GpuNowDetailText => GpuUsagePercent is { } value ? $"{value:N0}%" : "--";
-    public string CpuMaxDetailText => FormatMaxPercent(CpuGraphValues);
-    public string GpuMaxDetailText => FormatMaxPercent(GpuGraphValues);
+    public string CpuMaxDetailText => FormatMaxPercent(UsageCpuValues);
+    public string GpuMaxDetailText => FormatMaxPercent(UsageGpuValues);
     public string DetailSamplingText => $"{GetRefreshTimerInterval().TotalSeconds:N0}s";
-    public string CpuAverageDetailText => FormatAveragePercent(CpuGraphValues);
-    public string GpuAverageDetailText => FormatAveragePercent(GpuGraphValues);
-    public string CpuTimeAbove50Text => FormatTimeAbove(CpuGraphValues, 50, _settingsService.Current.SensorSampleIntervalSeconds);
-    public string GpuTimeAbove50Text => FormatTimeAbove(GpuGraphValues, 50, _settingsService.Current.SensorSampleIntervalSeconds);
-    public string CpuSamplesDetailText => FormatSampleCount(CpuGraphValues);
-    public string GpuSamplesDetailText => FormatSampleCount(GpuGraphValues);
+    public string CpuAverageDetailText => FormatAveragePercent(UsageCpuValues);
+    public string GpuAverageDetailText => FormatAveragePercent(UsageGpuValues);
+    public string CpuTimeAbove50Text => FormatTimeAbove(UsageCpuValues, 50, SelectedUsagePeriod.Slot);
+    public string GpuTimeAbove50Text => FormatTimeAbove(UsageGpuValues, 50, SelectedUsagePeriod.Slot);
+    public string CpuRecordedDetailText => FormatTimeAbove(UsageCpuValues, -1, SelectedUsagePeriod.Slot);
+    public string GpuRecordedDetailText => FormatTimeAbove(UsageGpuValues, -1, SelectedUsagePeriod.Slot);
     public string BatteryWattsNowDetailText => BatteryPowerWatts is { } value ? $"{value:N1} W" : "--";
     public string BatteryWattsAverageDetailText => FormatSignedAverageWatts(BatteryWattsGraphValues);
     public string BatteryWattsMinDrainDetailText => FormatMinDrainWatts(BatteryWattsGraphValues);
@@ -990,10 +966,10 @@ public sealed partial class MainViewModel : ObservableObject
     public string TopCpuProcessText => TopCpuProcesses.FirstOrDefault() is { } process
         ? process.Name
         : "--";
-    public string PrimaryCpuDriverText => CpuDriverProcesses.ElementAtOrDefault(0)?.Name ?? "--";
-    public string SecondaryCpuDriverText => CpuDriverProcesses.ElementAtOrDefault(1)?.Name ?? "--";
-    public string PrimaryCpuDriverToolTip => CpuDriverProcesses.ElementAtOrDefault(0)?.ToolTipText ?? "Collecting CPU driver history...";
-    public string SecondaryCpuDriverToolTip => CpuDriverProcesses.ElementAtOrDefault(1)?.ToolTipText ?? "Collecting CPU driver history...";
+    public string PrimaryCpuDriverText => _recentCpuDrivers.ElementAtOrDefault(0)?.Name ?? "--";
+    public string SecondaryCpuDriverText => _recentCpuDrivers.ElementAtOrDefault(1)?.Name ?? "--";
+    public string PrimaryCpuDriverToolTip => _recentCpuDrivers.ElementAtOrDefault(0)?.ToolTipText ?? "Collecting CPU driver history...";
+    public string SecondaryCpuDriverToolTip => _recentCpuDrivers.ElementAtOrDefault(1)?.ToolTipText ?? "Collecting CPU driver history...";
     public string PrimaryGpuProcessText => TopGpuProcesses.FirstOrDefault() is { } process
         ? $"{process.Name} {process.GpuText}"
         : "--";
@@ -1041,6 +1017,7 @@ public sealed partial class MainViewModel : ObservableObject
         _chargeTopUpTimer.Stop();
         ConfigureTimer();
         _batteryUsageService.Flush();
+        _processStatsService.UsageHistory.Flush();
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -1049,6 +1026,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             // History is saved every few minutes; a laptop that dies asleep would lose the rest.
             _batteryUsageService.Flush();
+            _processStatsService.UsageHistory.Flush();
             return;
         }
 
@@ -1081,6 +1059,8 @@ public sealed partial class MainViewModel : ObservableObject
         CurrentWindowsPowerMode = mode;
         SyncDellThermalForPowerSourceChangeIfNeeded(status.IsPluggedIn, mode);
         RunChargeTopUpCheck(status);
+        // Only here, where the state was just read: a refresh can deliver an older one and look like a dropout.
+        NotifyChargerProblem(_chargerDropouts.Observe(status.IsPluggedIn, DateTimeOffset.Now));
     }
 
     private void ShowBatteryWattsDetails()
@@ -1155,7 +1135,6 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(FooterStatusText));
         OnPropertyChanged(nameof(DetailSamplingText));
         OnPropertyChanged(nameof(BackgroundRecordingButtonToolTip));
-        NotifyUsageDetailMetricsChanged();
         if (!ShowBatteryUsageSection)
         {
             SelectedSectionIndex = 0;
@@ -1216,7 +1195,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool IsDetailedDiagnosticsActive => IsDashboardVisible && (IsUsageDetailsVisible || IsBatteryWattsDetailsVisible);
 
-    private async Task ApplyWindowsPowerModeAsync(object? parameter, bool saveWifiRule = true)
+    public async Task<CommandResult> ApplyWindowsPowerModeAsync(object? parameter, bool saveWifiRule = true)
     {
         if (parameter is not WindowsPowerMode mode)
         {
@@ -1226,16 +1205,18 @@ public sealed partial class MainViewModel : ObservableObject
             }
             else
             {
-                return;
+                return Report(false, "Unknown Windows power mode.");
             }
         }
 
         bool pluggedIn = Battery.IsPluggedIn;
         try
         {
-            StatusMessage = _windowsPowerModeService.SetConfiguredMode(pluggedIn, mode);
+            string message = _windowsPowerModeService.SetConfiguredMode(pluggedIn, mode);
+            StatusMessage = message;
             RefreshWindowsPowerMode(pluggedIn);
-            await SyncDellThermalProfileIfNeededAsync(mode);
+            CommandResult? thermalSync = await SyncDellThermalProfileIfNeededAsync(mode);
+            message = $"{message} {thermalSync?.Message}".Trim();
             WifiDellThermalAction? syncedThermalAction = _settingsService.Current.DellThermalControlMode == DellThermalControlMode.SyncWithWindowsPowerPlan
                 ? WifiDellThermalAction.SyncWithPowerPlan
                 : null;
@@ -1243,14 +1224,22 @@ public sealed partial class MainViewModel : ObservableObject
                 _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork &&
                 await _windowsThemeAutomationService.SaveCurrentWifiPowerModeRuleAsync(mode, pluggedIn, syncedThermalAction))
             {
-                StatusMessage = $"{StatusMessage} Saved for {_windowsThemeAutomationService.CurrentWifiSsid} ({PowerModeTargetText}).";
+                message = $"{message} Saved for {_windowsThemeAutomationService.CurrentWifiSsid} ({PowerModeTargetText}).";
             }
+
+            return Report(thermalSync?.Success != false, message);
         }
         catch (Exception ex)
         {
             LogService.Error(ex, "Failed to apply Windows power mode.");
-            StatusMessage = ex.Message;
+            return Report(false, ex.Message);
         }
+    }
+
+    private CommandResult Report(bool success, string message)
+    {
+        StatusMessage = message;
+        return new CommandResult { Success = success, Message = message };
     }
 
     private async Task RefreshAsync()
@@ -1294,16 +1283,14 @@ public sealed partial class MainViewModel : ObservableObject
                         IReadOnlyList<ProcessUsageInfo> topCpu,
                         IReadOnlyList<ProcessUsageInfo> topMemory,
                         IReadOnlyList<ProcessUsageInfo> topGpu,
-                        IReadOnlyList<ProcessUsageInfo> cpuDriverHistory,
                         IReadOnlyList<ProcessUsageInfo> energyImpact,
                         string energyImpactTitle,
-                        string energyImpactColumnHeader) = _processStatsService.Sample(battery);
+                        string energyImpactColumnHeader) = _processStatsService.Sample(battery, sensors.GpuUsagePercent);
                     processStats = new ProcessStatsSnapshot(
                         overallCpu,
                         topCpu,
                         topMemory,
                         topGpu,
-                        cpuDriverHistory,
                         energyImpact,
                         energyImpactTitle,
                         energyImpactColumnHeader,
@@ -1358,7 +1345,6 @@ public sealed partial class MainViewModel : ObservableObject
             if (recordActivity && snapshot.ProcessStats is { } processStats)
             {
                 _lastProcessRefresh = snapshot.Timestamp;
-                RecordCpuDriverSamples(processStats.CpuDriverHistory, snapshot.Timestamp);
 
                 if (dashboardVisible)
                 {
@@ -1366,18 +1352,14 @@ public sealed partial class MainViewModel : ObservableObject
                     EnergyImpactTitle = processStats.EnergyImpactTitle;
                     EnergyImpactColumnHeader = processStats.EnergyImpactColumnHeader;
 
-                    ReplaceIfChanged(CpuDriverProcesses, BuildCpuDriverList(snapshot.Timestamp), AreCpuDriverRowsEquivalent);
+                    RefreshRecentCpuDrivers(snapshot.Timestamp);
+                    RefreshUsagePeriod(force: false);
                     ReplaceIfChanged(TopCpuProcesses, processStats.TopCpu, AreProcessRowsEquivalent);
                     ReplaceIfChanged(TopMemoryProcesses, processStats.TopMemory, AreProcessRowsEquivalent);
                     ReplaceIfChanged(TopGpuProcesses, processStats.TopGpu, AreProcessRowsEquivalent);
                     ReplaceIfChanged(EnergyImpactProcesses, processStats.EnergyImpact, AreProcessRowsEquivalent);
                     OnPropertyChanged(nameof(TopAppUsageEmptyText));
                     OnPropertyChanged(nameof(TopGpuUsageEmptyText));
-                    OnPropertyChanged(nameof(CpuDriverEmptyText));
-                    OnPropertyChanged(nameof(PrimaryCpuDriverText));
-                    OnPropertyChanged(nameof(SecondaryCpuDriverText));
-                    OnPropertyChanged(nameof(PrimaryCpuDriverToolTip));
-                    OnPropertyChanged(nameof(SecondaryCpuDriverToolTip));
                     OnPropertyChanged(nameof(TopCpuProcessText));
                     OnPropertyChanged(nameof(PrimaryGpuProcessText));
                     OnPropertyChanged(nameof(PrimaryGpuProcessToolTip));
@@ -1415,11 +1397,13 @@ public sealed partial class MainViewModel : ObservableObject
                     CpuTemperatureCelsius = sensors.CpuTemperatureCelsius,
                     CpuPackagePowerWatts = sensors.CpuPackagePowerWatts,
                     BatteryPowerWatts = Battery.ChargeRateWatts,
+                    IsPluggedIn = battery.IsPluggedIn,
                     FanRpm = sensors.FanRpm.Values.FirstOrDefault(),
                     TopCpuProcessName = GetFreshTopCpuProcessName(snapshot.ProcessStats),
                     TopGpuProcessName = GetFreshTopGpuProcessName(snapshot.ProcessStats)
                 }, dashboardVisible);
                 CheckDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
+                NotifyChargerProblem(ChargerAlertRules.CheckPower(_samples, snapshot.Timestamp, battery.Percentage));
             }
 
             if (dashboardVisible && SelectedSectionIndex == 1)
@@ -1595,6 +1579,8 @@ public sealed partial class MainViewModel : ObservableObject
         return $"No Windows app impact found for {selection.Start:HH:mm} - {selection.End:HH:mm}.";
     }
 
+    public void RefreshCurrentWindowsPowerMode() => RefreshWindowsPowerMode(Battery.IsPluggedIn);
+
     private void RefreshWindowsPowerMode(bool pluggedIn)
     {
         CurrentWindowsPowerMode = ReadWindowsPowerMode(pluggedIn);
@@ -1656,15 +1642,6 @@ public sealed partial class MainViewModel : ObservableObject
         && Math.Round(left.EstimatedEnergyImpactBarPercent, 0) == Math.Round(right.EstimatedEnergyImpactBarPercent, 0)
         && Math.Round(left.EstimatedEnergyPercent, 1) == Math.Round(right.EstimatedEnergyPercent, 1);
 
-    private static bool AreCpuDriverRowsEquivalent(CpuDriverInfo left, CpuDriverInfo right) =>
-        left.Name.Equals(right.Name, StringComparison.Ordinal)
-        && Math.Round(left.NowPercent, 1) == Math.Round(right.NowPercent, 1)
-        && Math.Round(left.AveragePercent, 1) == Math.Round(right.AveragePercent, 1)
-        && Math.Round(left.MaxPercent, 0) == Math.Round(right.MaxPercent, 0)
-        && Math.Round(left.BarPercent, 0) == Math.Round(right.BarPercent, 0)
-        && left.ActiveTime == right.ActiveTime
-        && left.Trend.Equals(right.Trend, StringComparison.Ordinal);
-
     private static bool AreBatteryDrainEventsEquivalent(BatteryDrainEventInfo left, BatteryDrainEventInfo right) =>
         left.Title.Equals(right.Title, StringComparison.Ordinal)
         && left.ValueText.Equals(right.ValueText, StringComparison.Ordinal)
@@ -1713,8 +1690,8 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(GpuAverageDetailText));
         OnPropertyChanged(nameof(CpuTimeAbove50Text));
         OnPropertyChanged(nameof(GpuTimeAbove50Text));
-        OnPropertyChanged(nameof(CpuSamplesDetailText));
-        OnPropertyChanged(nameof(GpuSamplesDetailText));
+        OnPropertyChanged(nameof(CpuRecordedDetailText));
+        OnPropertyChanged(nameof(GpuRecordedDetailText));
     }
 
     private void NotifyDashboardWindowBehaviorChanged()
@@ -1874,7 +1851,6 @@ public sealed partial class MainViewModel : ObservableObject
         IReadOnlyList<ProcessUsageInfo> TopCpu,
         IReadOnlyList<ProcessUsageInfo> TopMemory,
         IReadOnlyList<ProcessUsageInfo> TopGpu,
-        IReadOnlyList<ProcessUsageInfo> CpuDriverHistory,
         IReadOnlyList<ProcessUsageInfo> EnergyImpact,
         string EnergyImpactTitle,
         string EnergyImpactColumnHeader,

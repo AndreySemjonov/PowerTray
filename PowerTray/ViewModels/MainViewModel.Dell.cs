@@ -38,22 +38,26 @@ public sealed partial class MainViewModel
         }
     }
 
-    public Task RefreshDellChargeAsync() => RefreshDellChargeAsync(allowElevation: true);
+    public Task<CommandResult> RefreshDellChargeAsync() => RefreshDellChargeAsync(allowElevation: true);
 
-    private async Task RefreshDellChargeAsync(bool allowElevation)
+    private async Task<CommandResult> RefreshDellChargeAsync(bool allowElevation)
     {
         if (!IsDellChargeModeAvailable)
         {
             DellChargeSetting = "Unavailable";
-            StatusMessage = "Dell Command | Configure is not configured.";
-            return;
+            return Report(false, "Dell Command | Configure is not configured.");
         }
 
         CommandResult result = await _cctkService.ShowCurrentAsync(allowElevation);
         DellChargeSetting = result.Success ? CleanCctkOutput(result.StandardOutput) : "Unavailable";
-        StatusMessage = IsAdministratorRequired(result) && !allowElevation
+        if (result.Success)
+        {
+            return Report(true, $"Dell charge mode: {ChargeModeLabel(DellChargeSetting)}.");
+        }
+
+        return Report(false, IsAdministratorRequired(result) && !allowElevation
             ? "Dell charge readback requires administrator approval."
-            : result.Message;
+            : result.Message);
     }
 
     public Task RefreshDellThermalAsync() => RefreshDellThermalAsync(retryOnFailure: false, allowElevation: true, useCachedOnFailure: false);
@@ -116,13 +120,15 @@ public sealed partial class MainViewModel
         StatusMessage = result.Message;
     }
 
-    private async Task ApplyBatteryPresetAsync(object? parameter)
+    public bool IsBatteryPresetActive(BatteryPreset preset) =>
+        !IsChargeTopUpActive && ChargeModeLabel(DellChargeSetting) == ChargeModeLabel(FormatPresetChargeSetting(preset));
+
+    public async Task<CommandResult> ApplyBatteryPresetAsync(object? parameter)
     {
         if (!IsDellChargeModeAvailable)
         {
             DellChargeSetting = "Unavailable";
-            StatusMessage = "Dell Command | Configure is not configured.";
-            return;
+            return Report(false, "Dell Command | Configure is not configured.");
         }
 
         if (parameter is not BatteryPreset preset)
@@ -133,39 +139,42 @@ public sealed partial class MainViewModel
             }
             else
             {
-                return;
+                return Report(false, "Unknown battery mode.");
             }
         }
 
         StatusMessage = "Applying Dell battery setting...";
 
         CommandResult result = await _cctkService.ApplyPresetAsync(preset);
-        StatusMessage = result.Message;
-        if (result.Success)
+        if (!result.Success)
         {
-            // A mode picked by hand replaces a pending one-time full charge.
-            CancelChargeTopUp();
-            DellChargeSetting = FormatPresetChargeSetting(preset);
-            CommandResult refresh = await _cctkService.ShowCurrentAsync(allowElevation: true);
-            if (refresh.Success)
-            {
-                DellChargeSetting = CleanCctkOutput(refresh.StandardOutput);
-                StatusMessage = refresh.Message;
-            }
-            else
-            {
-                StatusMessage = $"{result.Message} Readback unavailable.";
-            }
+            return Report(false, result.Message);
         }
+
+        // A mode picked by hand replaces a pending one-time full charge.
+        CancelChargeTopUp();
+        DellChargeSetting = FormatPresetChargeSetting(preset);
+        CommandResult refresh = await _cctkService.ShowCurrentAsync(allowElevation: true);
+        if (!refresh.Success)
+        {
+            return Report(true, $"{result.Message} Readback unavailable.");
+        }
+
+        DellChargeSetting = CleanCctkOutput(refresh.StandardOutput);
+        return IsBatteryPresetActive(preset)
+            ? Report(true, $"Dell charge mode is now {ChargeModeLabel(DellChargeSetting)}.")
+            : Report(false, $"Dell accepted the change but still reports {ChargeModeLabel(DellChargeSetting)}.");
     }
 
-    private async Task ApplyDellThermalProfileAsync(object? parameter, bool saveWifiRule = true)
+    public bool IsDellThermalProfileActive(DellThermalProfile profile) =>
+        DellThermalProfileText.Equals(DellThermalRules.DisplayName(profile), StringComparison.OrdinalIgnoreCase);
+
+    public async Task<CommandResult> ApplyDellThermalProfileAsync(object? parameter, bool saveWifiRule = true)
     {
         if (!IsDellChargeModeAvailable)
         {
             DellThermalSetting = "Unavailable";
-            StatusMessage = "Dell Command | Configure is not configured.";
-            return;
+            return Report(false, "Dell Command | Configure is not configured.");
         }
 
         if (parameter is not DellThermalProfile profile)
@@ -176,34 +185,41 @@ public sealed partial class MainViewModel
             }
             else
             {
-                return;
+                return Report(false, "Unknown Dell thermal profile.");
             }
         }
 
-        StatusMessage = $"Applying Dell thermal profile: {DellThermalRules.DisplayName(profile)}...";
+        string profileName = DellThermalRules.DisplayName(profile);
+        StatusMessage = $"Applying Dell thermal profile: {profileName}...";
 
         CommandResult result = await _cctkService.ApplyThermalProfileAsync(profile);
-        StatusMessage = result.Success
-            ? $"Dell thermal profile set to {DellThermalRules.DisplayName(profile)}."
-            : result.Message;
-
-        if (result.Success)
+        if (!result.Success)
         {
-            SaveManualDellThermalProfileForCurrentPowerSource(profile);
-            SetDellThermalSetting($"ThermalManagement={DellThermalRules.DisplayName(profile)}", cache: true);
-            CommandResult refresh = await _cctkService.ShowThermalManagementAsync(allowElevation: true);
-            if (refresh.Success)
-            {
-                SetDellThermalSetting(CleanCctkOutput(refresh.StandardOutput), cache: true);
-            }
+            return Report(false, result.Message);
+        }
 
-            if (saveWifiRule &&
-                _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork &&
-                await _windowsThemeAutomationService.SaveCurrentWifiDellThermalRuleAsync(profile, Battery.IsPluggedIn))
+        string message = $"Dell thermal profile set to {profileName}.";
+        StatusMessage = message;
+        SaveManualDellThermalProfileForCurrentPowerSource(profile);
+        SetDellThermalSetting($"ThermalManagement={profileName}", cache: true);
+        CommandResult refresh = await _cctkService.ShowThermalManagementAsync(allowElevation: true);
+        if (refresh.Success)
+        {
+            SetDellThermalSetting(CleanCctkOutput(refresh.StandardOutput), cache: true);
+            if (!IsDellThermalProfileActive(profile))
             {
-                StatusMessage = $"{StatusMessage} Saved for {_windowsThemeAutomationService.CurrentWifiSsid} ({PowerModeTargetText}).";
+                return Report(false, $"Dell accepted {profileName} but still reports {DellThermalProfileText}.");
             }
         }
+
+        if (saveWifiRule &&
+            _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork &&
+            await _windowsThemeAutomationService.SaveCurrentWifiDellThermalRuleAsync(profile, Battery.IsPluggedIn))
+        {
+            message = $"{message} Saved for {_windowsThemeAutomationService.CurrentWifiSsid} ({PowerModeTargetText}).";
+        }
+
+        return Report(true, message);
     }
 
     private void WindowsThemeAutomationService_WifiProfileApplied(object? sender, WifiProfileAppliedEventArgs e)
@@ -294,26 +310,25 @@ public sealed partial class MainViewModel
         }
     }
 
-    private async Task SyncDellThermalProfileIfNeededAsync(WindowsPowerMode mode, bool allowElevation = true)
+    // Null when the power plan does not control the thermal profile.
+    private async Task<CommandResult?> SyncDellThermalProfileIfNeededAsync(WindowsPowerMode mode)
     {
         AppSettings settings = _settingsService.Current;
         if (settings.DellThermalControlMode != DellThermalControlMode.SyncWithWindowsPowerPlan || !IsDellChargeModeAvailable)
         {
-            return;
+            return null;
         }
 
         DellThermalProfile profile = DellThermalRules.ForWindowsPowerMode(settings, mode);
 
-        CommandResult result = await _cctkService.EnsureThermalProfileAsync(profile, allowElevation);
-        if (result.Success)
+        CommandResult result = await _cctkService.EnsureThermalProfileAsync(profile, allowElevation: true);
+        if (!result.Success)
         {
-            SetDellThermalSetting($"ThermalManagement={DellThermalRules.DisplayName(profile)}", cache: true);
-            StatusMessage = $"{StatusMessage} Dell thermal: {DellThermalRules.DisplayName(profile)}.";
+            return new CommandResult { Success = false, Message = $"Dell thermal sync failed: {result.Message}" };
         }
-        else
-        {
-            StatusMessage = $"{StatusMessage} Dell thermal sync failed: {result.Message}";
-        }
+
+        SetDellThermalSetting($"ThermalManagement={DellThermalRules.DisplayName(profile)}", cache: true);
+        return new CommandResult { Success = true, Message = $"Dell thermal: {DellThermalRules.DisplayName(profile)}." };
     }
 
     private void SyncDellThermalForPowerSourceChangeIfNeeded(bool pluggedIn, WindowsPowerMode? mode)
@@ -494,7 +509,7 @@ public sealed partial class MainViewModel
             string restoreMode = _settingsService.Current.ChargeTopUpRestoreMode;
             return string.IsNullOrEmpty(restoreMode)
                 ? "Mode: Standard"
-                : $"Mode: Full once, then {FormatFriendlyChargeMode(restoreMode)["Mode: ".Length..]}";
+                : $"Mode: Full once, then {ChargeModeLabel(restoreMode)}";
         }
 
         if (raw.Contains("PrimAcUse", StringComparison.OrdinalIgnoreCase))
@@ -515,6 +530,8 @@ public sealed partial class MainViewModel
         return "Mode: Dell custom";
     }
 
+    private string ChargeModeLabel(string raw) => FormatFriendlyChargeMode(raw)["Mode: ".Length..];
+
     private string FormatPresetChargeSetting(BatteryPreset preset) => preset switch
     {
         BatteryPreset.Health => $"Custom:{_settingsService.Current.HealthStart}-{_settingsService.Current.HealthStop}",
@@ -527,8 +544,7 @@ public sealed partial class MainViewModel
 
     private string FormatDellThermalProfileMenuText(DellThermalProfile profile)
     {
-        string displayName = DellThermalRules.DisplayName(profile);
-        string prefix = DellThermalProfileText.Equals(displayName, StringComparison.OrdinalIgnoreCase) ? "✓ " : string.Empty;
-        return prefix + displayName;
+        string prefix = IsDellThermalProfileActive(profile) ? "✓ " : string.Empty;
+        return prefix + DellThermalRules.DisplayName(profile);
     }
 }

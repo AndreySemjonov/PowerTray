@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using PowerTray.Models;
 using MediaBrush = System.Windows.Media.Brush;
@@ -72,6 +73,52 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         DependencyProperty.Register(nameof(SmoothLine), typeof(bool), typeof(UsageDetailGraphControl),
             new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty TimeLabelsProperty =
+        DependencyProperty.Register(nameof(TimeLabels), typeof(IReadOnlyList<string>), typeof(UsageDetailGraphControl),
+            new FrameworkPropertyMetadata(new[] { "10m", "8m", "6m", "4m", "2m", "Now" }, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty BreakAtGapsProperty =
+        DependencyProperty.Register(nameof(BreakAtGaps), typeof(bool), typeof(UsageDetailGraphControl),
+            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty SelectionProperty =
+        DependencyProperty.Register(nameof(Selection), typeof(GraphSelection), typeof(UsageDetailGraphControl),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty SelectCommandProperty =
+        DependencyProperty.Register(nameof(SelectCommand), typeof(ICommand), typeof(UsageDetailGraphControl),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    private double? _dragStartX;
+    private double _dragX;
+
+    // One label per equal step from the left edge to the right edge.
+    public IReadOnlyList<string> TimeLabels
+    {
+        get => (IReadOnlyList<string>)GetValue(TimeLabelsProperty);
+        set => SetValue(TimeLabelsProperty, value);
+    }
+
+    // Leaves missing values empty instead of drawing a straight line over them.
+    public bool BreakAtGaps
+    {
+        get => (bool)GetValue(BreakAtGapsProperty);
+        set => SetValue(BreakAtGapsProperty, value);
+    }
+
+    public GraphSelection? Selection
+    {
+        get => (GraphSelection?)GetValue(SelectionProperty);
+        set => SetValue(SelectionProperty, value);
+    }
+
+    // Gets a GraphSelection after a drag and null after a plain click.
+    public ICommand? SelectCommand
+    {
+        get => (ICommand?)GetValue(SelectCommandProperty);
+        set => SetValue(SelectCommandProperty, value);
+    }
+
     public IEnumerable<double?> Values
     {
         get => (IEnumerable<double?>)GetValue(ValuesProperty);
@@ -126,6 +173,74 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         set => SetValue(SmoothLineProperty, value);
     }
 
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (SelectCommand is not null && CaptureMouse())
+        {
+            _dragStartX = _dragX = e.GetPosition(this).X;
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_dragStartX is not null)
+        {
+            _dragX = e.GetPosition(this).X;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (_dragStartX is null)
+        {
+            return;
+        }
+
+        GraphSelection? selection = DragSelection();
+        ReleaseMouseCapture();
+        SelectCommand?.Execute(selection);
+        e.Handled = true;
+    }
+
+    protected override void OnLostMouseCapture(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        _dragStartX = null;
+        InvalidateVisual();
+    }
+
+    private GraphSelection? DragSelection() =>
+        _dragStartX is { } startX && Math.Abs(_dragX - startX) >= SystemParameters.MinimumHorizontalDragDistance
+            ? SelectionBetween(startX, _dragX, ActualWidth, MaxPoints)
+            : null;
+
+    public static GraphSelection SelectionBetween(double x1, double x2, double controlWidth, int maxPoints)
+    {
+        double plotWidth = Math.Max(2, controlWidth - Layout.LeftPadding - Layout.RightAxisWidth);
+        int last = Math.Max(2, maxPoints) - 1;
+        int Slot(double x) => (int)Math.Round(Math.Clamp((x - Layout.LeftPadding) / (plotWidth - 1), 0, 1) * last);
+        return new GraphSelection(Slot(Math.Min(x1, x2)), Slot(Math.Max(x1, x2)));
+    }
+
+    private void DrawSelection(DrawingContext context, double plotWidth, double plotHeight)
+    {
+        if ((_dragStartX is null ? Selection : DragSelection()) is not { } selection)
+        {
+            return;
+        }
+
+        int last = Math.Max(2, MaxPoints) - 1;
+        double left = Layout.LeftPadding + selection.First * (plotWidth - 1) / last;
+        double right = Layout.LeftPadding + selection.Last * (plotWidth - 1) / last;
+        MediaBrush fill = ResourceBrush("SelectionBrush", MediaColor.FromArgb(70, 74, 168, 255), 0.22);
+        context.DrawRectangle(fill, new MediaPen(Stroke, 1), new Rect(left, Layout.TopPadding, Math.Max(2, right - left), plotHeight));
+    }
+
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
@@ -133,6 +248,12 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         if (bounds.Width <= 1 || bounds.Height <= 1)
         {
             return;
+        }
+
+        if (SelectCommand is not null)
+        {
+            // Empty areas take the mouse only when something is drawn there.
+            drawingContext.DrawRectangle(MediaBrushes.Transparent, null, bounds);
         }
 
         double plotWidth = Math.Max(1, bounds.Width - Layout.LeftPadding - Layout.RightAxisWidth);
@@ -154,7 +275,8 @@ public sealed class UsageDetailGraphControl : FrameworkElement
 
         DrawGrid(drawingContext, Layout.LeftPadding, Layout.TopPadding, plotWidth, plotHeight, gridBrush);
         DrawAxisLabels(drawingContext, Layout.LeftPadding + plotWidth + Layout.RightAxisLabelGap, Layout.TopPadding, plotHeight, scale, AxisUnit, AxisFormat, mutedBrush);
-        DrawTimeLabels(drawingContext, Layout.LeftPadding, plotWidth, plotBottom + Layout.TimeLabelTopGap, mutedBrush);
+        DrawTimeLabels(drawingContext, Layout.LeftPadding, plotWidth, plotBottom + Layout.TimeLabelTopGap, TimeLabels, mutedBrush);
+        DrawSelection(drawingContext, plotWidth, plotHeight);
 
         var points = BuildPoints(displayRaw, firstVisibleIndex, maxPoints, scale, Layout.LeftPadding, Layout.TopPadding, plotWidth, plotHeight);
 
@@ -165,9 +287,27 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             return;
         }
 
-        DrawArea(drawingContext, points, zeroY, CreateAreaBrush(Fill, points, zeroY));
-        DrawLine(drawingContext, points);
+        MediaBrush? areaBrush = CreateAreaBrush(Fill, points, zeroY);
+        foreach (IReadOnlyList<(int Index, WindowsPoint Point, double Value)> run in SplitAtGaps(points))
+        {
+            DrawArea(drawingContext, run, zeroY, areaBrush);
+            DrawLine(drawingContext, run);
+        }
+
         DrawPeaks(drawingContext, points, bounds, textBrush, tooltipBrush);
+    }
+
+    private IEnumerable<IReadOnlyList<(int Index, WindowsPoint Point, double Value)>> SplitAtGaps(List<(int Index, WindowsPoint Point, double Value)> points)
+    {
+        int start = 0;
+        for (int i = 1; i <= points.Count; i++)
+        {
+            if (i == points.Count || (BreakAtGaps && points[i].Index != points[i - 1].Index + 1))
+            {
+                yield return points.GetRange(start, i - start);
+                start = i;
+            }
+        }
     }
 
     private void DrawArea(DrawingContext context, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points, double baselineY, MediaBrush? fill)
@@ -387,7 +527,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         context.DrawText(formatted, new WindowsPoint(labelRect.X + 5, labelRect.Y + 2));
     }
 
-    private static IReadOnlyList<(int Index, WindowsPoint Point, double Value)> BuildPoints(
+    private static List<(int Index, WindowsPoint Point, double Value)> BuildPoints(
         IReadOnlyList<double?> values,
         int firstVisibleIndex,
         int maxPoints,
@@ -512,14 +652,13 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         return $"{value.ToString(effectiveFormat)}{unit}";
     }
 
-    private static void DrawTimeLabels(DrawingContext context, double left, double width, double y, MediaBrush brush)
+    private static void DrawTimeLabels(DrawingContext context, double left, double width, double y, IReadOnlyList<string> labels, MediaBrush brush)
     {
-        string[] labels = ["10m", "8m", "6m", "4m", "2m", "Now"];
-        for (int i = 0; i < labels.Length; i++)
+        for (int i = 0; i < labels.Count; i++)
         {
             var formatted = CreateText(labels[i], brush, "Segoe UI", Typography.TimeLabelSize);
-            double x = left + i * width / (labels.Length - 1);
-            if (i == labels.Length - 1)
+            double x = left + i * width / (labels.Count - 1);
+            if (i == labels.Count - 1)
             {
                 x -= formatted.Width;
             }

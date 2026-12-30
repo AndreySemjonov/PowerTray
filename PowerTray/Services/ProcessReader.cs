@@ -1,0 +1,175 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace PowerTray.Services;
+
+public readonly record struct RawProcess(int Id, string ImageName, long StartFileTime, long CpuTicks, long WorkingSetBytes);
+
+// Reads every process in one Windows call. Process.GetProcesses hides the CPU time of system and other-user processes without admin rights.
+public sealed class ProcessReader
+{
+    private const int SystemProcessInformation = 5;
+    private const int ProcessCommandLineInformation = 60;
+    private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+    private const int ProcessQueryLimitedInformation = 0x1000;
+    private byte[] _buffer = GC.AllocateUninitializedArray<byte>(1 << 20, pinned: true);
+    private bool _failureLogged;
+
+    public IReadOnlyList<RawProcess> ReadAll()
+    {
+        int status;
+        while ((status = NtQuerySystemInformation(SystemProcessInformation, _buffer, _buffer.Length, out int needed)) == StatusInfoLengthMismatch)
+        {
+            _buffer = GC.AllocateUninitializedArray<byte>(Math.Max(needed, _buffer.Length) + (256 << 10), pinned: true);
+        }
+
+        if (status != 0)
+        {
+            if (!_failureLogged)
+            {
+                _failureLogged = true;
+                LogService.Info($"Windows refused the process list (status 0x{status:X8}).");
+            }
+
+            return [];
+        }
+
+        var processes = new List<RawProcess>(512);
+        IntPtr entry = Marshal.UnsafeAddrOfPinnedArrayElement(_buffer, 0);
+        while (true)
+        {
+            // SYSTEM_PROCESS_INFORMATION, 64-bit layout (the app is built for x64 only).
+            int id = (int)Marshal.ReadInt64(entry, 80);
+            if (id != 0) // 0 is the idle process: its "CPU time" is unused CPU.
+            {
+                processes.Add(new RawProcess(
+                    id,
+                    ReadUnicodeString(entry + 56),
+                    Marshal.ReadInt64(entry, 32),
+                    Marshal.ReadInt64(entry, 40) + Marshal.ReadInt64(entry, 48),
+                    Marshal.ReadInt64(entry, 144)));
+            }
+
+            int next = Marshal.ReadInt32(entry);
+            if (next == 0)
+            {
+                return processes;
+            }
+
+            entry += next;
+        }
+    }
+
+    // CPU time of the whole computer since boot, summed over all processors, in the same 100 ns ticks as RawProcess.CpuTicks.
+    public static (long Busy, long Total) ReadSystemTicks()
+    {
+        if (!GetSystemTimes(out long idle, out long kernel, out long user))
+        {
+            return default;
+        }
+
+        long total = kernel + user; // Kernel time includes idle time.
+        return (total - idle, total);
+    }
+
+    // The script or module a Python process runs, or null when Windows does not allow reading it (other users' processes).
+    public static string? ReadPythonScriptName(int processId)
+    {
+        for (int depth = 0; depth < 5 && ReadCommandLine(processId) is { } commandLine; depth++)
+        {
+            // multiprocessing workers carry no script name: the process that started them does.
+            Match parent = Regex.Match(commandLine, @"\bspawn_main\(.*?\bparent_pid=(\d+)");
+            if (!parent.Success || !int.TryParse(parent.Groups[1].Value, out processId))
+            {
+                return ParsePythonScriptName(commandLine);
+            }
+        }
+
+        return null;
+    }
+
+    // Only the file or module name: full command lines can hold passwords and private paths.
+    public static string? ParsePythonScriptName(string commandLine)
+    {
+        string[] arguments = Regex.Matches(commandLine, "(?:\"[^\"]*\"|[^\\s\"])+")
+            .Select(match => match.Value.Replace("\"", ""))
+            .Skip(1)
+            .ToArray();
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            string argument = arguments[i];
+            if (argument == "-m")
+            {
+                return arguments.ElementAtOrDefault(i + 1);
+            }
+
+            if (argument is "-X" or "-W")
+            {
+                i++;
+            }
+            else if (argument.StartsWith("-c", StringComparison.Ordinal) || argument == "-")
+            {
+                return null;
+            }
+            else if (!argument.StartsWith('-'))
+            {
+                string name = Path.GetFileName(argument);
+                return name.Length == 0 ? null : name;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ReadCommandLine(int processId)
+    {
+        IntPtr process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        IntPtr buffer = IntPtr.Zero;
+        try
+        {
+            _ = NtQueryInformationProcess(process, ProcessCommandLineInformation, IntPtr.Zero, 0, out int size);
+            if (size <= 0)
+            {
+                return null;
+            }
+
+            buffer = Marshal.AllocHGlobal(size);
+            return NtQueryInformationProcess(process, ProcessCommandLineInformation, buffer, size, out _) == 0
+                ? ReadUnicodeString(buffer)
+                : null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+            CloseHandle(process);
+        }
+    }
+
+    private static string ReadUnicodeString(IntPtr address)
+    {
+        int length = (ushort)Marshal.ReadInt16(address) / 2;
+        IntPtr text = Marshal.ReadIntPtr(address, 8);
+        return text == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUni(text, length);
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQuerySystemInformation(int informationClass, byte[] buffer, int length, out int returnLength);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int informationClass, IntPtr buffer, int length, out int returnLength);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr OpenProcess(int access, bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+}

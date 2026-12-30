@@ -15,6 +15,9 @@ public sealed partial class MainViewModel
     private DateTimeOffset? _chargeTopUpUnpluggedSince;
     private bool _isRestoringChargeTopUp;
     private DateTimeOffset _lastDrainAlert = DateTimeOffset.MinValue;
+    private static readonly TimeSpan ChargerAlertCooldown = TimeSpan.FromHours(3);
+    private readonly ChargerDropoutCounter _chargerDropouts = new();
+    private DateTimeOffset _lastChargerAlert = DateTimeOffset.MinValue;
 
     public event EventHandler<string>? NotificationRequested;
 
@@ -22,27 +25,24 @@ public sealed partial class MainViewModel
 
     public string ChargeToFullOnceMenuText => IsChargeTopUpActive ? "✓ Charge to Full Once (active)" : "Charge to Full Once";
 
-    private async Task ChargeToFullOnceAsync()
+    public async Task<CommandResult> ChargeToFullOnceAsync()
     {
         if (!IsDellChargeModeAvailable)
         {
             DellChargeSetting = "Unavailable";
-            StatusMessage = "Dell Command | Configure is not configured.";
-            return;
+            return Report(false, "Dell Command | Configure is not configured.");
         }
 
         if (IsChargeTopUpActive)
         {
-            StatusMessage = $"Already charging to full once. {FriendlyChargeMode}.";
-            return;
+            return Report(true, $"Already charging to full once. {FriendlyChargeMode}.");
         }
 
         StatusMessage = "Reading current Dell charge mode...";
         CommandResult current = await _cctkService.ShowCurrentAsync(allowElevation: true);
         if (!current.Success)
         {
-            StatusMessage = current.Message;
-            return;
+            return Report(false, current.Message);
         }
 
         string readback = CleanCctkOutput(current.StandardOutput);
@@ -50,10 +50,9 @@ public sealed partial class MainViewModel
         string? restoreMode = DellChargeRules.RestorableMode(readback);
         if (restoreMode is null)
         {
-            StatusMessage = readback.Contains("Standard", StringComparison.OrdinalIgnoreCase)
-                ? "Dell charge mode is already Standard, which charges to full."
-                : "PowerTray can't switch back from this Dell charge mode. Use Charge to Full: Standard instead.";
-            return;
+            return readback.Contains("Standard", StringComparison.OrdinalIgnoreCase)
+                ? Report(true, "Dell charge mode is already Standard, which charges to full.")
+                : Report(false, "PowerTray can't switch back from this Dell charge mode. Use Charge to Full: Standard instead.");
         }
 
         _chargeTopUpChargerSeen = false;
@@ -65,14 +64,13 @@ public sealed partial class MainViewModel
         if (!result.Success)
         {
             SetChargeTopUpRestoreMode(string.Empty);
-            StatusMessage = result.Message;
-            return;
+            return Report(false, result.Message);
         }
 
         DellChargeSetting = "Standard";
         await RefreshChargeReadbackAfterWriteAsync();
         StartChargeTopUpWatch();
-        StatusMessage = "Charging to full once. PowerTray switches back when the battery is full or the charger is unplugged.";
+        return Report(true, "Charging to full once. PowerTray switches back when the battery is full or the charger is unplugged.");
     }
 
     private void StartChargeTopUpWatch()
@@ -129,7 +127,7 @@ public sealed partial class MainViewModel
         try
         {
             string restoreMode = _settingsService.Current.ChargeTopUpRestoreMode;
-            string label = FormatFriendlyChargeMode(restoreMode)["Mode: ".Length..];
+            string label = ChargeModeLabel(restoreMode);
             CommandResult result = DellChargeRules.TryParseCustomRange(restoreMode, out int start, out int stop)
                 ? await _cctkService.ApplyCustomRangeAsync(start, stop, label)
                 : await _cctkService.ApplyPresetAsync(restoreMode == "PrimAcUse" ? BatteryPreset.PrimarilyAcUse : BatteryPreset.Adaptive);
@@ -189,6 +187,18 @@ public sealed partial class MainViewModel
         }
 
         _lastDrainAlert = now;
+        Notify(message);
+    }
+
+    private void NotifyChargerProblem(string? message)
+    {
+        DateTimeOffset now = DateTimeOffset.Now;
+        if (message is null || !_settingsService.Current.EnableChargerAlert || now - _lastChargerAlert < ChargerAlertCooldown)
+        {
+            return;
+        }
+
+        _lastChargerAlert = now;
         Notify(message);
     }
 

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -10,8 +11,13 @@ public sealed class ProcessStatsService
 {
     private const double MaxProcessAttributedDrainShare = 0.85;
     private const string GpuEngineCategoryName = "GPU Engine";
+    private static readonly Regex PythonExecutable = new(@"^pythonw?[\d.]*$", RegexOptions.IgnoreCase);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
-    private readonly Dictionary<int, ProcessCpuSnapshot> _previousCpu = new();
+    private static readonly TimeSpan MaxSampleGap = TimeSpan.FromMinutes(3);
+    private readonly ProcessReader _processReader = new();
+    private Dictionary<int, ProcessCpuSnapshot> _previousProcesses = [];
+    private long _previousBusyTicks;
+    private long _previousTotalTicks;
     private InstanceDataCollection? _previousGpuSamples;
     private readonly Dictionary<string, string> _friendlyNameCache = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _previousSample = DateTimeOffset.Now;
@@ -20,82 +26,70 @@ public sealed class ProcessStatsService
     private bool _energyStateLoaded;
     private bool _gpuCountersUnavailableLogged;
     private bool? _lastPluggedIn;
-    private double _lastOverallCpu;
 
     private string EnergyHistoryPath => Path.Combine(LogService.AppDataRoot, "energy-history.json");
 
-    public void ResetProcessSampling()
+    public AppUsageHistoryService UsageHistory { get; }
+
+    public ProcessStatsService(string? usageHistoryPath = null)
     {
-        _previousCpu.Clear();
-        _previousSample = DateTimeOffset.Now;
+        UsageHistory = new AppUsageHistoryService(usageHistoryPath);
     }
 
     public void Suspend()
     {
         _previousGpuSamples = null;
-        ResetProcessSampling();
+        _previousProcesses.Clear();
     }
 
-    public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> CpuDriverHistory, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery)
+    public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery, double? gpuPercent)
     {
         EnsureEnergyStateLoaded();
-        Process[] processes = Process.GetProcesses();
+        (long busyTicks, long totalTicks) = ProcessReader.ReadSystemTicks();
+        IReadOnlyList<RawProcess> processes = _processReader.ReadAll();
         DateTimeOffset now = DateTimeOffset.Now;
-        double elapsedSeconds = Math.Max(0.1, (now - _previousSample).TotalSeconds);
-        int processorCount = Math.Max(1, Environment.ProcessorCount);
+        DateTimeOffset start = _previousSample;
+        double elapsedSeconds = (now - start).TotalSeconds;
+        double tickSpan = totalTicks - _previousTotalTicks;
+        // After a pause or sleep there is no usable "before": this sample only starts a new measurement.
+        bool hasBaseline = _previousProcesses.Count > 0 && tickSpan > 0 && elapsedSeconds > 0 && elapsedSeconds < MaxSampleGap.TotalSeconds;
         Dictionary<int, GpuProcessUsage> gpuUsageByPid = SampleGpuUsageByPid();
-        var currentIds = new HashSet<int>();
-        var usage = new List<ProcessUsageInfo>();
-        double totalCpu = 0;
+        var current = new Dictionary<int, ProcessCpuSnapshot>(processes.Count);
+        var usage = new List<ProcessUsageInfo>(processes.Count);
+        double processCpu = 0;
 
-        foreach (Process process in processes)
+        foreach (RawProcess process in processes)
         {
-            try
+            bool known = _previousProcesses.TryGetValue(process.Id, out ProcessCpuSnapshot previous) && previous.StartFileTime == process.StartFileTime;
+            // A process that started since the last sample did all of its work in this interval.
+            double cpuPercent = hasBaseline
+                ? Math.Clamp((process.CpuTicks - (known ? previous.CpuTicks : 0)) / tickSpan * 100d, 0, 100)
+                : 0;
+            processCpu += cpuPercent;
+            string name = known ? previous.Name : GetFriendlyProcessName(process);
+            current[process.Id] = new ProcessCpuSnapshot(process.StartFileTime, process.CpuTicks, name);
+            gpuUsageByPid.TryGetValue(process.Id, out GpuProcessUsage gpuUsage);
+            usage.Add(new ProcessUsageInfo
             {
-                currentIds.Add(process.Id);
-                TimeSpan totalProcessorTime = process.TotalProcessorTime;
-                _previousCpu.TryGetValue(process.Id, out ProcessCpuSnapshot previous);
-                double cpuPercent = previous.TotalProcessorTime == default
-                    ? 0
-                    : (totalProcessorTime - previous.TotalProcessorTime).TotalSeconds / elapsedSeconds / processorCount * 100d;
-
-                cpuPercent = Math.Clamp(cpuPercent, 0, 100);
-                totalCpu += cpuPercent;
-                TimeSpan runTime = process.StartTime <= DateTime.Now ? DateTime.Now - process.StartTime : TimeSpan.Zero;
-                gpuUsageByPid.TryGetValue(process.Id, out GpuProcessUsage gpuUsage);
-
-                usage.Add(new ProcessUsageInfo
-                {
-                    ProcessId = process.Id,
-                    Name = GetFriendlyProcessName(process),
-                    CpuPercent = cpuPercent,
-                    GpuPercent = gpuUsage.Percent,
-                    GpuEngine = gpuUsage.Engine ?? string.Empty,
-                    WorkingSetBytes = process.WorkingSet64,
-                    RunTime = runTime,
-                    EstimatedEnergyImpact = 0
-                });
-
-                _previousCpu[process.Id] = new ProcessCpuSnapshot(totalProcessorTime);
-            }
-            catch
-            {
-                // Processes can exit or deny access between enumeration and sampling.
-            }
-            finally
-            {
-                process.Dispose();
-            }
+                ProcessId = process.Id,
+                Name = name,
+                CpuPercent = cpuPercent,
+                GpuPercent = gpuUsage.Percent,
+                GpuEngine = gpuUsage.Engine ?? string.Empty,
+                WorkingSetBytes = process.WorkingSetBytes
+            });
         }
 
-        foreach (int staleId in _previousCpu.Keys.Where(id => !currentIds.Contains(id)).ToArray())
-        {
-            _previousCpu.Remove(staleId);
-        }
-
+        double overallCpu = hasBaseline ? Math.Clamp((busyTicks - _previousBusyTicks) / tickSpan * 100d, 0, 100) : 0;
+        _previousProcesses = current;
+        _previousBusyTicks = busyTicks;
+        _previousTotalTicks = totalTicks;
         _previousSample = now;
-        _lastOverallCpu = Math.Clamp(totalCpu, 0, 100);
-        UpdateEnergyHistory(usage, elapsedSeconds, now, battery, totalCpu);
+        if (hasBaseline)
+        {
+            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent));
+            UpdateEnergyHistory(usage, elapsedSeconds, now, battery, overallCpu);
+        }
 
         IReadOnlyList<ProcessUsageInfo> topCpu = usage.OrderByDescending(p => p.CpuPercent).Take(10).ToArray();
         IReadOnlyList<ProcessUsageInfo> topMemory = usage.OrderByDescending(p => p.WorkingSetBytes).Take(5).ToArray();
@@ -104,13 +98,33 @@ public sealed class ProcessStatsService
             .OrderByDescending(p => p.GpuPercent)
             .Take(10)
             .ToArray();
-        IReadOnlyList<ProcessUsageInfo> cpuDriverHistory = usage
-            .Where(p => p.CpuPercent > 0.05)
-            .OrderByDescending(p => p.CpuPercent)
-            .ToArray();
         IReadOnlyList<ProcessUsageInfo> energy = BuildEnergyImpactList(usage).Take(5).ToArray();
-        return (_lastOverallCpu, topCpu, topMemory, topGpu, cpuDriverHistory, energy, BuildEnergyImpactTitle(now), "Score");
+        return (overallCpu, topCpu, topMemory, topGpu, energy, BuildEnergyImpactTitle(now), "Score");
     }
+
+    private static UsageSlice BuildUsageSlice(IReadOnlyList<ProcessUsageInfo> usage, DateTimeOffset start, double seconds, double overallCpu, double otherCpu, BatteryStatus battery, double? gpuPercent)
+    {
+        var apps = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (ProcessUsageInfo process in usage.Where(process => process.CpuPercent > 0))
+        {
+            apps[process.Name] = apps.GetValueOrDefault(process.Name) + process.CpuPercent * seconds;
+        }
+
+        if (otherCpu > 0)
+        {
+            // Processes that ended before the sample, and the hardware interrupts Windows charges to no process.
+            apps[AppUsageHistoryService.OtherName] = otherCpu * seconds;
+        }
+
+        double drainWattHours = !battery.IsPluggedIn && battery.ChargeRateWatts is < -0.05
+            ? -battery.ChargeRateWatts.Value * seconds / 3600d
+            : 0;
+        string? topGpuApp = usage.Where(process => process.GpuPercent >= 0.05).MaxBy(process => process.GpuPercent)?.Name;
+        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, topGpuApp, drainWattHours, drainWattHours * CpuDrainShare(overallCpu), apps);
+    }
+
+    // shortcut: a rule of thumb (2% of the drain per 1% CPU, at most 85%), replace it if a laptop reports CPU package watts without admin rights.
+    public static double CpuDrainShare(double overallCpu) => Math.Clamp(overallCpu / 50d, 0.05, MaxProcessAttributedDrainShare);
 
     private Dictionary<int, GpuProcessUsage> SampleGpuUsageByPid()
     {
@@ -258,8 +272,7 @@ public sealed class ProcessStatsService
         if (battery.ChargeRateWatts is < -0.05)
         {
             double sampleMilliWattHours = Math.Abs(battery.ChargeRateWatts.Value) * elapsedSeconds / 3600d * 1000d;
-            double activeDrainShare = Math.Clamp(totalCpu / 50d, 0.05, MaxProcessAttributedDrainShare);
-            sampleScore = sampleMilliWattHours * activeDrainShare;
+            sampleScore = sampleMilliWattHours * CpuDrainShare(totalCpu);
         }
         else
         {
@@ -307,7 +320,6 @@ public sealed class ProcessStatsService
             WorkingSetBytes = item.Current?.WorkingSetBytes ?? 0,
             GpuPercent = item.Current?.GpuPercent ?? 0,
             GpuEngine = item.Current?.GpuEngine ?? string.Empty,
-            RunTime = item.Current?.RunTime ?? TimeSpan.Zero,
             EstimatedEnergyImpact = item.Score,
             EstimatedEnergyImpactBarPercent = Math.Clamp(item.Score / maxScore * 100d, 0, 100),
             EstimatedEnergyPercent = Math.Clamp(item.Score / totalScore * observedBatteryUsedPercent, 0, 100)
@@ -384,9 +396,14 @@ public sealed class ProcessStatsService
         return $"Resource Impact ({ageText})";
     }
 
-    private string GetFriendlyProcessName(Process process)
+    private string GetFriendlyProcessName(RawProcess process)
     {
-        string rawName = string.IsNullOrWhiteSpace(process.ProcessName) ? $"PID {process.Id}" : process.ProcessName;
+        string rawName = string.IsNullOrWhiteSpace(process.ImageName) ? $"PID {process.Id}" : NormalizeProcessName(process.ImageName);
+        if (PythonExecutable.IsMatch(rawName))
+        {
+            return ProcessReader.ReadPythonScriptName(process.Id) is { } script ? $"Python ({script})" : "Python";
+        }
+
         if (TryGetKnownProcessName(rawName, out string friendlyName))
         {
             return friendlyName;
@@ -397,7 +414,7 @@ public sealed class ProcessStatsService
             return cached;
         }
 
-        friendlyName = TryGetVersionName(process) ?? NormalizeProcessName(rawName);
+        friendlyName = TryGetVersionName(process.Id) ?? rawName;
         _friendlyNameCache[rawName] = friendlyName;
         return friendlyName;
     }
@@ -408,10 +425,11 @@ public sealed class ProcessStatsService
         return KnownProcessNames.ByName.TryGetValue(normalized, out friendlyName!);
     }
 
-    private static string? TryGetVersionName(Process process)
+    private static string? TryGetVersionName(int processId)
     {
         try
         {
+            using Process process = Process.GetProcessById(processId);
             FileVersionInfo? versionInfo = process.MainModule?.FileVersionInfo;
             string? candidate = FirstUsefulVersionString(versionInfo?.ProductName, versionInfo?.FileDescription);
             return candidate is null ? null : NormalizeProcessName(candidate);
@@ -487,7 +505,7 @@ public sealed class ProcessStatsService
         public ulong ullAvailExtendedVirtual;
     }
 
-    private readonly record struct ProcessCpuSnapshot(TimeSpan TotalProcessorTime);
+    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, string Name);
 
     private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent);
 

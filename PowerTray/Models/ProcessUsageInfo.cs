@@ -25,7 +25,6 @@ public sealed class ProcessUsageInfo
     public double GpuPercent { get; init; }
     public string GpuEngine { get; init; } = string.Empty;
     public long WorkingSetBytes { get; init; }
-    public TimeSpan RunTime { get; init; }
     public double EstimatedEnergyImpact { get; init; }
     public double EstimatedEnergyImpactBarPercent { get; init; }
     public double EstimatedEnergyPercent { get; init; }

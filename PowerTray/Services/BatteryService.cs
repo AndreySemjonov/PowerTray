@@ -117,35 +117,16 @@ public sealed class BatteryService
     {
         try
         {
-            using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT ChargeRate, DischargeRate, Charging, Discharging FROM BatteryStatus");
+            using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT ChargeRate, DischargeRate, Charging FROM BatteryStatus");
             foreach (ManagementObject battery in searcher.Get().Cast<ManagementObject>())
             {
                 using (battery)
                 {
                     double? dischargeRateWatts = MilliwattsToWatts(battery["DischargeRate"]);
                     double? chargeRateWatts = MilliwattsToWatts(battery["ChargeRate"]);
-                    bool discharging = battery["Discharging"] is bool d && d;
                     bool charging = battery["Charging"] is bool c && c;
 
-                    if (discharging && dischargeRateWatts is > 0)
-                    {
-                        return -dischargeRateWatts.Value;
-                    }
-
-                    if (charging && chargeRateWatts is > 0)
-                    {
-                        return chargeRateWatts.Value;
-                    }
-
-                    if (dischargeRateWatts is > 0)
-                    {
-                        return -dischargeRateWatts.Value;
-                    }
-
-                    if (chargeRateWatts is > 0)
-                    {
-                        return chargeRateWatts.Value;
-                    }
+                    return SignedWatts(chargeRateWatts, dischargeRateWatts, charging);
                 }
             }
         }
@@ -157,6 +138,10 @@ public sealed class BatteryService
         return null;
     }
 
+    // Positive while charging, negative while draining, 0 when the battery is held on the charger, null when unknown.
+    public static double? SignedWatts(double? chargeWatts, double? dischargeWatts, bool charging) =>
+        dischargeWatts is > 0 && !(charging && chargeWatts is > 0) ? -dischargeWatts : chargeWatts ?? -dischargeWatts;
+
     private static double? MilliwattsToWatts(object? value)
     {
         if (value is null)
@@ -167,7 +152,7 @@ public sealed class BatteryService
         try
         {
             double milliwatts = Convert.ToDouble(value);
-            return milliwatts > 0 && milliwatts < 1_000_000 ? milliwatts / 1000d : null;
+            return milliwatts >= 0 && milliwatts < 1_000_000 ? milliwatts / 1000d : null;
         }
         catch
         {

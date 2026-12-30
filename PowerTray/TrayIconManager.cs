@@ -26,10 +26,6 @@ public sealed class TrayIconManager : IDisposable
     private SettingsWindow? _settingsWindow;
     private DimmerWindow? _dimmerWindow;
     private WindowsThemeSettingsWindow? _windowsThemeSettingsWindow;
-    private ToolStripMenuItem? _backgroundRecordingMenuItem;
-    private ToolStripMenuItem? _healthPresetMenuItem;
-    private ToolStripMenuItem? _balancedPresetMenuItem;
-    private ToolStripMenuItem? _chargeToFullOnceMenuItem;
     private bool _disposed;
 
     public TrayIconManager(MainViewModel viewModel, Func<SettingsWindow> settingsWindowFactory, Func<DimmerWindow> dimmerWindowFactory, Func<WindowsThemeSettingsWindow> windowsThemeSettingsWindowFactory)
@@ -179,30 +175,54 @@ public sealed class TrayIconManager : IDisposable
     {
         var contextMenu = new ContextMenuStrip();
         contextMenu.Items.Add("Open Dashboard", null, (_, _) => ShowDashboard());
-        _backgroundRecordingMenuItem = new ToolStripMenuItem("Background readings")
+        var ticks = new List<(ToolStripMenuItem Item, Func<bool> IsActive)>();
+        ToolStripMenuItem AddItem(ToolStripItemCollection items, string text, Func<bool> isActive, Action click)
         {
-            Checked = _viewModel.IsBackgroundRecordingEnabled
-        };
-        _backgroundRecordingMenuItem.Click += (_, _) => ToggleBackgroundRecording();
-        contextMenu.Items.Add(_backgroundRecordingMenuItem);
+            var item = new ToolStripMenuItem(text, null, (_, _) => click());
+            items.Add(item);
+            ticks.Add((item, isActive));
+            return item;
+        }
+
+        ToolStripMenuItem AddPreset(string text, BatteryPreset preset) =>
+            AddItem(contextMenu.Items, text, () => _viewModel.IsBatteryPresetActive(preset), () => RunAndReport(() => _viewModel.ApplyBatteryPresetAsync(preset), "Changing the battery mode..."));
+
+        AddItem(contextMenu.Items, "Background readings", () => _viewModel.IsBackgroundRecordingEnabled, ToggleBackgroundRecording);
         contextMenu.Items.Add(new ToolStripSeparator());
-        _healthPresetMenuItem = new ToolStripMenuItem(_viewModel.HealthBatteryPresetMenuText, null, (_, _) => ApplyPreset(BatteryPreset.Health));
-        _balancedPresetMenuItem = new ToolStripMenuItem(_viewModel.BalancedBatteryPresetMenuText, null, (_, _) => ApplyPreset(BatteryPreset.Balanced));
-        contextMenu.Items.Add(_healthPresetMenuItem);
-        contextMenu.Items.Add(_balancedPresetMenuItem);
-        contextMenu.Items.Add("Charge to Full: Standard", null, (_, _) => ApplyPreset(BatteryPreset.Standard));
-        _chargeToFullOnceMenuItem = new ToolStripMenuItem(_viewModel.ChargeToFullOnceMenuText, null, (_, _) => _viewModel.ChargeToFullOnceCommand.Execute(null));
-        contextMenu.Items.Add(_chargeToFullOnceMenuItem);
-        contextMenu.Items.Add("Primarily AC Use", null, (_, _) => ApplyPreset(BatteryPreset.PrimarilyAcUse));
-        contextMenu.Items.Add("Adaptive", null, (_, _) => ApplyPreset(BatteryPreset.Adaptive));
+        ToolStripMenuItem healthItem = AddPreset(_viewModel.HealthBatteryPresetMenuText, BatteryPreset.Health);
+        ToolStripMenuItem balancedItem = AddPreset(_viewModel.BalancedBatteryPresetMenuText, BatteryPreset.Balanced);
+        AddPreset("Charge to Full: Standard", BatteryPreset.Standard);
+        AddItem(contextMenu.Items, "Charge to Full Once", () => _viewModel.IsChargeTopUpActive, () => RunAndReport(_viewModel.ChargeToFullOnceAsync, "Changing the battery mode..."));
+        AddPreset("Primarily AC Use", BatteryPreset.PrimarilyAcUse);
+        AddPreset("Adaptive", BatteryPreset.Adaptive);
+        contextMenu.Items.Add("Show Current Dell Charge Setting", null, (_, _) => RunAndReport(_viewModel.RefreshDellChargeAsync));
         contextMenu.Items.Add(new ToolStripSeparator());
         var powerModeMenu = new ToolStripMenuItem("Windows Power Mode");
-        powerModeMenu.DropDownItems.Add("Power efficiency", null, (_, _) => ApplyWindowsPowerMode(WindowsPowerMode.BestPowerEfficiency));
-        powerModeMenu.DropDownItems.Add("Balanced", null, (_, _) => ApplyWindowsPowerMode(WindowsPowerMode.Balanced));
-        powerModeMenu.DropDownItems.Add("Performance", null, (_, _) => ApplyWindowsPowerMode(WindowsPowerMode.BestPerformance));
+        foreach (WindowsPowerMode mode in new[] { WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.Balanced, WindowsPowerMode.BestPerformance })
+        {
+            AddItem(powerModeMenu.DropDownItems, WindowsPowerModeService.ToDisplayName(mode), () => _viewModel.CurrentWindowsPowerMode == mode, () => RunAndReport(() => _viewModel.ApplyWindowsPowerModeAsync(mode)));
+        }
+
         contextMenu.Items.Add(powerModeMenu);
+        var thermalMenu = new ToolStripMenuItem();
+        foreach (DellThermalProfile profile in Enum.GetValues<DellThermalProfile>())
+        {
+            // With power plan sync the pick is temporary, so it must not become the rule for this Wi-Fi network.
+            AddItem(thermalMenu.DropDownItems, DellThermalRules.DisplayName(profile), () => _viewModel.IsDellThermalProfileActive(profile),
+                () => RunAndReport(() => _viewModel.ApplyDellThermalProfileAsync(profile, saveWifiRule: _viewModel.IsDellThermalManualVisible), "Changing the Dell thermal profile..."));
+        }
+
+        contextMenu.Items.Add(thermalMenu);
+        contextMenu.Opening += (_, _) =>
+        {
+            _viewModel.RefreshCurrentWindowsPowerMode();
+            healthItem.Text = _viewModel.HealthBatteryPresetMenuText;
+            balancedItem.Text = _viewModel.BalancedBatteryPresetMenuText;
+            thermalMenu.Available = _viewModel.IsDellThermalControlVisible;
+            thermalMenu.Text = _viewModel.IsDellThermalSyncVisible ? "Dell Thermal Profile (until next power change)" : "Dell Thermal Profile";
+            ticks.ForEach(tick => tick.Item.Checked = tick.IsActive());
+        };
         contextMenu.Items.Add(new ToolStripSeparator());
-        contextMenu.Items.Add("Show Current Dell Charge Setting", null, async (_, _) => await _viewModel.RefreshDellChargeAsync());
         contextMenu.Items.Add("Screen Dimmer", null, (_, _) => ShowDimmer());
         contextMenu.Items.Add("Wi-Fi Profiles", null, (_, _) => ShowWindowsThemeSettings());
         contextMenu.Items.Add("Settings", null, (_, _) => ShowSettings());
@@ -243,26 +263,6 @@ public sealed class TrayIconManager : IDisposable
             or nameof(MainViewModel.HwinfoChipText))
         {
             UpdateTrayStatus();
-        }
-
-        if (e.PropertyName == nameof(MainViewModel.IsBackgroundRecordingEnabled) && _backgroundRecordingMenuItem is not null)
-        {
-            _backgroundRecordingMenuItem.Checked = _viewModel.IsBackgroundRecordingEnabled;
-        }
-
-        if (e.PropertyName == nameof(MainViewModel.HealthBatteryPresetMenuText) && _healthPresetMenuItem is not null)
-        {
-            _healthPresetMenuItem.Text = _viewModel.HealthBatteryPresetMenuText;
-        }
-
-        if (e.PropertyName == nameof(MainViewModel.ChargeToFullOnceMenuText) && _chargeToFullOnceMenuItem is not null)
-        {
-            _chargeToFullOnceMenuItem.Text = _viewModel.ChargeToFullOnceMenuText;
-        }
-
-        if (e.PropertyName == nameof(MainViewModel.BalancedBatteryPresetMenuText) && _balancedPresetMenuItem is not null)
-        {
-            _balancedPresetMenuItem.Text = _viewModel.BalancedBatteryPresetMenuText;
         }
     }
 
@@ -354,17 +354,30 @@ public sealed class TrayIconManager : IDisposable
         }
     }
 
-    private void ApplyPreset(BatteryPreset preset)
-    {
-        Application.Current.Dispatcher.Invoke(() => _viewModel.ApplyBatteryPresetCommand.Execute(preset));
-        _notifyIcon.ShowBalloonTip(2500, AppDisplayName, "Battery mode command started.", ToolTipIcon.Info);
-    }
+    private void RunAndReport(Func<Task<CommandResult>> action, string? progress = null) =>
+        Application.Current.Dispatcher.InvokeAsync(async () =>
+        {
+            if (progress is not null)
+            {
+                _notifyIcon.ShowBalloonTip(2500, AppDisplayName, progress, ToolTipIcon.Info);
+            }
 
-    private void ApplyWindowsPowerMode(WindowsPowerMode mode)
-    {
-        Application.Current.Dispatcher.Invoke(() => _viewModel.ApplyWindowsPowerModeCommand.Execute(mode));
-        _notifyIcon.ShowBalloonTip(2000, AppDisplayName, "Windows power mode updated.", ToolTipIcon.Info);
-    }
+            CommandResult result;
+            try
+            {
+                result = await action();
+            }
+            catch (Exception ex)
+            {
+                LogService.Error(ex, "Tray menu action failed.");
+                result = new CommandResult { Success = false, Message = ex.Message };
+            }
+
+            if (!_disposed)
+            {
+                _notifyIcon.ShowBalloonTip(6000, AppDisplayName, result.Message, result.Success ? ToolTipIcon.Info : ToolTipIcon.Warning);
+            }
+        });
 
     private void ToggleBackgroundRecording()
     {

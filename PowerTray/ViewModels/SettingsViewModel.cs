@@ -39,6 +39,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableScreenDimmer;
     private bool _extendBrightnessKeysWithDimmer;
     private int _drainAlertWatts;
+    private bool _enableChargerAlert;
     private string _status = string.Empty;
 
     public SettingsViewModel(SettingsService settingsService, StartupService startupService)
@@ -75,6 +76,7 @@ public sealed class SettingsViewModel : ObservableObject
         _enableScreenDimmer = settings.EnableScreenDimmer;
         _extendBrightnessKeysWithDimmer = settings.ExtendBrightnessKeysWithDimmer;
         _drainAlertWatts = settings.DrainAlertWatts;
+        _enableChargerAlert = settings.EnableChargerAlert;
 
         BrowseCommand = new RelayCommand(Browse);
         BrowseHwinfoRecoveryScriptCommand = new RelayCommand(BrowseHwinfoRecoveryScript);
@@ -311,6 +313,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _drainAlertWatts, value);
     }
 
+    public bool EnableChargerAlert
+    {
+        get => _enableChargerAlert;
+        set => SetProperty(ref _enableChargerAlert, value);
+    }
+
     public string Status
     {
         get => _status;
@@ -420,6 +428,7 @@ public sealed class SettingsViewModel : ObservableObject
             ScreenDimmerLevel = _settingsService.Current.ScreenDimmerLevel,
             ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
             DrainAlertWatts = DrainAlertWatts,
+            EnableChargerAlert = EnableChargerAlert,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode
         };
 

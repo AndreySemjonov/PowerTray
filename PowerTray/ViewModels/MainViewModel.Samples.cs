@@ -2,7 +2,7 @@ using PowerTray.Models;
 
 namespace PowerTray.ViewModels;
 
-// Rolling samples behind the graphs and detail panels: CPU driver ranking, averages, peaks and drain periods.
+// Rolling samples behind the graphs and detail panels: averages, peaks and drain periods.
 public sealed partial class MainViewModel
 {
     private static string? GetFreshTopCpuProcessName(ProcessStatsSnapshot? processStats) =>
@@ -10,131 +10,6 @@ public sealed partial class MainViewModel
 
     private static string? GetFreshTopGpuProcessName(ProcessStatsSnapshot? processStats) =>
         processStats?.TopGpu.FirstOrDefault(process => process.GpuPercent >= 0.05)?.Name;
-
-    private void RecordCpuDriverSamples(IReadOnlyList<ProcessUsageInfo> processes, DateTimeOffset timestamp)
-    {
-        if (_cpuDriverSampleTimes.Count == 0 || _cpuDriverSampleTimes[^1] != timestamp)
-        {
-            _cpuDriverSampleTimes.Add(timestamp);
-        }
-
-        foreach (IGrouping<string, ProcessUsageInfo> group in processes
-            .Where(process => process.CpuPercent > 0.05)
-            .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase))
-        {
-            _cpuDriverSamples.Add(new CpuDriverSample(timestamp, group.Key, group.Sum(process => process.CpuPercent)));
-        }
-
-        DateTimeOffset cutoff = timestamp - CpuDriverHistoryWindow;
-        _cpuDriverSamples.RemoveAll(sample => sample.Timestamp < cutoff);
-        _cpuDriverSampleTimes.RemoveAll(sampleTime => sampleTime < cutoff);
-    }
-
-    private IReadOnlyList<CpuDriverInfo> BuildCpuDriverList(DateTimeOffset now)
-    {
-        DateTimeOffset recentStart = now - CpuDriverRecentWindow;
-        DateTimeOffset shortStart = now - CpuDriverShortWindow;
-        DateTimeOffset previousStart = shortStart - CpuDriverShortWindow;
-
-        DateTimeOffset[] recentTicks = _cpuDriverSampleTimes.Where(timestamp => timestamp >= recentStart).ToArray();
-        DateTimeOffset[] shortTicks = _cpuDriverSampleTimes.Where(timestamp => timestamp >= shortStart).ToArray();
-        DateTimeOffset[] previousTicks = _cpuDriverSampleTimes.Where(timestamp => timestamp >= previousStart && timestamp < shortStart).ToArray();
-        if (recentTicks.Length == 0)
-        {
-            return [];
-        }
-
-        CpuDriverTick[] ticks = _cpuDriverSamples
-            .Where(sample => sample.Timestamp >= now - CpuDriverHistoryWindow)
-            .GroupBy(sample => new CpuDriverTickKey(sample.Timestamp, sample.Name))
-            .Select(group => new CpuDriverTick(group.Key.Timestamp, group.Key.Name, group.Sum(sample => sample.CpuPercent)))
-            .ToArray();
-
-        DateTimeOffset latestTick = _cpuDriverSampleTimes.Count == 0 ? now : _cpuDriverSampleTimes[^1];
-        Dictionary<string, double> latestByName = ticks
-            .Where(tick => tick.Timestamp == latestTick)
-            .GroupBy(tick => tick.Name, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.Sum(tick => tick.CpuPercent), StringComparer.OrdinalIgnoreCase);
-
-        CpuDriverCandidate[] candidates = ticks
-            .GroupBy(tick => tick.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(group => BuildCpuDriverCandidate(group.Key, group.ToArray(), shortTicks.Length, recentTicks.Length, previousTicks.Length, shortStart, recentStart, previousStart, latestByName, EstimateCpuDriverSampleSeconds()))
-            .Where(candidate => candidate.Score > 0.05 || candidate.NowPercent > 0.05)
-            .OrderByDescending(candidate => candidate.Score)
-            .Take(10)
-            .ToArray();
-
-        double maxScore = Math.Max(1, candidates.Length == 0 ? 1 : candidates.Max(candidate => candidate.Score));
-        return candidates.Select(candidate => new CpuDriverInfo
-        {
-            Name = candidate.Name,
-            NowPercent = candidate.NowPercent,
-            AveragePercent = candidate.AveragePercent,
-            MaxPercent = candidate.MaxPercent,
-            ActiveTime = candidate.ActiveTime,
-            Trend = candidate.Trend,
-            BarPercent = Math.Clamp(candidate.Score / maxScore * 100d, 0, 100)
-        }).ToArray();
-    }
-
-    private static CpuDriverCandidate BuildCpuDriverCandidate(
-        string name,
-        IReadOnlyList<CpuDriverTick> ticks,
-        int shortTickCount,
-        int recentTickCount,
-        int previousTickCount,
-        DateTimeOffset shortStart,
-        DateTimeOffset recentStart,
-        DateTimeOffset previousStart,
-        IReadOnlyDictionary<string, double> latestByName,
-        double sampleSeconds)
-    {
-        double shortAverage = AverageAcrossSampleTicks(ticks, tick => tick.Timestamp >= shortStart, shortTickCount);
-        double recentAverage = AverageAcrossSampleTicks(ticks, tick => tick.Timestamp >= recentStart, recentTickCount);
-        double previousAverage = AverageAcrossSampleTicks(ticks, tick => tick.Timestamp >= previousStart && tick.Timestamp < shortStart, previousTickCount);
-        double maxRecent = ticks.Where(tick => tick.Timestamp >= recentStart).Select(tick => tick.CpuPercent).DefaultIfEmpty(0).Max();
-        int activeTicks = ticks.Count(tick => tick.CpuPercent >= CpuDriverActiveThreshold);
-        double nowPercent = latestByName.TryGetValue(name, out double latest) ? latest : 0;
-        string trend = shortAverage > previousAverage + 0.7
-            ? "rising"
-            : shortAverage < previousAverage - 0.7
-                ? "falling"
-                : "steady";
-
-        return new CpuDriverCandidate(
-            name,
-            nowPercent,
-            recentAverage,
-            maxRecent,
-            TimeSpan.FromSeconds(activeTicks * sampleSeconds),
-            trend,
-            shortAverage * 0.6 + recentAverage * 0.35 + maxRecent * 0.1);
-    }
-
-    private double EstimateCpuDriverSampleSeconds()
-    {
-        DateTimeOffset[] recent = _cpuDriverSampleTimes.TakeLast(20).ToArray();
-        if (recent.Length < 2)
-        {
-            return GetProcessRefreshInterval().TotalSeconds;
-        }
-
-        double[] deltas = recent
-            .Zip(recent.Skip(1), (previous, next) => (next - previous).TotalSeconds)
-            .Where(delta => delta is > 0.1 and < 30)
-            .ToArray();
-        return deltas.Length == 0 ? GetProcessRefreshInterval().TotalSeconds : deltas.Average();
-    }
-
-    private static double AverageAcrossSampleTicks(IReadOnlyList<CpuDriverTick> ticks, Func<CpuDriverTick, bool> predicate, int sampleTickCount)
-    {
-        if (sampleTickCount <= 0)
-        {
-            return 0;
-        }
-
-        return ticks.Where(predicate).Sum(tick => tick.CpuPercent) / sampleTickCount;
-    }
 
     private void AddSample(SensorSample sample, bool updateVisibleGraphs)
     {
@@ -189,8 +64,6 @@ public sealed partial class MainViewModel
         BatteryDrainGraphValues = [];
         CpuPowerGraphValues = [];
         FanGraphValues = [];
-        CpuUsagePeaks = [];
-        GpuUsagePeaks = [];
         BatteryDrainPeaks = [];
         ReplaceIfChanged(BatteryDrainEvents, [], AreBatteryDrainEventsEquivalent);
         CpuGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
@@ -199,7 +72,6 @@ public sealed partial class MainViewModel
         CpuPowerGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
         TemperatureGraphSummary = "Cur -- | Avg -- | Min -- | Max --";
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
-        NotifyUsageDetailMetricsChanged();
         NotifyBatteryWattsDetailMetricsChanged();
     }
 
@@ -218,18 +90,6 @@ public sealed partial class MainViewModel
         BatteryDrainGraphValues = _samples.Select(s => s.BatteryPowerWatts).ToArray();
         CpuPowerGraphValues = _samples.Select(s => s.CpuPackagePowerWatts).ToArray();
         FanGraphValues = _samples.Select(s => s.FanRpm).ToArray();
-        IReadOnlyList<UsagePeakInfo> cpuPeaks = BuildUsagePeaks(_samples, s => s.CpuUsagePercent, s => s.TopCpuProcessName, includeProcessName: true);
-        if (!AreUsagePeakListsEquivalent(CpuUsagePeaks, cpuPeaks))
-        {
-            CpuUsagePeaks = cpuPeaks;
-        }
-
-        IReadOnlyList<UsagePeakInfo> gpuPeaks = BuildUsagePeaks(_samples, s => s.GpuUsagePercent, s => s.TopGpuProcessName, includeProcessName: true);
-        if (!AreUsagePeakListsEquivalent(GpuUsagePeaks, gpuPeaks))
-        {
-            GpuUsagePeaks = gpuPeaks;
-        }
-
         IReadOnlyList<UsagePeakInfo> batteryDrainPeaks = BuildBatteryDrainPeaks(_samples);
         if (!AreUsagePeakListsEquivalent(BatteryDrainPeaks, batteryDrainPeaks))
         {
@@ -244,11 +104,6 @@ public sealed partial class MainViewModel
         BatteryWattsGraphSummary = FormatGraphSummary(BatteryWattsGraphValues, "N1", " W");
         CpuPowerGraphSummary = FormatGraphSummary(CpuPowerGraphValues, "N1", " W");
         TemperatureGraphSummary = FormatGraphSummary(TemperatureGraphValues, "N0", " C");
-        if (IsUsageDetailsVisible)
-        {
-            NotifyUsageDetailMetricsChanged();
-        }
-
         if (IsBatteryWattsDetailsVisible)
         {
             NotifyBatteryWattsDetailMetricsChanged();
@@ -366,7 +221,7 @@ public sealed partial class MainViewModel
     }
 
     private static IReadOnlyList<UsagePeakInfo> BuildUsagePeaks(
-        IReadOnlyList<SensorSample> samples,
+        IReadOnlyList<SensorSample?> samples,
         Func<SensorSample, double?> valueSelector,
         Func<SensorSample, string?> processSelector,
         bool includeProcessName)
@@ -375,9 +230,9 @@ public sealed partial class MainViewModel
         var values = samples
             .Select((sample, index) => new
             {
-                Sample = sample,
+                Sample = sample!,
                 Index = index,
-                Value = valueSelector(sample)
+                Value = sample is null ? null : valueSelector(sample)
             })
             .Where(item => item.Value.HasValue)
             .Select(item => new
@@ -676,19 +531,8 @@ public sealed partial class MainViewModel
             : $"{duration.Seconds}s";
     }
 
-    private static string FormatTimeAbove(IEnumerable<double?> values, double threshold, int sampleIntervalSeconds)
-    {
-        int count = values.Count(v => v is { } value && value > threshold);
-        TimeSpan duration = TimeSpan.FromSeconds(count * Math.Max(1, sampleIntervalSeconds));
-        if (duration.TotalSeconds < 1)
-        {
-            return "0s";
-        }
-
-        return duration.TotalMinutes >= 1
-            ? $"{(int)duration.TotalMinutes}m {duration.Seconds}s"
-            : $"{duration.Seconds}s";
-    }
+    private static string FormatTimeAbove(IEnumerable<double?> values, double threshold, TimeSpan slot) =>
+        AppUsageRow.FormatDuration(values.Count(value => value > threshold) * slot);
 
     private static string FormatSampleCount(IEnumerable<double?> values) =>
         values.Count(v => v.HasValue).ToString("N0");
@@ -703,22 +547,7 @@ public sealed partial class MainViewModel
         return $"{Math.Max(0, (int)age.TotalSeconds)}s ago";
     }
 
-    private sealed record CpuDriverSample(DateTimeOffset Timestamp, string Name, double CpuPercent);
-
     private sealed record BatteryAverageSample(DateTimeOffset Timestamp, double? BatteryPowerWatts);
-
-    private sealed record CpuDriverTickKey(DateTimeOffset Timestamp, string Name);
-
-    private sealed record CpuDriverTick(DateTimeOffset Timestamp, string Name, double CpuPercent);
-
-    private sealed record CpuDriverCandidate(
-        string Name,
-        double NowPercent,
-        double AveragePercent,
-        double MaxPercent,
-        TimeSpan ActiveTime,
-        string Trend,
-        double Score);
 
     private sealed record BatteryDrainPeriod(
         DateTimeOffset Start,

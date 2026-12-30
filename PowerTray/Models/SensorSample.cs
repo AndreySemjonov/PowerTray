@@ -8,6 +8,7 @@ public sealed class SensorSample
     public double? CpuTemperatureCelsius { get; init; }
     public double? CpuPackagePowerWatts { get; init; }
     public double? BatteryPowerWatts { get; init; }
+    public bool IsPluggedIn { get; init; }
     public double? FanRpm { get; init; }
     public string? TopCpuProcessName { get; init; }
     public string? TopGpuProcessName { get; init; }

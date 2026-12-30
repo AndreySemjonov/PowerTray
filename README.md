@@ -92,6 +92,8 @@ The custom ranges can be changed in Settings.
 
 **Drain alert**: set *Drain alert watts* in Settings to get a notification when the battery drains at least that much on average for 5 minutes, with the busiest CPU process named. It needs background readings while the dashboard is closed, and repeats at most every 30 minutes.
 
+**Charger problem alert** (on by default, *Alert on charger problems* in Settings): PowerTray notifies you when the charger drops out for up to 30 seconds twice within 30 minutes. It also notifies you when, for 10 minutes on the charger, the battery drains at 2 W or more, or charges at under 10 W while below 70%. The 10-minute checks need background readings while the dashboard is closed. It repeats at most every 3 hours.
+
 **Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. Hover the battery health line on the dashboard to see a chart of health over time.
 
 ## Dashboard Layout
@@ -110,7 +112,15 @@ Memory, fan, and raw sensor details are intentionally kept out of the main dashb
 
 ## CPU / GPU Details
 
-Click the CPU / GPU usage card to open the detailed usage view. It expands the CPU graph, keeps GPU usage visible, and replaces the older top-peaks list with a smoothed CPU driver/process list. This helps answer "what has been driving CPU recently?" without relying on the constantly jumping process order in Task Manager.
+Click the CPU / GPU usage card to open the detailed usage view. It shows which apps used the CPU, and roughly how much battery each one cost:
+
+- **Period**: 10 minutes (default), 1, 6 or 24 hours. Beyond 10 minutes the graph shows averages of 1 to 5 minutes, and gaps stay empty where nothing was recorded (sleep, or PowerTray closed).
+- **Drag over the CPU graph** to list the apps for exactly that time. Click the graph to go back to the whole period.
+- **On battery only** counts only time without the charger and ranks apps by estimated battery use in Wh. *Not CPU* is the part of the measured drain that goes to the screen, Wi-Fi, GPU and idle hardware.
+- The list includes Windows and other users' processes and adds up to the graph. *Other / short-lived* is CPU time of processes that ended between two readings, and of hardware interrupts.
+- Python processes show their script or module name, for example `Python (train.py)`.
+
+Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use: good for finding the apps that drain the battery most, not an exact measurement.
 
 <img src="assets/CPU_GPU_details.png" alt="CPU and GPU usage details" width="560">
 
@@ -150,13 +160,13 @@ The dashboard tries advanced sensors in this order:
 
 HWiNFO remains the most reliable source. Enable HWiNFO Shared Memory Support and keep the HWiNFO sensors window active when you want its exact sensor table.
 
-LibreHardwareMonitor runs inside this app, so you do not need a separate HWiNFO background process. It can expose CPU temperature, CPU package power, fan RPM, and sometimes battery charge/discharge watts depending on hardware and permissions. On some systems it may require administrator rights or may not expose every Dell sensor. If only some sensors are available, the dashboard shows `LHM partial` and logs the visible sensor list for troubleshooting.
+LibreHardwareMonitor runs inside this app, so you do not need a separate HWiNFO background process. It can expose CPU temperature, CPU package power, and fan RPM depending on hardware and permissions. Battery charge/discharge watts come from Windows itself. On some systems it may require administrator rights or may not expose every Dell sensor. If only some sensors are available, the dashboard shows `LHM partial` and logs the visible sensor list for troubleshooting.
 
 If HWiNFO shared memory is unavailable, the app keeps running with Windows fallback stats:
 
 - Battery percentage and AC status
 - Estimated battery time if Windows exposes it
-- CPU usage estimated from process CPU deltas
+- CPU usage from Windows system counters
 - Memory totals
 - Top CPU and memory processes
 
@@ -174,6 +184,12 @@ Battery wear history:
 
 ```text
 %AppData%\PowerTray\battery-health.json
+```
+
+CPU and estimated battery use per app, one line per minute for about the last 24 hours. It holds app and Python script names, never full command lines:
+
+```text
+%AppData%\PowerTray\app-usage-history.jsonl
 ```
 
 Logs:

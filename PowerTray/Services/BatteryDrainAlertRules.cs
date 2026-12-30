@@ -10,13 +10,8 @@ public static class BatteryDrainAlertRules
     // Alert text when the battery drained at least thresholdWatts on average across the whole window, else null.
     public static string? Check(IReadOnlyList<SensorSample> samples, DateTimeOffset now, double thresholdWatts, TimeSpan window)
     {
-        DateTimeOffset start = now - window;
-        SensorSample[] recent = samples.Where(sample => sample.Timestamp >= start && sample.Timestamp <= now).ToArray();
-
-        // Readings must cover the window: not just a few seconds after a resume or a dashboard open.
-        if (recent.Length < 5 ||
-            recent[0].Timestamp - start > MaxStartDelay ||
-            recent.Zip(recent.Skip(1), (previous, next) => next.Timestamp - previous.Timestamp).Any(gap => gap > MaxGap))
+        SensorSample[]? recent = CoveredWindow(samples, now, window);
+        if (recent is null)
         {
             return null;
         }
@@ -44,5 +39,17 @@ public static class BatteryDrainAlertRules
             .FirstOrDefault()?.Key;
         string text = $"Battery drain has averaged {average:N1} W for {window.TotalMinutes:N0} min.";
         return topProcess is null ? text : $"{text} Top CPU user: {topProcess}.";
+    }
+
+    // The samples of the window, or null when they do not cover it: a few seconds after a resume or a dashboard open are not enough.
+    internal static SensorSample[]? CoveredWindow(IReadOnlyList<SensorSample> samples, DateTimeOffset now, TimeSpan window)
+    {
+        DateTimeOffset start = now - window;
+        SensorSample[] recent = samples.Where(sample => sample.Timestamp >= start && sample.Timestamp <= now).ToArray();
+        return recent.Length < 5 ||
+            recent[0].Timestamp - start > MaxStartDelay ||
+            recent.Zip(recent.Skip(1), (previous, next) => next.Timestamp - previous.Timestamp).Any(gap => gap > MaxGap)
+            ? null
+            : recent;
     }
 }

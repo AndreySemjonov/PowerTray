@@ -1074,7 +1074,7 @@
                                 ToolTip="Back" />
                         <StackPanel Grid.Row="0" Grid.Column="1" VerticalAlignment="Top">
                             <TextBlock Text="CPU / GPU Usage Details" FontSize="20" FontWeight="SemiBold" />
-                            <TextBlock Text="Detailed activity and recent CPU driver processes" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,2,0,0" />
+                            <TextBlock Text="Drag over the CPU graph to see which apps ran then" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,2,0,0" />
                         </StackPanel>
 
                         <UniformGrid Grid.Row="1" Grid.ColumnSpan="2" Columns="5" Margin="0,12,0,0">
@@ -1162,11 +1162,58 @@
                             <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M3,5 H13 V11 H3 Z M5,3 V5 M8,3 V5 M11,3 V5 M5,11 V13 M8,11 V13 M11,11 V13 M1,6 H3 M1,10 H3 M13,6 H15 M13,10 H15" Margin="0,1,8,0" />
                             <TextBlock Text="CPU Usage" Foreground="{DynamicResource AccentBrush}" FontSize="15" FontWeight="SemiBold" />
                         </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <ListBox ItemsSource="{Binding UsagePeriods}"
+                                         SelectedItem="{Binding SelectedUsagePeriod}"
+                                         DisplayMemberPath="Name"
+                                         AutomationProperties.Name="Graph period"
+                                         Background="{DynamicResource InsetPanelBg}"
+                                         BorderBrush="{DynamicResource PanelBorder}"
+                                         Padding="0">
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                            <Setter Property="FontSize" Value="11" />
+                                            <Setter Property="Cursor" Value="Hand" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border x:Name="Item" Padding="9,3" Background="Transparent">
+                                                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="Item" Property="Background" Value="{DynamicResource SelectionBrush}" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                </ListBox>
+                            </StackPanel>
       
 
                         <controls:UsageDetailGraphControl Grid.Row="1"
-                                                          Values="{Binding CpuGraphValues}"
-                                                          Peaks="{Binding CpuUsagePeaks}"
+                                                          Values="{Binding UsageCpuValues}"
+                                                          MaxPoints="{Binding UsageSlotCount}"
+                                                          TimeLabels="{Binding UsageTimeLabels}"
+                                                          BreakAtGaps="True"
+                                                          Selection="{Binding UsageSelection}"
+                                                          SelectCommand="{Binding SelectUsageRangeCommand}"
+                                                          Cursor="Cross"
+                                                          Peaks="{Binding UsageCpuPeaks}"
                                                           Stroke="{DynamicResource AccentBrush}"
                                                           Fill="{DynamicResource CpuGraphFill}"
                                                           SmoothLine="True"
@@ -1191,8 +1238,8 @@
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                     <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource MutedTextBrush}" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center" />
                                     <StackPanel>
-                                        <TextBlock Text="Samples" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" />
-                                        <TextBlock Text="{Binding CpuSamplesDetailText}" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBlock Text="Time Recorded" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" />
+                                        <TextBlock Text="{Binding CpuRecordedDetailText}" FontSize="14" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </StackPanel>
                             </UniformGrid>
@@ -1201,14 +1248,30 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="12" Margin="10,0,0,0">
+                <Grid Grid.Row="2" Grid.RowSpan="3" Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="2*" />
+                        <RowDefinition Height="10" />
+                        <RowDefinition Height="1*" />
+                    </Grid.RowDefinitions>
+                <Border Style="{StaticResource CardStyle}" Padding="12" Margin="10,0,0,0">
                         <Grid>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="30" />
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Text="CPU Drivers" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                            <StackPanel Margin="0,0,0,8">
+                                    <TextBlock Text="{Binding UsageListTitle}" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <CheckBox Content="On battery only"
+                                              IsChecked="{Binding UsageOnBatteryOnly}"
+                                              Margin="0,6,0,2"
+                                              HorizontalAlignment="Center"
+                                              FontSize="11"
+                                              ToolTip="Rank apps by estimated battery use, counting only time without the charger" />
+                                    <TextBlock Text="{Binding UsageRangeText}" Foreground="{DynamicResource AccentBrush}" FontSize="10" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                                    <TextBlock Text="{Binding UsageSummaryText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0" />
+                                </StackPanel>
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <ScrollViewer.Resources>
                                     <Style TargetType="{x:Type ScrollBar}">
@@ -1243,28 +1306,24 @@
                                     </Style>
                                 </ScrollViewer.Resources>
                                 <StackPanel>
-                                    <TextBlock Text="{Binding CpuDriverEmptyText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                    <ItemsControl ItemsSource="{Binding CpuDriverProcesses}">
+                                    <ItemsControl ItemsSource="{Binding UsageApps}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Grid Margin="0,0,4,12" ToolTip="{Binding ToolTipText}">
+                                                <Grid Margin="0,0,4,9" ToolTip="{Binding ToolTipText}">
                                                     <Grid.RowDefinitions>
                                                         <RowDefinition Height="Auto" />
                                                         <RowDefinition Height="Auto" />
                                                         <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
                                                     </Grid.RowDefinitions>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
                                                     <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Grid.Row="1" Text="{Binding NowAverageText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,0" />
-                                                    <TextBlock Grid.Row="2" Text="{Binding MaxActiveText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,3" />
-                                                    <Grid Grid.Row="3">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="42" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <ProgressBar Style="{StaticResource MiniBarStyle}" Value="{Binding BarPercent}" Maximum="100" Height="5" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-                                                        <TextBlock Grid.Column="1" Text="{Binding TrendText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" HorizontalAlignment="Right" />
-                                                    </Grid>
+                                                    <TextBlock Grid.Column="1" Text="{Binding ShareText}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="6,0,0,0" />
+                                                    <TextBlock Grid.Row="1" Text="{Binding CpuText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,3" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding EnergyText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" HorizontalAlignment="Right" Margin="6,1,0,3" />
+                                                    <ProgressBar Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource MiniBarStyle}" Value="{Binding BarPercent}" Maximum="100" Height="4" Foreground="{DynamicResource AccentBrush}" />
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -1274,14 +1333,14 @@
                         </Grid>
                     </Border>
 
-                    <Border Grid.Row="4" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="12" Margin="10,0,0,0">
+                    <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="12" Margin="10,0,0,0">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="30" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Text="GPU Apps" Foreground="{DynamicResource GpuAccentBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                            <TextBlock Text="GPU Apps Now" Foreground="{DynamicResource GpuAccentBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Top" />
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <ScrollViewer.Resources>
                                     <Style TargetType="{x:Type ScrollBar}">
@@ -1337,6 +1396,7 @@
                             </ScrollViewer>
                         </Grid>
                     </Border>
+                </Grid>
 
                 <Border Grid.Row="4" Grid.Column="0" Style="{StaticResource CardStyle}" Padding="12">
                     <Grid>
@@ -1355,8 +1415,11 @@
                         </StackPanel>
 
                         <controls:UsageDetailGraphControl Grid.Row="1"
-                                                          Values="{Binding GpuGraphValues}"
-                                                          Peaks="{Binding GpuUsagePeaks}"
+                                                          Values="{Binding UsageGpuValues}"
+                                                          MaxPoints="{Binding UsageSlotCount}"
+                                                          TimeLabels="{Binding UsageTimeLabels}"
+                                                          BreakAtGaps="True"
+                                                          Peaks="{Binding UsageGpuPeaks}"
                                Stroke="{DynamicResource GpuAccentBrush}"
                                                           Fill="{DynamicResource GpuGraphFill}"
                                                           SmoothLine="True"
@@ -1381,8 +1444,8 @@
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                     <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource MutedTextBrush}" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center" />
                                     <StackPanel>
-                                        <TextBlock Text="Samples" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" />
-                                        <TextBlock Text="{Binding GpuSamplesDetailText}" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBlock Text="Time Recorded" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" />
+                                        <TextBlock Text="{Binding GpuRecordedDetailText}" FontSize="14" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </StackPanel>
                             </UniformGrid>

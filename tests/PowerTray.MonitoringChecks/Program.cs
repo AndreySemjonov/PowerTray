@@ -82,6 +82,8 @@ internal static class Program
             Check("deliberate pause is marked as missing data instead of sleep", PausedGapIsMissing());
             Check("disabled preference survives restart", !new SettingsService(settingsPath).Load().EnableBackgroundReadings);
 
+            CommandResult notConfigured = viewModel.ApplyBatteryPresetAsync(BatteryPreset.Health).Result;
+            Check("a failed battery mode change is reported as a failure", !notConfigured.Success && notConfigured.Message.Contains("not configured"));
             Check("Windows battery report: names, decimal commas, thousands and invalid rows", BatteryReportIsParsed());
             var wifi = new WindowsThemeSettingsViewModel(settings, themes);
             wifi.WifiRules.Add(new WindowsThemeWifiRuleViewModel("unsaved", null, null, null, WifiDellThermalAction.DoNotChange, WifiDellThermalAction.DoNotChange));

@@ -22,17 +22,15 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
                 double? cpuPower = null;
                 double? cpuUsage = null;
                 double? gpuUsage = null;
-                double? batteryPower = null;
-                int batteryPowerScore = 0;
                 var fans = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
                 var diagnostics = new List<string>();
 
                 foreach (IHardware hardware in computer.Hardware)
                 {
-                    ReadHardware(hardware, diagnostics, ref cpuTemp, ref cpuPower, ref cpuUsage, ref gpuUsage, ref batteryPower, ref batteryPowerScore, fans);
+                    ReadHardware(hardware, diagnostics, ref cpuTemp, ref cpuPower, ref cpuUsage, ref gpuUsage, fans);
                 }
 
-                bool hasAnySensor = cpuTemp is not null || cpuPower is not null || cpuUsage is not null || gpuUsage is not null || batteryPower is not null || fans.Count > 0;
+                bool hasAnySensor = cpuTemp is not null || cpuPower is not null || cpuUsage is not null || gpuUsage is not null || fans.Count > 0;
                 if (!hasAnySensor)
                 {
                     LogDiagnosticsIfNeeded("no matching sensors", diagnostics);
@@ -42,7 +40,7 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
                 bool isPartial = cpuTemp is null || cpuPower is null;
                 if (isPartial)
                 {
-                    LogDiagnosticsIfNeeded($"partial sensors: CPU temp={Format(cpuTemp)}, CPU power={Format(cpuPower)}, battery watts={Format(batteryPower)}, fans={fans.Count}", diagnostics);
+                    LogDiagnosticsIfNeeded($"partial sensors: CPU temp={Format(cpuTemp)}, CPU power={Format(cpuPower)}, fans={fans.Count}", diagnostics);
                 }
 
                 return new SensorReadings
@@ -55,7 +53,6 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
                     CpuTemperatureCelsius = cpuTemp,
                     CpuPackagePowerWatts = cpuPower,
                     GpuUsagePercent = gpuUsage,
-                    BatteryPowerWatts = batteryPower,
                     FanRpm = fans
                 };
             }
@@ -92,7 +89,7 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
 
         var computer = new Computer
         {
-            IsBatteryEnabled = true,
+            // No battery: its rate once stayed frozen at -34 W for days until a restart. BatteryService reads it live from Windows.
             IsCpuEnabled = true,
             IsGpuEnabled = true,
             IsMotherboardEnabled = true,
@@ -119,8 +116,6 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
         ref double? cpuPower,
         ref double? cpuUsage,
         ref double? gpuUsage,
-        ref double? batteryPower,
-        ref int batteryPowerScore,
         Dictionary<string, double> fans)
     {
         hardware.Update();
@@ -128,7 +123,7 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
 
         foreach (IHardware subHardware in hardware.SubHardware)
         {
-            ReadHardware(subHardware, diagnostics, ref cpuTemp, ref cpuPower, ref cpuUsage, ref gpuUsage, ref batteryPower, ref batteryPowerScore, fans);
+            ReadHardware(subHardware, diagnostics, ref cpuTemp, ref cpuPower, ref cpuUsage, ref gpuUsage, fans);
         }
 
         foreach (ISensor sensor in hardware.Sensors)
@@ -175,13 +170,6 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
                 continue;
             }
 
-            if (TryGetBatteryPower(sensor, haystack, value, out double normalizedBatteryPower, out int score) && score > batteryPowerScore)
-            {
-                batteryPower = normalizedBatteryPower;
-                batteryPowerScore = score;
-                continue;
-            }
-
             if (gpuUsage is null &&
                 sensor.SensorType == SensorType.Load &&
                 IsGpuHardware(hardware.HardwareType) &&
@@ -196,45 +184,6 @@ public sealed class LibreHardwareMonitorSensorProvider : ISensorProvider, IDispo
                 fans[sensor.Name] = value;
             }
         }
-    }
-
-    private static bool TryGetBatteryPower(ISensor sensor, string haystack, double value, out double batteryPower, out int score)
-    {
-        batteryPower = value;
-        score = 0;
-
-        if (ContainsAny(haystack, "Remaining Capacity", "Full Charge Capacity", "Design Capacity", "Wear Level", "Charge Level", "Battery Voltage", "Estimated Remaining Time"))
-        {
-            return false;
-        }
-
-        bool isBattery = ContainsAny(haystack, "Battery", "Charge Rate", "Discharge Rate");
-        if (!isBattery)
-        {
-            return false;
-        }
-
-        if (ContainsAny(haystack, "Discharge Rate"))
-        {
-            batteryPower = -Math.Abs(value);
-            score = 100;
-            return true;
-        }
-
-        if (ContainsAny(haystack, "Charge Rate"))
-        {
-            batteryPower = value;
-            score = 100;
-            return true;
-        }
-
-        if (sensor.SensorType == SensorType.Power && ContainsAny(haystack, "Battery Power", "Charge Power", "Battery Rate", "Power Rate", "Present Rate", "Battery"))
-        {
-            score = 70;
-            return true;
-        }
-
-        return false;
     }
 
     private static bool ContainsAny(string value, params string[] terms) =>

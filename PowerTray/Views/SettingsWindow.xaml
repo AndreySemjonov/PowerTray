@@ -350,6 +350,10 @@
                                              Style="{StaticResource CompactNumberTextBoxStyle}"
                                              Text="{Binding DrainAlertWatts}" />
                                 </Grid>
+                                <CheckBox Content="Alert on charger problems"
+                                          IsChecked="{Binding EnableChargerAlert}"
+                                          Margin="0,8,0,0"
+                                          ToolTip="Notify when the charger keeps dropping out, or when the battery drains or barely charges for 10 minutes while plugged in. The second check needs background readings while the dashboard is closed." />
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">

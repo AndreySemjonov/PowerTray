@@ -128,6 +128,32 @@ Expect("drain alert needs the whole window", BatteryDrainAlertRules.Check(DrainS
 Expect("drain alert ignores a gap from sleep", BatteryDrainAlertRules.Check(DrainSamples(20, 330).Where(s => s.Timestamp < alertNow.AddMinutes(-4) || s.Timestamp > alertNow.AddMinutes(-1)).ToArray(), alertNow, 15, alertWindow) is null);
 Expect("drain alert stays quiet while charging", BatteryDrainAlertRules.Check(DrainSamples(-20, 330), alertNow, 15, alertWindow) is null);
 
+// Charger problems: whole window on the charger, clearly draining or barely charging.
+SensorSample[] ChargerSamples(double watts, bool pluggedIn = true) =>
+    Enumerable.Range(0, 61).Select(i => new SensorSample { Timestamp = alertNow.AddSeconds(-600 + i * 10), BatteryPowerWatts = watts, IsPluggedIn = pluggedIn }).ToArray();
+Expect("charger alert: battery drains on the charger", ChargerAlertRules.CheckPower(ChargerSamples(-12), alertNow, 80)?.Contains("draining") == true);
+Expect("charger alert: very slow charging", ChargerAlertRules.CheckPower(ChargerSamples(8.5), alertNow, 47)?.Contains("only") == true);
+Expect("charger alert ignores slow charging near full", ChargerAlertRules.CheckPower(ChargerSamples(8.5), alertNow, 85) is null);
+Expect("charger alert ignores a battery held at its limit", ChargerAlertRules.CheckPower(ChargerSamples(0), alertNow, 60) is null);
+Expect("charger alert ignores normal charging", ChargerAlertRules.CheckPower(ChargerSamples(35), alertNow, 47) is null);
+Expect("charger alert ignores battery use", ChargerAlertRules.CheckPower(ChargerSamples(-12, pluggedIn: false), alertNow, 60) is null);
+Expect("charger alert needs the whole window on the charger", ChargerAlertRules.CheckPower([.. ChargerSamples(-12, pluggedIn: false)[..30], .. ChargerSamples(-12)[30..]], alertNow, 60) is null);
+
+string? Dropouts(params (bool PluggedIn, int Second)[] changes)
+{
+    var counter = new ChargerDropoutCounter();
+    return changes.Select(change => counter.Observe(change.PluggedIn, alertNow.AddSeconds(change.Second))).ToArray()[^1];
+}
+Expect("one short dropout is not reported", Dropouts((true, 0), (false, 60), (true, 66)) is null);
+Expect("two short dropouts are reported", Dropouts((true, 0), (false, 60), (true, 66), (true, 70), (false, 900), (true, 903))?.Contains("2 times") == true);
+Expect("dropouts far apart are not reported", Dropouts((true, 0), (false, 60), (true, 66), (false, 4000), (true, 4003)) is null);
+Expect("normal unplugging is not a dropout", Dropouts((true, 0), (false, 60), (true, 160), (false, 300), (true, 400)) is null);
+Expect("starting on battery is not a dropout", Dropouts((false, 0), (true, 5), (false, 60), (true, 66)) is null);
+
+Expect("battery watts: charging, draining, held and unknown",
+    BatteryService.SignedWatts(35, 0, charging: true) == 35 && BatteryService.SignedWatts(0, 12, charging: false) == -12 &&
+    BatteryService.SignedWatts(0, 0, charging: false) == 0 && BatteryService.SignedWatts(null, null, charging: false) is null);
+
 // Battery wear history: one reading per day, kept across restarts.
 string healthPath = Path.Combine(Path.GetTempPath(), $"powertray-health-check-{Guid.NewGuid():N}.json");
 try
@@ -186,6 +212,50 @@ using (var fakeClient = new System.IO.Pipes.NamedPipeClientStream(".", fakePipeN
 {
     fakeClient.Connect(2000);
     Expect("a pipe owned by a normal user is not trusted", !WindowsBatteryUsagePipeClient.IsTrustedServer(fakeClient));
+}
+
+// CPU / battery use per app: names, sums, graph slots, drag selection and the saved history.
+Expect("Python script: path only shown as file name", ProcessReader.ParsePythonScriptName("\"C:\\Program Files\\Python\\python.exe\" -u -X utf8 \"C:\\my jobs\\train.py\" --key secret") == "train.py");
+Expect("Python script: module", ProcessReader.ParsePythonScriptName("python -m http.server 80") == "http.server");
+Expect("Python script: inline code and plain interpreter have no name", ProcessReader.ParsePythonScriptName("python -c \"print(1)\"") is null && ProcessReader.ParsePythonScriptName("python.exe") is null);
+Expect("every process is readable without admin rights", new ProcessReader().ReadAll() is { Count: > 20 } all && all.Any(p => p.Id == 4 && p.CpuTicks > 0) && all.Any(p => p.Id == Environment.ProcessId && p.WorkingSetBytes > 1_000_000 && p.ImageName.Length > 0));
+
+DateTimeOffset minute0 = new DateTimeOffset(DateTimeOffset.Now.UtcTicks / TimeSpan.TicksPerMinute * TimeSpan.TicksPerMinute, TimeSpan.Zero).AddMinutes(-30);
+UsageSlice Slice(double startSeconds, double seconds, bool battery, double a, double b, double other) => new(
+    minute0.AddSeconds(startSeconds), seconds, battery, a + b + other, 5, null, battery ? 1 : 0, battery ? 0.4 : 0,
+    new() { ["A"] = a * seconds, ["B"] = b * seconds, [AppUsageHistoryService.OtherName] = other * seconds });
+UsageSlice[] slices = [Slice(0, 60, false, 30, 10, 0), Slice(60, 60, true, 5, 30, 5)];
+AppUsageReport whole = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: false);
+Expect("app list adds up to the graph", Math.Abs(whole.Rows.Sum(r => r.AveragePercent) - 40) < 0.01 && Math.Abs(whole.Rows.Sum(r => r.SharePercent) - 100) < 0.01);
+Expect("busiest app first, other last", whole.Rows[0].Name == "B" && whole.Rows[0].MaxPercent == 30 && whole.Rows[^1].Name == AppUsageHistoryService.OtherName);
+AppUsageReport half = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddSeconds(90), batteryOnly: false);
+Expect("a selection counts only its part of a minute", half.Rows[0].Name == "A" && Math.Abs(half.Rows[0].AveragePercent - (30 * 60 + 5 * 30) / 90d) < 0.01 && half.Duration == TimeSpan.FromSeconds(90));
+AppUsageReport onBattery = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: true);
+Expect("battery view splits the measured drain", onBattery.Rows[0].Name == "B" && Math.Abs(onBattery.Rows[0].WattHours - 0.3) < 0.001 && Math.Abs(onBattery.Rows.Sum(r => r.WattHours) - 1) < 0.001 && Math.Abs(onBattery.Rows[^1].WattHours - 0.6) < 0.001);
+Expect("no battery time gives an empty list", AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(1), batteryOnly: true).Rows.Count == 0);
+SensorSample?[] slots = AppUsageHistoryService.BuildSlots([slices[0], Slice(180, 60, true, 1, 1, 0)], minute0, TimeSpan.FromSeconds(30), 8);
+Expect("graph slots: averages, names and empty gaps", slots.Select(s => s?.CpuUsagePercent).SequenceEqual(new double?[] { 40, 40, null, null, null, null, 2, 2 }) && slots[0]!.TopCpuProcessName == "A");
+Expect("dragging backwards selects the same slots", PowerTray.Controls.UsageDetailGraphControl.SelectionBetween(400, 100, 549, 11) == new GraphSelection(2, 8) &&
+    PowerTray.Controls.UsageDetailGraphControl.SelectionBetween(-50, 900, 549, 11) == new GraphSelection(0, 10));
+
+string usagePath = Path.Combine(Path.GetTempPath(), "PowerTrayUsage-" + Guid.NewGuid().ToString("N") + ".jsonl");
+try
+{
+    var usageHistory = new AppUsageHistoryService(usagePath);
+    for (int i = 0; i < 12; i++) usageHistory.Record(Slice(i * 10, 10, i >= 9, 20, 0.01, 0));
+    usageHistory.Flush();
+    File.AppendAllText(usagePath, "{\"Start\":\"2026-");
+    var reopened = new AppUsageHistoryService(usagePath);
+    IReadOnlyList<UsageSlice> saved = reopened.GetSlices(minute0.AddHours(-1));
+    Expect("minutes survive a restart and a cut-off line", saved.Count == 3 && saved.Sum(s => s.Seconds) == 120 && saved.Select(s => s.OnBattery).SequenceEqual([false, false, true]));
+    Expect("tiny apps are saved as other without losing CPU time", !saved[0].AppCpuSeconds.ContainsKey("B") && Math.Abs(saved.Sum(s => s.AppCpuSeconds.Values.Sum()) - 120 * 20.01) < 0.1);
+    reopened.Record(Slice(300, 10, false, 1, 1, 0));
+    reopened.Flush();
+    Expect("saving after a cut-off line keeps both", new AppUsageHistoryService(usagePath).GetSlices(minute0.AddHours(-1)).Count == 4);
+}
+finally
+{
+    File.Delete(usagePath);
 }
 
 return failures == 0 ? 0 : 1;
