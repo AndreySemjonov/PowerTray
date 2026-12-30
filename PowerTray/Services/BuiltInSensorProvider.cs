@@ -7,13 +7,14 @@ namespace PowerTray.Services;
 public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
 {
     public const string StatusName = "Built-in sensors";
-    private static readonly TimeSpan TemperatureRetry = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(5);
 
     private readonly WindowsBatteryUsagePipeClient _helper = new();
     private bool _hasEnergyMeter = true;
     private (long Energy, long Time)? _previousEnergy;
     private (long Busy, long Total)? _previousCpu;
     private DateTimeOffset _nextTemperatureTry;
+    private int _missedAnswers;
     private string _temperatureProblem = string.Empty;
 
     public string Name => StatusName;
@@ -39,7 +40,11 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
         _previousEnergy = null;
         _previousCpu = null;
         _nextTemperatureTry = default;
+        _missedAnswers = 0;
     }
+
+    // A busy helper answers again soon. Without one every try holds up the other readings, so they get rarer.
+    public static TimeSpan RetryAfter(int missedAnswers) => TimeSpan.FromSeconds(Math.Min(LongestRetry.TotalSeconds, 2.5 * Math.Pow(2, missedAnswers)));
 
     // Windows counts the energy in picowatt-hours and the time in milliseconds.
     public static double? Watts(long picowattHours, long milliseconds) =>
@@ -55,10 +60,12 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
         CommandResult? result = _helper.TryGetCpuTemperatureAsync().GetAwaiter().GetResult();
         if (result is { Success: true } && CpuTemperature.Parse(result.StandardOutput) is { } heat)
         {
+            _missedAnswers = 0;
             return heat;
         }
 
-        _nextTemperatureTry = DateTimeOffset.Now + TemperatureRetry;
+        // An answer without a temperature will not change soon: no Intel processor or no driver.
+        _nextTemperatureTry = DateTimeOffset.Now + (result is null ? RetryAfter(++_missedAnswers) : LongestRetry);
         _temperatureProblem = string.IsNullOrEmpty(result?.Message) ? "the helper service does not answer or is too old" : result.Message;
         LogService.FeatureInfoOnChange([LogFeature.CpuGpuUsage], "cpu-temperature", _temperatureProblem, $"No CPU temperature: {_temperatureProblem}.");
         return null;

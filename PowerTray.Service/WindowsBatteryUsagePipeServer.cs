@@ -110,7 +110,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
         return NamedPipeServerStreamAcl.Create(
             WindowsBatteryUsageIpc.PipeName,
             PipeDirection.InOut,
-            maxNumberOfServerInstances: 4,
+            maxNumberOfServerInstances: 8, // At the start the Dell settings alone take three for seconds, and the other readings need theirs.
             PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous,
             inBufferSize: 16 * 1024,
