@@ -135,8 +135,10 @@ begin
     if not IsFromMicrosoft(FileName) then
       Result := 'The downloaded file is not signed by Microsoft, so it was not started.'
     else if not Exec(FileName, '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or
-        ((ExitCode <> 0) and (ExitCode <> RestartNeeded)) or not IsDesktopRuntime10Installed then
-      Result := 'Its setup did not finish.'
+        ((ExitCode <> 0) and (ExitCode <> RestartNeeded)) then
+      Result := 'Its setup did not finish: ' + SysErrorMessage(ExitCode) + ' (code ' + IntToStr(ExitCode) + ').'
+    else if not IsDesktopRuntime10Installed then
+      Result := 'Its setup finished, but the runtime is not there.'
     else if ExitCode = RestartNeeded then
       IsRestartNeeded := True;
   finally

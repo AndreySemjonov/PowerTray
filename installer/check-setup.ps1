@@ -21,6 +21,12 @@ function Assert-True([string]$What, [bool]$IsTrue) {
             Get-Content $log -Tail 60 | Write-Host
         }
 
+        # Those of the .NET setup, without the ones of its parts.
+        Get-ChildItem $env:TEMP -Filter "Microsoft_Windows_Desktop_Runtime*.log" | Where-Object { $_.Name -notmatch '_\d{3}_' } | ForEach-Object {
+            Write-Host "--- $($_.Name)"
+            Get-Content $_.FullName -Tail 60 | Write-Host
+        }
+
         throw "FAIL $What"
     }
 
@@ -44,10 +50,19 @@ function Read-HelperAnswer {
     }
 }
 
-# Moved away instead of only the runtime: a clean Windows has nothing of .NET 10.
+# Every version has to go: Windows remembers what is installed, and the setup of .NET then skips it even when the files are gone.
+Get-Process dotnet, VBCSCompiler, MSBuild -ErrorAction SilentlyContinue | Stop-Process -Force
+$installed = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" |
+    Where-Object { $_.WindowsInstaller -eq 1 -and $_.DisplayName -match '^Microsoft (Windows Desktop Runtime|ASP\.NET Core Runtime|\.NET Runtime|\.NET Host FX Resolver|\.NET Host) - .*\(x64\)$' }
+foreach ($package in $installed) {
+    # Visual Studio needs them, which does not matter here.
+    $removal = Start-Process msiexec.exe "/x $($package.PSChildName) /qn /norestart IGNOREDEPENDENCIES=ALL" -PassThru -Wait
+    Write-Host "Removed $($package.DisplayName): code $($removal.ExitCode)"
+}
+
+# What came as plain files, such as the SDK of the CI.
 $dotnet = Join-Path $env:ProgramFiles "dotnet"
 if (Test-Path $dotnet) {
-    Get-Process dotnet, VBCSCompiler, MSBuild -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 2
     Rename-Item $dotnet "dotnet-away"
 }
