@@ -237,11 +237,14 @@ using (var worker = System.Diagnostics.Process.Start(new System.Diagnostics.Proc
 {
     var stats = new ProcessStatsService(statsFolder);
     var statsBattery = new BatteryStatus { Percentage = 50, IsPluggedIn = true };
+    var sinceFirst = System.Diagnostics.Stopwatch.StartNew();
     stats.Sample(statsBattery, null, default, new Dictionary<int, long> { [worker.Id] = 1_000_000 });
     DateTimeOffset firstReading = DateTimeOffset.Now;
     await Task.Delay(1100);
     stats.Sample(statsBattery, null, (12, 3), new Dictionary<int, long> { [worker.Id] = 11_000_000 });
-    Expect("network use: megabytes per second of each process, and no use is not the same as not known", stats.Usage.First(process => process.ProcessId == worker.Id).NetworkSpeed is > 3 and < 10 && stats.Usage.First(process => process.ProcessId == Environment.ProcessId).NetworkSpeed == 0);
+    // A busy PC can take seconds between the two readings.
+    double speed = stats.Usage.First(process => process.ProcessId == worker.Id).NetworkSpeed ?? 0;
+    Expect($"network use: megabytes per second of each process, and no use is not the same as not known ({speed:N2} MB/s, {sinceFirst.Elapsed.TotalSeconds:N1} s)", speed < 10 && speed >= 9.5 / sinceFirst.Elapsed.TotalSeconds && stats.Usage.First(process => process.ProcessId == Environment.ProcessId).NetworkSpeed == 0);
     Expect("disk and network speed get into the history", stats.UsageHistory.GetSlices(firstReading).Last() is { DiskSpeed: 12, NetworkSpeed: 3 });
     AppProcess? running = stats.Processes.SelectMany(app => app).FirstOrDefault(process => process.Id == worker.Id);
     string workerName = stats.Processes.First(app => app.Any(process => process.Id == worker.Id)).Key;
@@ -473,27 +476,45 @@ Expect("network use: names of programs, Store apps and Windows itself", AppNetwo
 // Pausing a program of our own: it stops, goes on, and also goes on when PowerTray forgets it.
 if (PausedApps.IsSupported)
 {
-    using var busyProgram = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -Command \"$end = (Get-Date).AddSeconds(40); while ((Get-Date) -lt $end) { }\"") { CreateNoWindow = true, UseShellExecute = false })!;
+    using var busyProgram = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/d /c \"for /L %i in (1,1,200000000) do @rem\"") { CreateNoWindow = true, UseShellExecute = false })!;
     try
     {
+        busyProgram.PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal; // It would take over a lower one of ours.
         (int, long) target = (busyProgram.Id, busyProgram.StartTime.ToFileTime());
-        await Task.Delay(1500);
-        async Task<double> CpuOf(int milliseconds) { busyProgram.Refresh(); double before = busyProgram.TotalProcessorTime.TotalMilliseconds; await Task.Delay(milliseconds); busyProgram.Refresh(); return busyProgram.TotalProcessorTime.TotalMilliseconds - before; }
-        double free = await CpuOf(1000);
+        double Cpu()
+        {
+            busyProgram.Refresh();
+            return busyProgram.TotalProcessorTime.TotalMilliseconds;
+        }
+
+        // Waits instead of measuring for a second: a busy PC gives it the CPU late.
+        async Task<bool> Works()
+        {
+            double before = Cpu();
+            for (int i = 0; i < 200 && Cpu() - before < 100; i++) await Task.Delay(100);
+            return Cpu() - before >= 100;
+        }
+
+        bool free = await Works();
         using var paused = new PausedApps();
         bool wrongTime = paused.Add([(target.Item1, target.Item2 - 1)]) == 0;
         int count = paused.Add([target, (Environment.ProcessId, System.Diagnostics.Process.GetCurrentProcess().StartTime.ToFileTime())]);
         await Task.Delay(200);
-        double stopped = await CpuOf(1000);
+        double stoppedAt = Cpu();
+        await Task.Delay(1500);
+        double stopped = Cpu() - stoppedAt;
         bool isPaused = paused.IsPaused(target.Item1, target.Item2) && !busyProgram.HasExited;
         paused.Remove([target]);
-        double resumed = await CpuOf(1000);
+        bool resumed = await Works();
         paused.Add([target]);
         paused.Dispose();
-        double afterClosing = await CpuOf(1000);
-        Expect($"pause: stops, goes on, and goes on when PowerTray closes ({free:N0}, {stopped:N0}, {resumed:N0}, {afterClosing:N0} ms of CPU)", free > 200 && stopped < 20 && resumed > 200 && afterClosing > 200 && isPaused && wrongTime && count == 1);
+        bool afterClosing = await Works();
+        Expect($"pause: stops, goes on, and goes on when PowerTray closes (works {free}, paused {count} {isPaused}, then {stopped:N0} ms of CPU, goes on {resumed}, after closing {afterClosing})", free && stopped < 20 && resumed && afterClosing && isPaused && wrongTime && count == 1);
 
-        Expect("priority: read and changed", EfficiencyModeService.GetPriority(target) == 0x20 && EfficiencyModeService.SetPriority(target, 0x4000) && EfficiencyModeService.GetPriority(target) == 0x4000 && EfficiencyModeService.GetPriority((target.Item1, target.Item2 - 1)) == 0);
+        uint normal = EfficiencyModeService.GetPriority(target);
+        bool isSet = EfficiencyModeService.SetPriority(target, 0x4000);
+        uint lower = EfficiencyModeService.GetPriority(target);
+        Expect($"priority: read and changed ({normal:X}, {isSet}, {lower:X})", normal == 0x20 && isSet && lower == 0x4000 && EfficiencyModeService.GetPriority((target.Item1, target.Item2 - 1)) == 0);
     }
     finally
     {

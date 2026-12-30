@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$CertificateThumbprint,
 
-    [Parameter(Mandatory = $true, ValueFromRemainingArguments = $true)]
+    [Parameter(Mandatory = $true)]
     [string[]]$Files
 )
 
