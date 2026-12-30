@@ -126,6 +126,26 @@ public partial class DashboardWindow : Window
             Command = _viewModel.ToggleEfficiencyOnBatteryCommand,
             CommandParameter = app
         });
+        AppRule rule = _viewModel.RuleOf(app.Name);
+        MenuItem processors = AddMenu("Processors", MainViewModel.ProcessorsToolTip);
+        foreach (int count in MainViewModel.ProcessorChoices)
+        {
+            AddChoice(processors, count == Environment.ProcessorCount ? $"All {count}" : $"{count} of {Environment.ProcessorCount}", (rule.Processors == 0 ? Environment.ProcessorCount : rule.Processors) == count, () => _viewModel.LimitProcessors(app.Name, count));
+        }
+
+        MenuItem plans = AddMenu("Power plan while it runs", MainViewModel.AppPlanToolTip);
+        foreach (WindowsPowerMode? plan in new WindowsPowerMode?[] { null, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.Balanced, WindowsPowerMode.BestPerformance })
+        {
+            AddChoice(plans, plan is { } mode ? Services.WindowsPowerModeService.ToDisplayName(mode) : "Do not change", rule.Plan == plan, () => _viewModel.SetPlanWhileRunning(app.Name, plan));
+        }
+
+        var tell = new MenuItem
+        {
+            Header = $"{(_viewModel.IsWatched(app.Name, process) ? "✓ " : "")}Tell me when {(process is { IsProcess: true } ? $"process {process.ProcessId}" : app.Name)} is done",
+            ToolTip = "A message when it closes: how long it ran, and how much battery it used."
+        };
+        tell.Click += (_, _) => _viewModel.ToggleTellWhenDone(app.Name, process);
+        element.ContextMenu.Items.Add(tell);
         if (process is not null && (process.IsPaused || MainViewModel.CanPause(process)))
         {
             element.ContextMenu.Items.Add(new MenuItem
@@ -145,6 +165,20 @@ public partial class DashboardWindow : Window
         }
 
         OpenContextMenu(element);
+
+        MenuItem AddMenu(string header, string toolTip)
+        {
+            var menu = new MenuItem { Header = header, ToolTip = toolTip };
+            element.ContextMenu.Items.Add(menu);
+            return menu;
+        }
+
+        static void AddChoice(MenuItem menu, string header, bool isChosen, Action choose)
+        {
+            var item = new MenuItem { Header = header, IsCheckable = true, IsChecked = isChosen, MinWidth = 180 };
+            item.Click += (_, _) => choose();
+            menu.Items.Add(item);
+        }
     }
 
     private void ProcessRow_DoubleClick(object sender, MouseButtonEventArgs e)

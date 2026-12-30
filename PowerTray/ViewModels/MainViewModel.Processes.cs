@@ -127,6 +127,13 @@ public sealed partial class MainViewModel
         _ = RefreshAsync();
     }
 
+    // What the CPU and GPU work of an app costs right now.
+    private Func<double, double, double> WattsOfApp()
+    {
+        LearnedDrain? learned = _processStatsService.UsageHistory.DrainModel.Learned();
+        return CpuWatts.OfApp(learned, learned is null ? CpuWatts.PerPercent(_samples) : null, Battery.IsPluggedIn ? CpuPackagePowerWatts : -BatteryPowerWatts);
+    }
+
     private void RefreshProcesses()
     {
         if (!IsLivePageVisible || !IsDashboardVisible || !ShowTopDrain)
@@ -138,7 +145,6 @@ public sealed partial class MainViewModel
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         LearnedDrain? learned = history.DrainModel.Learned();
         double? perPercent = learned is null ? CpuWatts.PerPercent(_samples) : null;
-        Func<double, double, double> wattsOf = CpuWatts.OfApp(learned, perPercent, Battery.IsPluggedIn ? CpuPackagePowerWatts : -BatteryPowerWatts);
         IReadOnlyDictionary<string, TimeSpan> extraTimes = Battery.IsPluggedIn ? new Dictionary<string, TimeSpan>()
             : GetAppCosts(now).Where(cost => !ProcessUsageInfo.IsSystemName(cost.Key)).ToDictionary(cost => cost.Key, cost => cost.Value.Time, StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
@@ -155,7 +161,7 @@ public sealed partial class MainViewModel
             _ => true
         };
         ProcessColumn sort = isSortVisible ? _processSort : ProcessColumn.Cpu;
-        IReadOnlyList<ProcessRow> rows = ProcessRows.Build(usage, wattsOf, extraTimes, sort, _isProcessSortAscending, ProcessFilter, _expandedApps, _processesCpuPercent, GroupsScripts);
+        IReadOnlyList<ProcessRow> rows = ProcessRows.Build(usage, WattsOfApp(), extraTimes, sort, _isProcessSortAscending, ProcessFilter, _expandedApps, _processesCpuPercent, GroupsScripts);
         if (_pausedApps.Count > 0)
         {
             _pausedApps.Keep(usage.Where(process => process.Started != default).Select(process => (process.ProcessId, process.Started.ToFileTime())).ToHashSet());

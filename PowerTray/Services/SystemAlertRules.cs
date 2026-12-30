@@ -1,0 +1,36 @@
+using PowerTray.Models;
+
+namespace PowerTray.Services;
+
+// When the PC as a whole gets too hot or too full.
+public static class SystemAlertRules
+{
+    // shortcut: about where Intel laptop CPUs slow themselves down, read the limit of the CPU if others need it.
+    public const double HotCelsius = 95;
+    public static readonly TimeSpan HotTime = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan FullTime = TimeSpan.FromMinutes(1);
+    private const double MostOfTheTime = 0.8;
+
+    // What to tell when the CPU was at its limit most of the last minutes, else null.
+    public static string? DescribeHeat(IReadOnlyList<SensorSample> samples, DateTimeOffset now, AppUsageRow? busiest)
+    {
+        SensorSample[] recent = Last(samples, now, HotTime).Where(sample => sample.CpuTemperatureCelsius.HasValue).ToArray();
+        if (recent.Length == 0 || recent.Average(sample => sample.CpuTemperatureCelsius >= HotCelsius || sample.IsCpuSlowedByHeat == true ? 1d : 0) < MostOfTheTime)
+        {
+            return null;
+        }
+
+        double slowed = recent.Average(sample => sample.IsCpuSlowedByHeat == true ? 1d : 0);
+        return $"{recent.Average(sample => sample.CpuTemperatureCelsius):N0} °C for {HotTime.TotalMinutes:N0} minutes{(slowed >= 0.05 ? ", and the CPU slows itself down" : "")}.{(busiest is null ? "" : $" Most of the work: {busiest.Name}, {busiest.ShareText}.")}";
+    }
+
+    public static bool IsMemoryFull(IReadOnlyList<SensorSample> samples, DateTimeOffset now, int limitPercent)
+    {
+        SensorSample[] recent = Last(samples, now, FullTime);
+        return limitPercent > 0 && recent.Length > 0 && recent.All(sample => sample.MemoryPercent >= limitPercent);
+    }
+
+    // Empty when there are no readings of the whole time.
+    private static SensorSample[] Last(IReadOnlyList<SensorSample> samples, DateTimeOffset now, TimeSpan time) =>
+        samples.Any(sample => sample.Timestamp <= now - time * 0.9) ? samples.Where(sample => sample.Timestamp > now - time).ToArray() : [];
+}

@@ -60,6 +60,7 @@ public sealed partial class MainViewModel
         _isSwitchingSaveBattery = true;
         try
         {
+            await _appPowerPlan.PutBackAsync(); // The user's own plan is what has to come back later.
             int? brightness = ScreenBrightness.IsOff ? null : (int?)ScreenBrightness.Percent;
             int lowered = SavingBrightness(brightness ?? 0, _settingsService.Current.SaveBatteryBrightness);
             // Saved before anything changes, so it can be put back after a restart too.

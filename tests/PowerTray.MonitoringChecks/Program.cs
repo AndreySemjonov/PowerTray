@@ -181,6 +181,9 @@ internal static class Program
 
         service.Current.EnableScreenDimmer = service.Current.ExtendBrightnessKeysWithDimmer = true; // The second needs the first.
         service.Current.DashboardPlace = new WindowPlace(1, 2, 3, 4, true);
+        service.Current.SmallWindowPlace = new WindowPlace(5, 6, 7, 8, false);
+        service.Current.AppRules = [new AppRule("App", 2, WindowsPowerMode.BestPerformance)];
+        service.Current.BeforeAppPlan = new BeforeAppPlan("App", WindowsPowerMode.BestPerformance, WindowsPowerMode.Balanced, true);
         service.Current.LastWeeklyReport = DateTimeOffset.Now;
         service.Current.BeforeSavingBattery = new BeforeSavingBattery(WindowsPowerMode.Balanced, 80, 40);
         service.Current.AppTestResults = [new AppTestResult("App", new DateTime(2026, 12, 30), "Without App: 3 W less.", 3)];

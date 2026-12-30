@@ -84,7 +84,7 @@ public sealed class EfficiencyModeService
         _changed.Remove(process);
     }
 
-    private static bool WithProcess((int Id, long StartFileTime) process, Func<IntPtr, bool> action, int access = ProcessSetInformation | ProcessQueryLimitedInformation)
+    internal static bool WithProcess((int Id, long StartFileTime) process, Func<IntPtr, bool> action, int access = ProcessSetInformation | ProcessQueryLimitedInformation)
     {
         IntPtr handle = OpenProcess(access, false, process.Id);
         if (handle == IntPtr.Zero)

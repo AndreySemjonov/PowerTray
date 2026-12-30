@@ -261,11 +261,11 @@ public sealed partial class MainViewModel
         ShowUsage(UsagePeriods[^1]);
     }
 
-    private void ShowUsage(UsagePeriod period, string? app = null, (DateTimeOffset, DateTimeOffset)? selection = null)
+    private void ShowUsage(UsagePeriod period, string? app = null, (DateTimeOffset, DateTimeOffset)? selection = null, string graph = CpuCard)
     {
         ShowPage(DashboardPage.Apps);
         SelectedUsageView = 0;
-        SelectedUsageGraph = CpuCard;
+        SelectedUsageGraph = graph;
         SelectedUsagePeriod = period;
         _usageSelectionTime = selection;
         _selectedUsageApp = app;
@@ -466,7 +466,7 @@ public sealed partial class MainViewModel
     public ObservableCollection<RowItem<AppUsageRow>> UsageGpuApps { get; } = [];
     public IReadOnlyList<double?>? UsageAppValues { get; private set; }
     // What the graph above the lists shows, by the names of the Live cards.
-    public IReadOnlyList<string> UsageGraphs { get; } = [CpuCard, GpuCard, DiskCard, NetworkCard];
+    public IReadOnlyList<string> UsageGraphs { get; } = [CpuCard, TemperatureCard, MemoryCard, GpuCard, DiskCard, NetworkCard];
 
     public string SelectedUsageGraph
     {
@@ -478,9 +478,9 @@ public sealed partial class MainViewModel
                 return;
             }
 
-            if (value == CpuCard ? IsGpuView : IsAppsView)
+            if (IsCpuGraph ? IsGpuView : IsAppsView)
             {
-                SelectedUsageView = value == CpuCard ? 0 : 1;
+                SelectedUsageView = IsCpuGraph ? 0 : 1;
             }
 
             OnPropertyChanged(nameof(SecondUsageViewText));
@@ -490,11 +490,16 @@ public sealed partial class MainViewModel
         }
     }
 
-    // GPU, disk or network: the list by what the graph shows.
-    public string SecondUsageViewText => SelectedUsageGraph == CpuCard ? GpuCard : SelectedUsageGraph;
+    // CPU work is what heats the CPU, so both have the same list.
+    private bool IsCpuGraph => SelectedUsageGraph is CpuCard or TemperatureCard;
+    // GPU, memory, disk or network: the list by what the graph shows.
+    public string SecondUsageViewText => IsCpuGraph ? GpuCard : SelectedUsageGraph;
     private bool IsSpeedGraph => SelectedUsageGraph is DiskCard or NetworkCard;
     public IReadOnlyList<double?> UsageGraphValues { get; private set; } = [];
     public IReadOnlyList<UsagePeakInfo> UsageGraphPeaks { get; private set; } = [];
+    // Where the CPU slowed itself down because of the heat.
+    public IReadOnlyList<bool> UsageGraphMarks { get; private set; } = [];
+    private TimeSpan _usageSlowedTime;
     // Percent find their own scale.
     public double UsageGraphMaximum { get; private set; } = double.NaN;
     public IReadOnlyList<string> UsageTimeLabels { get; private set; } = [];
@@ -507,12 +512,14 @@ public sealed partial class MainViewModel
             double[] known = UsageGraphValues.OfType<double>().ToArray();
             if (known.Length == 0)
             {
-                return "Nothing recorded here yet";
+                return SelectedUsageGraph is TemperatureCard or MemoryCard ? "Nothing recorded here. Recording it began with version 0.24.0." : "Nothing recorded here yet";
             }
 
             double? now = SelectedUsageGraph switch
             {
                 GpuCard => GpuUsagePercent,
+                TemperatureCard => CpuTemperatureCelsius,
+                MemoryCard => Memory.UsedPercent,
                 DiskCard => _diskAndNetwork.Disk?.Total,
                 NetworkCard => _diskAndNetwork.Network?.Total,
                 _ => CpuUsagePercent
@@ -521,10 +528,11 @@ public sealed partial class MainViewModel
                 $"Now {(now is { } value ? Format(value) : "--")}",
                 $"Average {Format(known.Average())}",
                 $"Highest {Format(known.Max())}",
-                IsSpeedGraph ? $"Together about {AppUsageHistoryService.FormatMegabytes(known.Sum() * SelectedUsagePeriod.Slot.TotalSeconds)}" : $"Above 50%: {AppUsageRow.FormatDuration(known.Count(percent => percent > 50) * SelectedUsagePeriod.Slot)}",
+                SelectedUsageGraph == TemperatureCard ? $"Slowed itself down: {(_usageSlowedTime > TimeSpan.Zero ? AppUsageRow.FormatDuration(_usageSlowedTime) : "no")}"
+                : IsSpeedGraph ? $"Together about {AppUsageHistoryService.FormatMegabytes(known.Sum() * SelectedUsagePeriod.Slot.TotalSeconds)}" : $"Above 50%: {AppUsageRow.FormatDuration(known.Count(percent => percent > 50) * SelectedUsagePeriod.Slot)}",
                 $"Recorded: {AppUsageRow.FormatDuration(known.Length * SelectedUsagePeriod.Slot)}");
 
-            string Format(double number) => IsSpeedGraph ? $"{number:#,0.0#} MB/s" : $"{number:N0}%";
+            string Format(double number) => IsSpeedGraph ? $"{number:#,0.0#} MB/s" : SelectedUsageGraph == TemperatureCard ? $"{number:N0} °C" : $"{number:N0}%";
         }
     }
 
@@ -532,6 +540,7 @@ public sealed partial class MainViewModel
     {
         DiskCard => "No disk use by apps recorded here. Recording it began with version 0.23.0.",
         NetworkCard => _networkUse is null ? "Asking Windows, this takes a few seconds..." : "Windows counted no network use here.",
+        MemoryCard => "No memory use by apps recorded here. Recording it began with version 0.24.0.",
         _ => "No GPU use by apps recorded here."
     };
     public string UsageExtraTimeText { get; private set; } = string.Empty;
@@ -564,14 +573,19 @@ public sealed partial class MainViewModel
         Func<SensorSample, double?> valueOf = SelectedUsageGraph switch
         {
             GpuCard => sample => sample.GpuUsagePercent,
+            TemperatureCard => sample => sample.CpuTemperatureCelsius,
+            MemoryCard => sample => sample.MemoryPercent,
             DiskCard => sample => sample.DiskSpeed,
             NetworkCard => sample => sample.NetworkSpeed,
             _ => sample => sample.CpuUsagePercent
         };
         UsageGraphValues = slots.Select(sample => sample is null ? null : valueOf(sample)).ToArray();
-        UsageGraphMaximum = IsSpeedGraph ? ScaleFor(UsageGraphValues, SpeedScales) : double.NaN;
-        // For disk and network the busiest app of that time is not known.
-        UsageGraphPeaks = IsSpeedGraph ? BuildUsagePeaks(slots, valueOf, null, double.MaxValue, "#,0.0#", " MB/s")
+        UsageGraphMaximum = IsSpeedGraph ? ScaleFor(UsageGraphValues, SpeedScales) : SelectedUsageGraph == TemperatureCard ? ScaleFor(UsageGraphValues, TemperatureScales) : SelectedUsageGraph == MemoryCard ? 100 : double.NaN;
+        UsageGraphMarks = SelectedUsageGraph == TemperatureCard ? slots.Select(sample => sample?.IsCpuSlowedByHeat == true).ToArray() : [];
+        // For memory, disk and network the busiest app of that time is not known.
+        UsageGraphPeaks = SelectedUsageGraph == TemperatureCard ? BuildUsagePeaks(slots, valueOf, sample => sample.TopCpuProcessName, double.MaxValue, unit: " °C")
+            : SelectedUsageGraph == MemoryCard ? BuildUsagePeaks(slots, valueOf, null)
+            : IsSpeedGraph ? BuildUsagePeaks(slots, valueOf, null, double.MaxValue, "#,0.0#", " MB/s")
             : BuildUsagePeaks(slots, valueOf, SelectedUsageGraph == GpuCard ? sample => sample.TopGpuProcessName : sample => sample.TopCpuProcessName);
         UsageTimeLabels = SelectedUsagePeriod.Length <= AppUsageHistoryService.RecentPeriod
             ? ["10m", "8m", "6m", "4m", "2m", "Now"]
@@ -591,6 +605,7 @@ public sealed partial class MainViewModel
             : null;
 
         (DateTimeOffset from, DateTimeOffset to) = _usageSelectionTime ?? (_usageStart, end);
+        _usageSlowedTime = AppUsageHistoryService.SlowedTime(allSlices, _usageStart, end);
         if (UsageAwayOnly)
         {
             slices = slices.Where(slice => slice.Away).ToArray(); // For the lists only: the graph above keeps all of the time.
@@ -627,6 +642,7 @@ public sealed partial class MainViewModel
         {
             DiskCard => AppUsageHistoryService.BuildTrafficRows(AppUsageHistoryService.SumDisk(slices, from, to, UsageOnBatteryOnly)),
             NetworkCard => _networkUse is null ? [] : AppUsageHistoryService.BuildTrafficRows(_networkUse),
+            MemoryCard => AppUsageHistoryService.BuildMemoryRows(slices, from, to, UsageOnBatteryOnly),
             _ => AppUsageHistoryService.BuildGpuRows(slices, from, to, UsageOnBatteryOnly)
         });
         if (SelectedUsageGraph == NetworkCard)
@@ -643,7 +659,7 @@ public sealed partial class MainViewModel
 
         foreach (string property in new[]
         {
-            nameof(UsageSlotCount), nameof(UsageGraphValues), nameof(UsageGraphPeaks), nameof(UsageGraphMaximum),
+            nameof(UsageSlotCount), nameof(UsageGraphValues), nameof(UsageGraphPeaks), nameof(UsageGraphMaximum), nameof(UsageGraphMarks),
             nameof(UsageTimeLabels), nameof(UsageSelection), nameof(UsageRangeText), nameof(UsageSummaryText),
             nameof(UsageAppValues), nameof(UsageGpuEmptyText), nameof(UsageExtraTimeText), nameof(UsageSummaryToolTip), nameof(UsageStatsText)
         })
@@ -715,7 +731,8 @@ public sealed partial class MainViewModel
             return "Click the graph to show the whole period.";
         }
 
-        return IsBackgroundRecordingEnabled || SelectedUsagePeriod == UsagePeriods[0]
+        return SelectedUsageGraph == TemperatureCard ? "Drag over the hot time in the graph to see who was busy then. The red line below it: the CPU slowed itself down."
+            : IsBackgroundRecordingEnabled || SelectedUsagePeriod == UsagePeriods[0]
             ? "Drag over the graph to pick a time."
             : "Background readings are off: only time with the dashboard open is recorded.";
     }
@@ -807,6 +824,8 @@ public sealed partial class MainViewModel
         }
     }
 
+    private AlertButton EndButton(string app) => new("End", "Ends it at once, without saving its work", () => EndProcesses(app, _processStatsService.FindProcesses(app)), Question: $"End {app}?\n\nWork that is not saved will be lost.");
+
     private Alert AlertAbout(string app, string title, string message, TimeSpan shownFor)
     {
         var buttons = new List<AlertButton>();
@@ -822,7 +841,7 @@ public sealed partial class MainViewModel
 
         if (!ProcessUsageInfo.IsSystemName(app))
         {
-            buttons.Add(new("End", "Ends it at once, without saving its work", () => EndProcesses(app, _processStatsService.FindProcesses(app)), Question: $"End {app}?\n\nWork that is not saved will be lost."));
+            buttons.Add(EndButton(app));
         }
 
         buttons.Add(new("Show", "Open the Apps tab", () => ShowAppUsage(app), OpensDashboard: true));

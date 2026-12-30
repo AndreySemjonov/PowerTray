@@ -40,6 +40,11 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         DependencyProperty.Register(nameof(Values), typeof(IEnumerable<double?>), typeof(UsageDetailGraphControl),
             new FrameworkPropertyMetadata(Array.Empty<double?>(), FrameworkPropertyMetadataOptions.AffectsRender));
 
+    // One per value: a red line below those that are true.
+    public static readonly DependencyProperty MarksProperty =
+        DependencyProperty.Register(nameof(Marks), typeof(IReadOnlyList<bool>), typeof(UsageDetailGraphControl),
+            new FrameworkPropertyMetadata(Array.Empty<bool>(), FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty PeaksProperty =
         DependencyProperty.Register(nameof(Peaks), typeof(IEnumerable<UsagePeakInfo>), typeof(UsageDetailGraphControl),
             new FrameworkPropertyMetadata(Array.Empty<UsagePeakInfo>(), FrameworkPropertyMetadataOptions.AffectsRender));
@@ -158,6 +163,12 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     {
         get => (IEnumerable<double?>)GetValue(ValuesProperty);
         set => SetValue(ValuesProperty, value);
+    }
+
+    public IReadOnlyList<bool> Marks
+    {
+        get => (IReadOnlyList<bool>)GetValue(MarksProperty);
+        set => SetValue(MarksProperty, value);
     }
 
     public IEnumerable<UsagePeakInfo> Peaks
@@ -341,6 +352,15 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             foreach (IReadOnlyList<(int Index, WindowsPoint Point, double Value)> run in SplitAtGaps(overlayPoints))
             {
                 DrawLine(drawingContext, run, OverlayStroke);
+            }
+        }
+
+        double slotWidth = plotWidth / maxPoints;
+        for (int i = 0; i < Marks.Count; i++)
+        {
+            if (Marks[i])
+            {
+                drawingContext.DrawRectangle(ResourceBrush("TitleCloseHover", MediaColor.FromRgb(196, 43, 28)), null, new Rect(Layout.LeftPadding + i * slotWidth, plotBottom, Math.Max(2, slotWidth), 4));
             }
         }
 

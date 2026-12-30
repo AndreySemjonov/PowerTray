@@ -33,6 +33,7 @@ public sealed class TrayIconManager : IDisposable
     private DimmerWindow? _dimmerWindow;
     private WindowsThemeSettingsWindow? _windowsThemeSettingsWindow;
     private AppAlertWindow? _appAlertWindow;
+    private SmallWindow? _smallWindow;
     private bool _hasOpenShortcut;
     private bool _isUpdateBalloon;
     private bool _disposed;
@@ -45,6 +46,7 @@ public sealed class TrayIconManager : IDisposable
         _windowsThemeSettingsWindowFactory = windowsThemeSettingsWindowFactory;
         _viewModel.OpenSettingsRequested += (_, _) => ShowSettings();
         _viewModel.OpenWindowsThemeSettingsRequested += (_, _) => ShowWindowsThemeSettings();
+        _viewModel.SmallWindowRequested += (_, _) => ToggleSmallWindow();
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         _viewModel.NotificationRequested += ViewModel_NotificationRequested;
         _viewModel.AlertRequested += ViewModel_AlertRequested;
@@ -59,6 +61,29 @@ public sealed class TrayIconManager : IDisposable
     {
         _notifyIcon.Visible = true;
         UpdateOpenShortcut(); // After the icon, which has to tell when the keys are taken.
+        if (_viewModel.WasSmallWindowOpen)
+        {
+            ToggleSmallWindow();
+        }
+    }
+
+    private void ToggleSmallWindow()
+    {
+        if (_smallWindow is { } open)
+        {
+            open.CloseForGood();
+            return;
+        }
+
+        var window = new SmallWindow(_viewModel, ShowDashboard);
+        _smallWindow = window;
+        window.Closed += (_, _) => _smallWindow = null;
+        // Its height is only known once it is laid out, so the first place is the top right corner.
+        Rect place = FitScreen(new Rect(_viewModel.SmallWindowPlace?.Left ?? SystemParameters.WorkArea.Right - window.Width - 12, _viewModel.SmallWindowPlace?.Top ?? SystemParameters.WorkArea.Top + 12, window.Width, _viewModel.SmallWindowPlace?.Height ?? 0), AllScreens);
+        window.Left = place.Left;
+        window.Top = place.Top;
+        window.Show();
+        window.Remember(isOpen: true);
     }
 
     public void ShowDashboard()
@@ -246,6 +271,7 @@ public sealed class TrayIconManager : IDisposable
             ticks.ForEach(tick => tick.Item.Checked = tick.IsActive());
         };
         contextMenu.Items.Add(new ToolStripSeparator());
+        AddItem(contextMenu.Items, "Small Window", () => _viewModel.IsSmallWindowOpen, ToggleSmallWindow);
         contextMenu.Items.Add("Screen Dimmer", null, (_, _) => ShowDimmer());
         contextMenu.Items.Add("Wi-Fi Profiles", null, (_, _) => ShowWindowsThemeSettings());
         contextMenu.Items.Add("Settings", null, (_, _) => ShowSettings());
@@ -448,13 +474,15 @@ public sealed class TrayIconManager : IDisposable
         Rect workArea = SystemParameters.WorkArea;
         double width = Math.Min(window.Width, workArea.Width - 24), height = Math.Min(window.Height, workArea.Height - 24);
         Rect bounds = place is null ? new Rect(workArea.Right - width - 12, workArea.Bottom - height - 12, width, height)
-            : FitScreen(new Rect(place.Left, place.Top, place.Width, place.Height), new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight));
+            : FitScreen(new Rect(place.Left, place.Top, place.Width, place.Height), AllScreens);
         window.Left = bounds.Left;
         window.Top = bounds.Top;
         window.Width = bounds.Width;
         window.Height = bounds.Height;
         window.WindowState = place is { IsMaximized: true } ? WindowState.Maximized : WindowState.Normal;
     }
+
+    private static Rect AllScreens => new(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
 
     // A screen may be gone since. shortcut: all screens as one rectangle, look at each one if a window ever opens in a corner without a screen.
     public static Rect FitScreen(Rect window, Rect screens)

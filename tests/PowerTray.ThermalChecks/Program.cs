@@ -241,11 +241,12 @@ using (var worker = System.Diagnostics.Process.Start(new System.Diagnostics.Proc
     stats.Sample(statsBattery, null, default, new Dictionary<int, long> { [worker.Id] = 1_000_000 });
     DateTimeOffset firstReading = DateTimeOffset.Now;
     await Task.Delay(1100);
-    stats.Sample(statsBattery, null, (12, 3), new Dictionary<int, long> { [worker.Id] = 11_000_000 });
+    stats.Sample(statsBattery, null, new SystemReadings(12, 3, 70, 1, 40), new Dictionary<int, long> { [worker.Id] = 11_000_000 });
     // A busy PC can take seconds between the two readings.
     double speed = stats.Usage.First(process => process.ProcessId == worker.Id).NetworkSpeed ?? 0;
     Expect($"network use: megabytes per second of each process, and no use is not the same as not known ({speed:N2} MB/s, {sinceFirst.Elapsed.TotalSeconds:N1} s)", speed < 10 && speed >= 9.5 / sinceFirst.Elapsed.TotalSeconds && stats.Usage.First(process => process.ProcessId == Environment.ProcessId).NetworkSpeed == 0);
     Expect("disk and network speed get into the history", stats.UsageHistory.GetSlices(firstReading).Last() is { DiskSpeed: 12, NetworkSpeed: 3 });
+    Expect("so do the heat and the memory of everything and of large apps", stats.UsageHistory.GetSlices(firstReading).Last() is { Temperature: 70, SlowedSeconds: >= 1, MemoryPercent: 40, AppMemory: { Count: > 0 } large } last && large.Values.All(memory => memory >= AppUsageHistoryService.LeastMemory * last.Seconds * 0.999));
     AppProcess? running = stats.Processes.SelectMany(app => app).FirstOrDefault(process => process.Id == worker.Id);
     string workerName = stats.Processes.First(app => app.Any(process => process.Id == worker.Id)).Key;
     DateTimeOffset beforeWork = DateTimeOffset.Now;
@@ -269,6 +270,13 @@ UsageSlice[] slices = [Slice(0, 60, false, 30, 10, 0), Slice(60, 60, true, 5, 30
 UsageSlice[] fast = [slices[0] with { DiskSpeed = 30 }, slices[1] with { DiskSpeed = 10, NetworkSpeed = 2 }];
 Expect("disk and network: averages when minutes become hours, and old history without them stays empty", AppUsageHistoryService.Merge(fast[0], fast[1]) is { DiskSpeed: 20, NetworkSpeed: 2 } && AppUsageHistoryService.Merge(slices[0], slices[1]) is { DiskSpeed: null, NetworkSpeed: null }
     && AppUsageHistoryService.BuildSlots(fast, minute0, TimeSpan.FromMinutes(1), 3) is [{ DiskSpeed: 30, NetworkSpeed: null }, { DiskSpeed: 10, NetworkSpeed: 2 }, null]);
+UsageSlice[] warm = [slices[0] with { Temperature = 60, MemoryPercent = 50 }, slices[1] with { Temperature = 90, SlowedSeconds = 20 }];
+Expect("heat and memory: averages for hours, marks where the CPU slowed itself down", AppUsageHistoryService.Merge(warm[0], warm[1]) is { Temperature: 75, SlowedSeconds: 20, MemoryPercent: 50 }
+    && AppUsageHistoryService.BuildSlots(warm, minute0, TimeSpan.FromMinutes(1), 2) is [{ CpuTemperatureCelsius: 60, IsCpuSlowedByHeat: false }, { CpuTemperatureCelsius: 90, IsCpuSlowedByHeat: true }]
+    && AppUsageHistoryService.SlowedTime(warm, minute0, minute0.AddSeconds(90)) == TimeSpan.FromSeconds(10));
+UsageSlice[] leaking = Enumerable.Range(0, 40).Select(i => Slice(i * 60, 60, false, 1, 1, 0) with { AppMemory = new() { ["Leak"] = (500 + i * 50) * 60, ["Steady"] = (3000 + i % 2 * 400) * 60 } }).ToArray();
+IReadOnlyList<AppUsageRow> memoryRows = AppUsageHistoryService.BuildMemoryRows(leaking, minute0, minute0.AddMinutes(40), batteryOnly: false);
+Expect("memory list: the largest first, and only the app that keeps growing is named", memoryRows is [{ Name: "Steady" }, { Name: "Leak" }] && !memoryRows[0].Note!.Contains("growing") && memoryRows[1].Note!.Contains("keeps growing: +1") && AppUsageHistoryService.BuildMemoryRows(leaking[..20], minute0, minute0.AddMinutes(40), false).All(row => !row.Note!.Contains("growing")));
 AppUsageReport whole = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: false, DrainModel.Empty);
 Expect("app list adds up to the graph", Math.Abs(whole.Rows.Sum(r => r.AveragePercent) - 40) < 0.01 && Math.Abs(whole.Rows.Sum(r => r.SharePercent) - 100) < 0.01);
 Expect("busiest app first, other last", whole.Rows[0].Name == "B" && whole.Rows[0].MaxPercent == 30 && whole.Rows[^1].Name == AppUsageHistoryService.OtherName);
@@ -289,6 +297,77 @@ Expect("dragging backwards selects the same slots", PowerTray.Controls.UsageDeta
 Expect("one app's line follows its own CPU", AppUsageHistoryService.BuildAppSlots(slices, minute0, TimeSpan.FromSeconds(60), 3, "B").SequenceEqual(new double?[] { 10, 30, null }));
 IReadOnlyList<AppUsageRow> gpuRows = AppUsageHistoryService.BuildGpuRows(slices, minute0, minute0.AddMinutes(2), batteryOnly: false);
 Expect("GPU apps are ranked for the chosen time", gpuRows.Select(r => r.Name).SequenceEqual(["A", "B"]) && Math.Abs(gpuRows[0].AveragePercent - 4) < 0.001 && Math.Abs(gpuRows[0].SharePercent - 80) < 0.001);
+
+SensorSample[] Readings(double degrees, bool? isSlowed, double memory, int minutes = 5) => Enumerable.Range(0, minutes * 30).Select(i => new SensorSample { Timestamp = minute0.AddMinutes(5).AddSeconds(-2 * i), CpuTemperatureCelsius = degrees, IsCpuSlowedByHeat = isSlowed, MemoryPercent = memory }).Reverse().ToArray();
+DateTimeOffset readingsEnd = minute0.AddMinutes(5);
+Expect("heat alert: hot or slowed down for 3 minutes, with the app behind it", SystemAlertRules.DescribeHeat(Readings(98, true, 50), readingsEnd, slowRow with { SharePercent = 71 }) == "98 °C for 3 minutes, and the CPU slows itself down. Most of the work: Editor, 71%."
+    && SystemAlertRules.DescribeHeat(Readings(96, null, 50), readingsEnd, null) == "96 °C for 3 minutes." && SystemAlertRules.DescribeHeat(Readings(88, true, 50), readingsEnd, null) is not null
+    && SystemAlertRules.DescribeHeat(Readings(94, false, 50), readingsEnd, null) is null && SystemAlertRules.DescribeHeat(Readings(99, true, 50, minutes: 2), readingsEnd, null) is null
+    && SystemAlertRules.DescribeHeat([.. Readings(99, true, 50).SkipLast(30), .. Readings(80, false, 50).TakeLast(30)], readingsEnd, null) is null);
+Expect("memory alert: only when it stays above the limit, and 0 turns it off", SystemAlertRules.IsMemoryFull(Readings(50, false, 93), readingsEnd, 90) && !SystemAlertRules.IsMemoryFull(Readings(50, false, 93), readingsEnd, 95) && !SystemAlertRules.IsMemoryFull(Readings(50, false, 93), readingsEnd, 0) && !SystemAlertRules.IsMemoryFull([], readingsEnd, 90));
+Expect("done message: time, CPU and battery, and only what is known", PowerTray.ViewModels.MainViewModel.DescribeDone(TimeSpan.FromMinutes(133), slowRow with { AveragePercent = 61, WattHours = 14.2 }, 71) == $"It ran 2h 13m with 61% CPU on average and used about {14.2:N1} Wh of the battery, 20% of a full one."
+    && PowerTray.ViewModels.MainViewModel.DescribeDone(TimeSpan.FromSeconds(50), null, null) == "It ran 50s.");
+
+Expect("fewer processors: the slow ones first", ProcessorLimits.MaskFor(3, [true, true, false, false, true, false], 6) == 0b101100 && ProcessorLimits.MaskFor(5, [true, true, false, false, true, false], 6) == 0b101111 && ProcessorLimits.MaskFor(2, [], 4) == 0b11);
+using (var worker = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/d /c set /p x=") { RedirectStandardInput = true, CreateNoWindow = true })!)
+{
+    var limits = new ProcessorLimits();
+    (int, long)[] own = [(worker.Id, worker.StartTime.ToFileTime())];
+    long Processors() { worker.Refresh(); return worker.ProcessorAffinity; }
+    long before = Processors();
+    limits.Limit("Worker", 1, own);
+    bool isLimited = System.Numerics.BitOperations.PopCount((ulong)Processors()) == 1 && limits.Apps.Contains("worker");
+    limits.Limit("Worker", 2, own);
+    bool isChanged = System.Numerics.BitOperations.PopCount((ulong)Processors()) == Math.Min(2, Environment.ProcessorCount);
+    limits.Limit("Other", 1, [(worker.Id, 12345)]); // The number of a process that ended meanwhile.
+    limits.RestoreAll();
+    Expect("a limited app gets its processors back", isLimited && isChanged && Processors() == before && limits.Apps.Count == 0);
+    worker.StandardInput.WriteLine();
+    worker.WaitForExit();
+}
+
+// The power plan of an app. The plans here are only numbers in this test, Windows is never asked.
+string planFolder = Directory.CreateTempSubdirectory("powertray-plan-").FullName;
+{
+    var planSettings = new SettingsService(Path.Combine(planFolder, "settings.json"));
+    planSettings.Load();
+    planSettings.Current.AppRules = [new AppRule("Solver", Plan: WindowsPowerMode.BestPerformance), new AppRule("Notes", Plan: WindowsPowerMode.BestPowerEfficiency), new AppRule("Few", Processors: 2)];
+    var plans = new Dictionary<bool, WindowsPowerMode> { [true] = WindowsPowerMode.Balanced, [false] = WindowsPowerMode.BestPowerEfficiency };
+    AppPowerPlan Start() => new(planSettings, pluggedIn => plans[pluggedIn], (pluggedIn, mode) => { plans[pluggedIn] = mode; return Task.CompletedTask; });
+    AppPowerPlan plan = Start();
+    HashSet<string> none = ["Few"], solver = ["Solver", "Notes", "Few"];
+    await plan.UpdateAsync(none, true);
+    bool isQuiet = plans[true] == WindowsPowerMode.Balanced && plan.Current is null;
+    await plan.UpdateAsync(solver, true);
+    bool isStronger = plans[true] == WindowsPowerMode.BestPerformance;
+    await plan.UpdateAsync(none, true);
+    Expect("an app's power plan comes with the app and goes with it, the strongest one of several", isQuiet && isStronger && plans[true] == WindowsPowerMode.Balanced && plan.Current is null);
+
+    await plan.UpdateAsync(solver, true);
+    await plan.UpdateAsync(solver, false);
+    bool isBoth = plans[true] == WindowsPowerMode.Balanced && plans[false] == WindowsPowerMode.BestPerformance;
+    await plan.UpdateAsync(solver, false, isAllowed: false);
+    Expect("unplugged it moves to the plan for the battery, and Save battery ends it", isBoth && plans[false] == WindowsPowerMode.BestPowerEfficiency);
+
+    await plan.UpdateAsync(solver, true);
+    bool isWaiting = plan.Waits(true, WindowsPowerMode.BestPowerEfficiency) && !plan.Waits(false, WindowsPowerMode.Balanced) && plans[true] == WindowsPowerMode.BestPerformance;
+    await Start().UpdateAsync(none, true); // As after a crash.
+    Expect("a Wi-Fi profile waits until the app is done, also after a restart", isWaiting && plans[true] == WindowsPowerMode.BestPowerEfficiency);
+
+    await plan.UpdateAsync(solver, true);
+    plans[true] = WindowsPowerMode.Balanced;
+    plan.UserChose();
+    await plan.UpdateAsync(solver, true);
+    bool isChosen = plans[true] == WindowsPowerMode.Balanced;
+    await plan.UpdateAsync(none, true);
+    await plan.UpdateAsync(solver, true);
+    bool isBack = plans[true] == WindowsPowerMode.BestPerformance;
+    plans[true] = WindowsPowerMode.BestPowerEfficiency; // In Windows' own settings.
+    await plan.UpdateAsync(none, true);
+    Expect("a plan the user clicks stays until the app is started again, one from Windows' settings too", isChosen && isBack && plans[true] == WindowsPowerMode.BestPowerEfficiency);
+}
+
+Directory.Delete(planFolder, recursive: true);
 
 DrainModel drain = DrainModel.Empty;
 var random = new Random(1);

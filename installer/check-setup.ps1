@@ -78,10 +78,26 @@ $answer = Read-HelperAnswer
 Assert-True "helper service answers" ($null -ne $answer)
 Write-Host ($answer | ConvertTo-Json -Compress -Depth 5)
 
+# 1 = ManualClose: the window stays open when another program comes to the front.
+$settingsDir = Join-Path $env:APPDATA "PowerTray"
+New-Item -ItemType Directory -Force $settingsDir | Out-Null
+'{ "dashboardWindowBehavior": 1 }' | Set-Content (Join-Path $settingsDir "settings.json")
+
 $running = Start-Process $app -PassThru
-Start-Sleep -Seconds 15
+Start-Sleep -Seconds 25
 $running.Refresh()
 Assert-True "PowerTray starts and stays open" (-not $running.HasExited)
+Assert-True "its window is open" ($running.MainWindowTitle -eq "PowerTray")
+
+# The open window draws moving graphs, which once took most of a processor without anybody noticing.
+# shortcut: without a graphics card the processor draws them here, so the limit is generous. Lower it once some runs show what is normal.
+$limitPercent = 100
+$before = $running.TotalProcessorTime
+$watch = [Diagnostics.Stopwatch]::StartNew()
+Start-Sleep -Seconds 30
+$running.Refresh()
+$percent = [Math]::Round(($running.TotalProcessorTime - $before).TotalSeconds / $watch.Elapsed.TotalSeconds * 100)
+Assert-True "the open window uses $percent% of one processor, at most $limitPercent%" ($running.MainWindowTitle -eq "PowerTray" -and $percent -le $limitPercent)
 Stop-Process -Id $running.Id -Force
 $running.WaitForExit()
 

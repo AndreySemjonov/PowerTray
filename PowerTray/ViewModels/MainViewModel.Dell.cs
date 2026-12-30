@@ -260,7 +260,7 @@ public sealed partial class MainViewModel
             WindowsPowerMode? profilePowerMode = pluggedIn
                 ? e.Rule.PluggedInPowerMode
                 : IsSavingBattery ? null : e.Rule.BatteryPowerMode;
-            if (profilePowerMode is { } mode)
+            if (profilePowerMode is { } mode && !_appPowerPlan.Waits(pluggedIn, mode))
             {
                 await ApplyWindowsPowerModeAsync(mode, saveWifiRule: false);
                 powerMode = mode;

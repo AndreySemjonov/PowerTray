@@ -294,6 +294,17 @@
                         </Button.Style>
                     </Button>
                     <Button DockPanel.Dock="Right" Content="&#xE708;" Command="{Binding ToggleWindowsThemeCommand}" Style="{StaticResource TopIconStyle}" ToolTip="{Binding WindowsThemeToggleToolTip}" AutomationProperties.Name="Dark or light Windows" Visibility="{Binding ShowWindowsThemeToggle, Converter={StaticResource Vis}}" />
+                    <Button DockPanel.Dock="Right" Content="&#xE73F;" Command="{Binding ToggleSmallWindowCommand}" ToolTip="Small window that stays on top" AutomationProperties.Name="Small window" Visibility="{Binding ShowSmallWindowButton, Converter={StaticResource Vis}}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSmallWindowOpen}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <Button DockPanel.Dock="Right" Click="ContextMenuButton_Click" ToolTip="{Binding DashboardBehaviorButtonToolTip}" AutomationProperties.Name="Window behavior" Visibility="{Binding ShowWindowBehaviorButton, Converter={StaticResource Vis}}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
@@ -702,7 +713,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <ItemsControl Grid.Row="3" Height="34" Focusable="False" ItemsSource="{Binding LiveFacts}">
+                            <ItemsControl Grid.Row="3" MinHeight="34" Focusable="False" ItemsSource="{Binding LiveFacts}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <UniformGrid Rows="1" />
@@ -712,7 +723,7 @@
                                     <DataTemplate>
                                         <StackPanel Margin="0,0,8,0">
                                             <TextBlock Text="{Binding Name}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding Text}" ToolTip="{Binding Text}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Text}" ToolTip="{Binding Text}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="54" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -1333,6 +1344,7 @@
                                                           SelectCommand="{Binding SelectUsageRangeCommand}"
                                                           Cursor="Cross"
                                                           Peaks="{Binding UsageGraphPeaks}"
+                                                          Marks="{Binding UsageGraphMarks}"
                                                           SmoothLine="True"
                                                           Margin="0,4,0,0">
                             <controls:UsageDetailGraphControl.Style>
@@ -1343,6 +1355,15 @@
                                         <DataTrigger Binding="{Binding SelectedUsageGraph}" Value="GPU">
                                             <Setter Property="Stroke" Value="{DynamicResource GpuAccentBrush}" />
                                             <Setter Property="Fill" Value="{DynamicResource GpuGraphFill}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SelectedUsageGraph}" Value="Temperature">
+                                            <Setter Property="Stroke" Value="{DynamicResource ThermalAccentBrush}" />
+                                            <Setter Property="Fill" Value="{DynamicResource ThermalAccentBrush}" />
+                                            <Setter Property="AxisUnit" Value=" °C" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SelectedUsageGraph}" Value="Memory">
+                                            <Setter Property="Stroke" Value="{DynamicResource MemoryAccentBrush}" />
+                                            <Setter Property="Fill" Value="{DynamicResource MemoryAccentBrush}" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding SelectedUsageGraph}" Value="Disk">
                                             <Setter Property="Stroke" Value="{DynamicResource GoodAccentBrush}" />
@@ -1374,7 +1395,7 @@
                         <DockPanel LastChildFill="False">
                             <ListBox SelectedIndex="{Binding SelectedUsageView}" AutomationProperties.Name="List" Style="{StaticResource SegmentListStyle}">
                                 <ListBoxItem Content="Apps" ToolTip="CPU and estimated battery use, measured by PowerTray" />
-                                <ListBoxItem Content="{Binding SecondUsageViewText}" ToolTip="Apps by what the graph above shows: GPU, disk or network" />
+                                <ListBoxItem Content="{Binding SecondUsageViewText}" ToolTip="Apps by what the graph above shows: GPU, memory, disk or network" />
                                 <ListBoxItem Content="Windows data" ToolTip="Battery use of the last 24 hours as Windows recorded it. It counts differently, so the numbers differ from the other list." />
                                 <ListBoxItem Content="Live score" ToolTip="Processes and services ranked by CPU, GPU and battery watts since you last unplugged" />
                                 <ListBoxItem Content="Measured" ToolTip="What apps really cost, from tests and from busy apps you closed on battery" />
@@ -1558,6 +1579,9 @@
                                                             <Style TargetType="ProgressBar" BasedOn="{StaticResource MiniBarStyle}">
                                                                 <Setter Property="Foreground" Value="{DynamicResource GpuAccentBrush}" />
                                                                 <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding DataContext.SelectedUsageGraph, RelativeSource={RelativeSource AncestorType=Window}}" Value="Memory">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource MemoryAccentBrush}" />
+                                                                    </DataTrigger>
                                                                     <DataTrigger Binding="{Binding DataContext.SelectedUsageGraph, RelativeSource={RelativeSource AncestorType=Window}}" Value="Disk">
                                                                         <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
                                                                     </DataTrigger>

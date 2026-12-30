@@ -97,6 +97,7 @@ public sealed partial class MainViewModel : ObservableObject
         _windowsBatteryUsageService = windowsBatteryUsageService;
         _screenDimmerService = screenDimmerService;
         _windowsThemeAutomationService = windowsThemeAutomationService;
+        _appPowerPlan = new AppPowerPlan(settingsService, ReadWindowsPowerMode, SetPlanAsync);
         _isBackgroundRecordingEnabled = settingsService.Current.EnableBackgroundReadings;
         _screenDimmerService.StateChanged += (_, _) => NotifyScreenDimmerChanged();
         _windowsThemeAutomationService.StateChanged += (_, _) => NotifyWindowsThemeToggleChanged();
@@ -198,7 +199,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    // The list on the Apps tab: 0 apps, 1 GPU, disk or network, 2 Windows data, 3 live score, 4 measured.
+    // The list on the Apps tab: 0 apps, 1 GPU, memory, disk or network, 2 Windows data, 3 live score, 4 measured.
     public int SelectedUsageView
     {
         get => _selectedUsageView;
@@ -215,8 +216,8 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsUsageFilterVisible));
                 OnPropertyChanged(nameof(IsAppDetailsVisible));
                 OnPropertyChanged(nameof(IsUsageListVisible));
-                // The second list belongs to the graph of the GPU, disk or network.
-                SelectedUsageGraph = !IsGpuView ? IsAppsView ? CpuCard : SelectedUsageGraph : SelectedUsageGraph == CpuCard ? GpuCard : SelectedUsageGraph;
+                // The first list belongs to the graphs of the CPU and its heat, the second one to all others.
+                SelectedUsageGraph = IsAppsView && !IsCpuGraph ? CpuCard : IsGpuView && IsCpuGraph ? GpuCard : SelectedUsageGraph;
                 RefreshWindowsListIfShown();
             }
         }
@@ -700,7 +701,8 @@ public sealed partial class MainViewModel : ObservableObject
         _ => "Power --"
     };
     public string PowerModeTargetText => Battery.IsPluggedIn ? "plugged in" : "on battery";
-    public string PowerModeButtonToolTip => $"Windows power mode for {PowerModeTargetText}: {PowerModeText}";
+    public string PowerModeButtonToolTip => $"Windows power mode for {PowerModeTargetText}: {PowerModeText}" +
+        (_appPowerPlan.Current is { } plan ? $"{Environment.NewLine}{WindowsPowerModeService.ToDisplayName(plan.Plan)} while {plan.App} runs, then {WindowsPowerModeService.ToDisplayName(plan.Before)} again" : "");
     public string PowerEfficiencyMenuText => FormatPowerModeMenuText(WindowsPowerMode.BestPowerEfficiency);
     public string BalancedPowerModeMenuText => FormatPowerModeMenuText(WindowsPowerMode.Balanced);
     public string PerformancePowerModeMenuText => FormatPowerModeMenuText(WindowsPowerMode.BestPerformance);
@@ -849,7 +851,7 @@ public sealed partial class MainViewModel : ObservableObject
         ? $"{process.Name}{Environment.NewLine}GPU: {process.GpuDetailText}{Environment.NewLine}CPU: {process.CpuText}{Environment.NewLine}Memory: {process.MemoryText}"
         : "No per-process GPU usage detected.";
     public string BackgroundRecordingStatusText => IsBackgroundRecordingEnabled ? "Background readings on" : "Background readings off";
-    public bool IsMonitoringPaused => !IsDashboardVisible && !IsBackgroundRecordingEnabled && !IsMeasuring;
+    public bool IsMonitoringPaused => !IsDashboardVisible && !IsBackgroundRecordingEnabled && !KeepsReading;
     public string MemoryText => $"{Memory.UsedText} / {Memory.TotalText} ({Memory.UsedPercent:N0}%)";
     public bool IsAdministrator => CctkService.IsAdministrator();
 
@@ -860,6 +862,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
+        PutAppPlanBack(); // Only left over after a crash.
         _started = true;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -895,6 +898,8 @@ public sealed partial class MainViewModel : ObservableObject
         _batteryUsageService.Flush();
         _processStatsService.Flush();
         _efficiencyMode.RestoreAll();
+        _processorLimits.RestoreAll();
+        PutAppPlanBack();
         _pausedApps.Dispose();
     }
 
@@ -1017,6 +1022,7 @@ public sealed partial class MainViewModel : ObservableObject
         StatusMessage = "Settings saved.";
         UpdateRefreshRate(Battery.IsPluggedIn, force: true);
         UpdateEfficiencyMode(Battery.IsPluggedIn);
+        UpdateProcessorLimits();
         OnPropertyChanged(nameof(SaveBatteryToolTip));
         OnPropertyChanged(nameof(IsOpenShortcutEnabled));
         NotifyDashboardWindowBehaviorChanged();
@@ -1080,6 +1086,7 @@ public sealed partial class MainViewModel : ObservableObject
         _batteryUsageService.PauseRecording();
         _sleepDrain.Reset();
         _wasOnBattery = false;
+        PutAppPlanBack();
     }
 
     private async void OnTimerTick(object? sender, EventArgs e) => await RefreshAsync();
@@ -1114,6 +1121,11 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         bool pluggedIn = Battery.IsPluggedIn;
+        if (saveWifiRule) // Clicked by the user.
+        {
+            _appPowerPlan.UserChose();
+        }
+
         try
         {
             string message = _windowsPowerModeService.SetConfiguredMode(pluggedIn, mode);
@@ -1159,13 +1171,14 @@ public sealed partial class MainViewModel : ObservableObject
             DateTime selectedDate = SelectedBatteryUsageDate;
             DateTimeOffset now = DateTimeOffset.Now;
             bool dashboardVisible = IsDashboardVisible;
-            bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled || IsMeasuring;
+            bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled || KeepsReading;
             TimeSpan processRefreshInterval = GetProcessRefreshInterval();
             bool shouldRefreshProcesses = recordActivity && (now - _lastProcessRefresh >= processRefreshInterval || (dashboardVisible && TopCpuProcesses.Count == 0));
             // Capacity and cycle count change over days and cost three slow WMI queries: hourly is enough once they are known.
             TimeSpan healthMaxAge = Battery.BatteryHealth.FullChargeCapacityMilliWattHours is > 0 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(1);
             BatteryHealthInfo? cachedHealth = now - _lastBatteryHealthRead < healthMaxAge ? Battery.BatteryHealth : null;
             // It costs a little, so only while somebody looks at it.
+            SensorSample[] sinceProcesses = _samples.Where(sample => sample.Timestamp > _lastProcessRefresh).ToArray();
             bool readNetworkUse = dashboardVisible && IsLivePageVisible && ShowTopDrain && _settingsService.Current.ShowNetworkColumn;
             RefreshSnapshot snapshot = await Task.Run(() =>
             {
@@ -1198,7 +1211,7 @@ public sealed partial class MainViewModel : ObservableObject
                         IReadOnlyList<ProcessUsageInfo> topGpu,
                         IReadOnlyList<ProcessUsageInfo> energyImpact,
                         string energyImpactTitle,
-                        string energyImpactColumnHeader) = _processStatsService.Sample(battery, sensors.GpuUsagePercent, _diskAndNetwork.TakeAverages(), readNetworkUse ? _diskAndNetwork.ReadProcesses() : null);
+                        string energyImpactColumnHeader) = _processStatsService.Sample(battery, sensors.GpuUsagePercent, ReadingsFor(sinceProcesses, sensors, _diskAndNetwork.TakeAverages(), memory), readNetworkUse ? _diskAndNetwork.ReadProcesses() : null);
                     processStats = new ProcessStatsSnapshot(
                         overallCpu,
                         topCpu,
@@ -1322,9 +1335,14 @@ public sealed partial class MainViewModel : ObservableObject
                     TopGpuProcessName = GetFreshTopGpuProcessName(snapshot.ProcessStats)
                 }, dashboardVisible);
                 CheckDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
+                CheckHeat(snapshot.Timestamp);
+                CheckMemory(snapshot.Timestamp);
                 if (snapshot.ProcessStats is not null)
                 {
                     UpdateEfficiencyMode(battery.IsPluggedIn);
+                    UpdateProcessorLimits();
+                    _ = UpdateAppPlanAsync();
+                    CheckDone(snapshot.Timestamp);
                     CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckForgottenApps(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
@@ -1340,6 +1358,7 @@ public sealed partial class MainViewModel : ObservableObject
                 NotifyChargerProblem(ChargerAlertRules.CheckPower(_samples, snapshot.Timestamp, battery.Percentage));
             }
 
+            RefreshSmallWindow();
             _ = RefreshKeepsAwakeAsync();
             RefreshWindowsListIfShown();
             if (snapshot.ProcessStats is not null)
@@ -1364,6 +1383,14 @@ public sealed partial class MainViewModel : ObservableObject
             }
         }
     }
+
+    // The sensors are read more often than the processes: what they said since then, for the history.
+    private static SystemReadings ReadingsFor(IReadOnlyList<SensorSample> since, SensorReadings now, (double? Disk, double? Network) speeds, SystemMemoryInfo memory) => new(
+        speeds.Disk,
+        speeds.Network,
+        since.Select(sample => sample.CpuTemperatureCelsius).Append(now.CpuTemperatureCelsius).Average(),
+        since.Select(sample => sample.IsCpuSlowedByHeat).Append(now.IsCpuSlowedByHeat).Average(isSlowed => isSlowed == true ? 1d : 0),
+        memory.UsedPercent);
 
     private void LogRefreshTiming(RefreshTiming timing, double uiMs, bool dashboardVisible)
     {
@@ -1624,7 +1651,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (string property in new[]
         {
             nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowSystemTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
-            nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
+            nameof(ShowSmallWindowButton), nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
             nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn)
         })
         {

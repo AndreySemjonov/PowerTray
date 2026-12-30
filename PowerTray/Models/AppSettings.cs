@@ -60,6 +60,9 @@ public sealed class AppSettings
     public DashboardWindowBehavior DashboardWindowBehavior { get; set; } = DashboardWindowBehavior.AutoHide;
     // Null until the window was closed once: then it opens next to the tray.
     public WindowPlace? DashboardPlace { get; set; }
+    public bool ShowSmallWindowButton { get; set; } = true;
+    public WindowPlace? SmallWindowPlace { get; set; }
+    public bool IsSmallWindowOpen { get; set; }
     public AppTheme Theme { get; set; } = AppTheme.FollowSystem;
     public bool ShowWindowsThemeToggle { get; set; } = true;
     public WindowsThemeAutomationMode WindowsThemeAutomationMode { get; set; } = WindowsThemeAutomationMode.Off;
@@ -75,6 +78,9 @@ public sealed class AppSettings
     // 0 = off.
     public int ForgottenAppMinutes { get; set; } = 30;
     public bool LearnReminderShown { get; set; }
+    public bool EnableHeatAlert { get; set; } = true;
+    // 0 = off.
+    public int MemoryAlertPercent { get; set; } = 90;
     public bool EnableChargerAlert { get; set; } = true;
     public bool EnableBatterySummary { get; set; } = true;
     public bool EnableSleepDrainAlert { get; set; } = true;
@@ -86,6 +92,9 @@ public sealed class AppSettings
     public bool EnableUpdateCheck { get; set; }
     public DateTimeOffset? LastUpdateCheck { get; set; }
     public List<string> EfficiencyModeAppsOnBattery { get; set; } = [];
+    public List<AppRule> AppRules { get; set; } = [];
+    // Set while an app has another power plan than the user's.
+    public BeforeAppPlan? BeforeAppPlan { get; set; }
     // What "Save battery" does besides the power plan. The brightness is a percentage of the one before, 100 = no change.
     public int SaveBatteryBrightness { get; set; } = 50;
     public bool SaveBatteryLowersRefreshRate { get; set; } = true;
@@ -115,6 +124,16 @@ public sealed record AppTestResult(string App, DateTime Date, string Text, doubl
     [JsonIgnore]
     public string WattsText => Watts is null ? "" : Watts > 0 ? $"{Watts:N1} W" : "none";
 }
+
+// What the user set for one app. No processors: all of them. No plan: the app does not change it.
+public sealed record AppRule(string App, int Processors = 0, WindowsPowerMode? Plan = null)
+{
+    [JsonIgnore]
+    public bool IsNeeded => Processors > 0 || Plan is not null;
+}
+
+// The app, the plan it got, and what comes back when it closes.
+public sealed record BeforeAppPlan(string App, WindowsPowerMode Plan, WindowsPowerMode Before, bool PluggedIn);
 
 // What "Save battery" puts back. The brightness is null when it was not lowered.
 public sealed record BeforeSavingBattery(WindowsPowerMode? PowerMode, int? Brightness, int LoweredBrightness);

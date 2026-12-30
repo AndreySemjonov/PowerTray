@@ -55,13 +55,16 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showSaveBattery;
     private bool _showDellControls;
     private bool _showWindowBehaviorButton;
+    private bool _showSmallWindowButton;
     private bool _showWifiProfilesButton;
     private bool _showWindowsThemeToggle;
     private bool _extendBrightnessKeysWithDimmer;
     private int _drainAlertWatts;
     private int _appDrainAlertPercent;
     private int _forgottenAppMinutes;
+    private int _memoryAlertPercent;
     private bool _enableChargerAlert;
+    private bool _enableHeatAlert;
     private bool _enableBatterySummary;
     private bool _enableBatteryChangeAlert;
     private bool _enableSleepDrainAlert;
@@ -75,6 +78,7 @@ public sealed class SettingsViewModel : ObservableObject
     private int _slowBackgroundAppsBelowPercent;
     private int _batteryRefreshRate;
     private readonly HashSet<string> _removedEfficiencyApps = [];
+    private readonly HashSet<string> _removedAppRules = [];
     private string _status = string.Empty;
 
     public SettingsViewModel(SettingsService settingsService, StartupService startupService)
@@ -124,6 +128,7 @@ public sealed class SettingsViewModel : ObservableObject
         _showSaveBattery = settings.ShowSaveBattery;
         _showDellControls = settings.ShowDellControls;
         _showWindowBehaviorButton = settings.ShowWindowBehaviorButton;
+        _showSmallWindowButton = settings.ShowSmallWindowButton;
         _showWifiProfilesButton = settings.ShowWifiProfilesButton;
         _showWindowsThemeToggle = settings.ShowWindowsThemeToggle;
         _theme = settings.Theme;
@@ -132,7 +137,9 @@ public sealed class SettingsViewModel : ObservableObject
         _drainAlertWatts = settings.DrainAlertWatts;
         _appDrainAlertPercent = settings.AppDrainAlertPercent;
         _forgottenAppMinutes = settings.ForgottenAppMinutes;
+        _memoryAlertPercent = settings.MemoryAlertPercent;
         _enableChargerAlert = settings.EnableChargerAlert;
+        _enableHeatAlert = settings.EnableHeatAlert;
         _enableBatterySummary = settings.EnableBatterySummary;
         _enableBatteryChangeAlert = settings.EnableBatteryChangeAlert;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
@@ -155,6 +162,20 @@ public sealed class SettingsViewModel : ObservableObject
             {
                 _removedEfficiencyApps.Add(name);
                 OnPropertyChanged(nameof(EfficiencyAppsText));
+            }
+        });
+
+        AppRules = new ObservableCollection<AppRuleOption>(settings.AppRules.OrderBy(rule => rule.App).Select(rule => new AppRuleOption(rule.App, string.Join(", ", new[]
+        {
+            rule.Processors > 0 ? $"{rule.Processors} of {Environment.ProcessorCount} processors" : null,
+            rule.Plan is { } plan ? $"{WindowsPowerModeService.ToDisplayName(plan)} while it runs" : null
+        }.Where(text => text is not null)))));
+        RemoveAppRuleCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is AppRuleOption rule && AppRules.Remove(rule))
+            {
+                _removedAppRules.Add(rule.App);
+                OnPropertyChanged(nameof(AppRulesText));
             }
         });
 
@@ -457,6 +478,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showDellControls, value);
     }
 
+    public bool ShowSmallWindowButton
+    {
+        get => _showSmallWindowButton;
+        set => SetProperty(ref _showSmallWindowButton, value);
+    }
+
     public bool ShowWindowBehaviorButton
     {
         get => _showWindowBehaviorButton;
@@ -507,6 +534,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _drainAlertWatts, value);
     }
 
+    public int MemoryAlertPercent
+    {
+        get => _memoryAlertPercent;
+        set => SetProperty(ref _memoryAlertPercent, value);
+    }
+
     public int ForgottenAppMinutes
     {
         get => _forgottenAppMinutes;
@@ -517,6 +550,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _appDrainAlertPercent;
         set => SetProperty(ref _appDrainAlertPercent, value);
+    }
+
+    public bool EnableHeatAlert
+    {
+        get => _enableHeatAlert;
+        set => SetProperty(ref _enableHeatAlert, value);
     }
 
     public bool EnableChargerAlert
@@ -603,6 +642,9 @@ public sealed class SettingsViewModel : ObservableObject
     public ObservableCollection<string> EfficiencyApps { get; }
     public string EfficiencyAppsText => EfficiencyApps.Count == 0 ? "None yet. Right-click an app on the Apps tab to add it." : string.Empty;
     public ICommand RemoveEfficiencyAppCommand { get; }
+    public ObservableCollection<AppRuleOption> AppRules { get; }
+    public string AppRulesText => AppRules.Count == 0 ? "None yet. Right-click an app in a list to give it fewer processors or another power plan." : string.Empty;
+    public ICommand RemoveAppRuleCommand { get; }
 
     public string Status
     {
@@ -669,6 +711,12 @@ public sealed class SettingsViewModel : ObservableObject
         if (ForgottenAppMinutes is not 0 and (< 10 or > 120))
         {
             Status = "Forgotten app alert must be 0 (off) or 10-120 minutes.";
+            return;
+        }
+
+        if (MemoryAlertPercent is not 0 and (< 50 or > 99))
+        {
+            Status = "Memory alert must be 0 (off) or 50-99% in use.";
             return;
         }
 
@@ -759,6 +807,8 @@ public sealed class SettingsViewModel : ObservableObject
             ShowNetworkColumn = ShowNetworkColumn,
             GroupScripts = GroupScripts,
             DashboardPlace = _settingsService.Current.DashboardPlace,
+            SmallWindowPlace = _settingsService.Current.SmallWindowPlace,
+            IsSmallWindowOpen = _settingsService.Current.IsSmallWindowOpen,
             ShowBatteryUsageSection = ShowBatteryUsageSection,
             DashboardWindowBehavior = _settingsService.Current.DashboardWindowBehavior,
             Theme = Theme,
@@ -768,6 +818,7 @@ public sealed class SettingsViewModel : ObservableObject
             ShowSaveBattery = ShowSaveBattery,
             ShowDellControls = ShowDellControls,
             ShowWindowBehaviorButton = ShowWindowBehaviorButton,
+            ShowSmallWindowButton = ShowSmallWindowButton,
             ShowWifiProfilesButton = ShowWifiProfilesButton,
             ShowWindowsThemeToggle = ShowWindowsThemeToggle,
             WindowsThemeAutomationMode = _settingsService.Current.WindowsThemeAutomationMode,
@@ -780,8 +831,10 @@ public sealed class SettingsViewModel : ObservableObject
             DrainAlertWatts = DrainAlertWatts,
             AppDrainAlertPercent = AppDrainAlertPercent,
             ForgottenAppMinutes = ForgottenAppMinutes,
+            MemoryAlertPercent = MemoryAlertPercent,
             LearnReminderShown = _settingsService.Current.LearnReminderShown,
             EnableChargerAlert = EnableChargerAlert,
+            EnableHeatAlert = EnableHeatAlert,
             EnableBatterySummary = EnableBatterySummary,
             EnableBatteryChangeAlert = EnableBatteryChangeAlert,
             LastBatteryChange = _settingsService.Current.LastBatteryChange,
@@ -789,6 +842,8 @@ public sealed class SettingsViewModel : ObservableObject
             EnableWeeklyReport = EnableWeeklyReport,
             LastWeeklyReport = _settingsService.Current.LastWeeklyReport,
             EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),
+            AppRules = _settingsService.Current.AppRules.Where(rule => !_removedAppRules.Contains(rule.App)).ToList(),
+            BeforeAppPlan = _settingsService.Current.BeforeAppPlan,
             SaveBatteryBelowPercent = SaveBatteryBelowPercent,
             SaveBatteryBrightness = SaveBatteryBrightness,
             SaveBatteryLowersRefreshRate = SaveBatteryLowersRefreshRate,
@@ -814,6 +869,8 @@ public sealed class SettingsViewModel : ObservableObject
     {
         public override string ToString() => DisplayName;
     }
+
+    public sealed record AppRuleOption(string App, string Text);
 
     public sealed record RefreshRateOption(int Value, string DisplayName)
     {

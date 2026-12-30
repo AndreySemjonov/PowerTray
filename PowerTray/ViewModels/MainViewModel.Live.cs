@@ -10,11 +10,10 @@ namespace PowerTray.ViewModels;
 public sealed partial class MainViewModel
 {
     private const string WattsCard = "Watts", CpuCard = "CPU", GpuCard = "GPU", TemperatureCard = "Temperature", MemoryCard = "Memory", DiskCard = "Disk", NetworkCard = "Network";
-    // shortcut: about where Intel laptop CPUs slow themselves down, read the limit of the CPU if others need it.
-    private const double HotCelsius = 95;
     // A little more than the graph shows: the newest reading waits outside.
     private static readonly TimeSpan GraphMargin = TimeSpan.FromSeconds(15);
     private static readonly double[] PercentScales = [25, 50, 100];
+    private static readonly double[] TemperatureScales = [100, 120];
     private static readonly double[] WattScales = [10, 20, 30, 50, 75, 100, 150, 250];
     private static readonly double[] SpeedScales = [0.1, 0.5, 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 20000];
     private static readonly TimeSpan[] LivePeriods = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10)];
@@ -178,7 +177,7 @@ public sealed partial class MainViewModel
         {
             Card(settings.ShowBatteryWattsTile, WattsCard, !IsWattsCardOfBattery ? "CPU power" : Battery.IsPluggedIn ? "Charging" : "Battery", watts, " W", "N1", WattScales, NowTitleText.Contains('%') ? NowTitleText : $"{BatteryPercentText}, {NowTitleText}"),
             Card(settings.ShowCpuGpuUsageTile, CpuCard, "CPU", sample => sample.CpuUsagePercent, "%", "N0", PercentScales, _cpuCores.Gigahertz is { } speed ? $"{speed:N1} GHz" : $"{Environment.ProcessorCount} processors"),
-            Card(settings.ShowTemperatureLane, TemperatureCard, "Temperature", sample => sample.CpuTemperatureCelsius, " °C", "N0", [100, 120], CpuPackagePowerWatts is { } power ? $"CPU {power:N1} W" : string.Empty, HotCelsius),
+            Card(settings.ShowTemperatureLane, TemperatureCard, "Temperature", sample => sample.CpuTemperatureCelsius, " °C", "N0", TemperatureScales, CpuPackagePowerWatts is { } power ? $"CPU {power:N1} W" : string.Empty, SystemAlertRules.HotCelsius),
             Card(settings.ShowMemoryCard, MemoryCard, "Memory", sample => sample.MemoryPercent, "%", "N0", [100], $"{memory.UsedText} of {memory.TotalText}"),
             Card(settings.ShowGpuLane, GpuCard, "GPU", sample => sample.GpuUsagePercent, "%", "N0", PercentScales, TopGpuProcesses.FirstOrDefault(process => process.GpuPercent >= 0.5)?.Name ?? "Idle"),
             Card(settings.ShowDiskCard, DiskCard, "Disk", sample => sample.DiskSpeed, " MB/s", "N1", SpeedScales, _diskAndNetwork.Disk is { } disk ? $"{disk.BusyPercent:N0}% busy" : string.Empty),

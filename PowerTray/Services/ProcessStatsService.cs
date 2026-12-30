@@ -9,6 +9,9 @@ using PowerTray.Models;
 
 namespace PowerTray.Services;
 
+// What else goes into the history with the processes. SlowedShare: the part of the time in which the CPU slowed itself down because of the heat.
+public readonly record struct SystemReadings(double? DiskSpeed = null, double? NetworkSpeed = null, double? Temperature = null, double SlowedShare = 0, double? MemoryPercent = null);
+
 public sealed class ProcessStatsService
 {
     private const string GpuEngineCategoryName = "GPU Engine";
@@ -93,7 +96,7 @@ public sealed class ProcessStatsService
         }
     }
 
-    public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery, double? gpuPercent, (double? Disk, double? Network) speeds = default, IReadOnlyDictionary<int, long>? networkBytes = null)
+    public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery, double? gpuPercent, SystemReadings system = default, IReadOnlyDictionary<int, long>? networkBytes = null)
     {
         lock (_energySync)
         {
@@ -189,7 +192,7 @@ public sealed class ProcessStatsService
         _previousSample = now;
         if (hasBaseline)
         {
-            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent) with { Away = IsLocked || ScreenBrightness.IsOff, DiskSpeed = speeds.Disk, NetworkSpeed = speeds.Network });
+            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent) with { Away = IsLocked || ScreenBrightness.IsOff, DiskSpeed = system.DiskSpeed, NetworkSpeed = system.NetworkSpeed, Temperature = system.Temperature, SlowedSeconds = system.SlowedShare * elapsedSeconds, MemoryPercent = system.MemoryPercent });
             lock (_energySync)
             {
                 UpdateEnergyHistory(usage, elapsedSeconds, now, battery, overallCpu, gpuPercent);
@@ -232,11 +235,16 @@ public sealed class ProcessStatsService
             .Where(process => process.DiskSpeed > 0)
             .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(app => app.Key, app => app.Sum(process => process.DiskSpeed) * seconds, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, double> memory = usage
+            .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(app => (app.Key, Megabytes: app.Sum(process => process.MemoryBytes) / DiskAndNetwork.Megabyte))
+            .Where(app => app.Megabytes >= AppUsageHistoryService.LeastMemory)
+            .ToDictionary(app => app.Key, app => app.Megabytes * seconds, StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> starters = ProcessRows.Group(usage.Where(process => process.CpuPercent > 0 || process.Starter.Length == 0).ToArray(), isGrouped: true)
             .SelectMany(app => app.Where(process => process.Name != app.Key).Select(process => (process.Name, app.Key)))
             .DistinctBy(script => script.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(script => script.Name, script => script.Key, StringComparer.OrdinalIgnoreCase);
-        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent, WattsEstimated: battery.IsWattsEstimated, AppDiskMegabytes: diskApps, Starters: starters.Count > 0 ? starters : null);
+        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent, WattsEstimated: battery.IsWattsEstimated, AppDiskMegabytes: diskApps, Starters: starters.Count > 0 ? starters : null, AppMemory: memory);
     }
 
     // The running processes behind one name in the lists, with their start time because Windows reuses process numbers.

@@ -547,9 +547,18 @@
                                               RecognizesAccessKey="True"
                                               HorizontalAlignment="Stretch"
                                               VerticalAlignment="Center" />
+                            <TextBlock x:Name="MoreGlyph" Grid.Column="1" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets" FontSize="9" Foreground="{DynamicResource MutedTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" />
+                            <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="8" AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                                <Border Background="{DynamicResource ContextMenuBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="8" Padding="4" SnapsToDevicePixels="True">
+                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </Border>
+                            </Popup>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="HasItems" Value="True">
+                            <Setter TargetName="MoreGlyph" Property="Visibility" Value="Visible" />
+                        </Trigger>
                         <Trigger Property="IsCheckable" Value="False">
                             <Setter TargetName="CheckGlyph" Property="Width" Value="0" />
                             <Setter TargetName="CheckGlyph" Property="Margin" Value="0" />

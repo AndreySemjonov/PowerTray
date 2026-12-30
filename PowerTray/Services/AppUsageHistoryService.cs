@@ -20,7 +20,11 @@ public sealed record UsageSlice(
     double? DiskSpeed = null, // In megabytes per second, both directions together.
     double? NetworkSpeed = null,
     Dictionary<string, double>? AppDiskMegabytes = null, // Read and written.
-    Dictionary<string, string>? Starters = null); // Scripts with the terminal or editor they were started in.
+    Dictionary<string, string>? Starters = null, // Scripts with the terminal or editor they were started in.
+    double? Temperature = null, // Of the CPU.
+    double SlowedSeconds = 0, // How long the CPU slowed itself down because of the heat.
+    double? MemoryPercent = null,
+    Dictionary<string, double>? AppMemory = null); // Megabytes x seconds, only of apps with LeastMemory or more.
 
 public sealed class AppUsageHistoryService
 {
@@ -32,6 +36,11 @@ public sealed class AppUsageHistoryService
     private const double ActivePercent = 1;
     private const double SmallestShownPercent = 0.05;
     private const double SmallestMegabytes = 0.1;
+    // Less is not worth the room in the files.
+    public const double LeastMemory = 100;
+    private const int GrowthParts = 4;
+    private const double GrowthStep = 1.02;
+    private static readonly TimeSpan ShortestGrowth = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(5);
 
     public static readonly TimeSpan RecentPeriod = TimeSpan.FromMinutes(10);
@@ -262,7 +271,8 @@ public sealed class AppUsageHistoryService
         {
             AppCpuSeconds = Group(slice.AppCpuSeconds, starters)!,
             AppGpuSeconds = Group(slice.AppGpuSeconds, starters),
-            AppDiskMegabytes = Group(slice.AppDiskMegabytes, starters)
+            AppDiskMegabytes = Group(slice.AppDiskMegabytes, starters),
+            AppMemory = Group(slice.AppMemory, starters)
         }).ToArray();
 
         static Dictionary<string, double>? Group(Dictionary<string, double>? apps, Dictionary<string, string> starters) =>
@@ -327,6 +337,46 @@ public sealed class AppUsageHistoryService
             .ToArray();
     }
 
+    // Apps by their average memory while they ran, and whether it only ever went up. A closed app counts as well.
+    public static IReadOnlyList<AppUsageRow> BuildMemoryRows(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly)
+    {
+        UsageSlice[] known = slices.Where(slice => slice.AppMemory is not null && (!batteryOnly || slice.OnBattery) && OverlapSeconds(slice, start, end) > 0).OrderBy(slice => slice.Start).ToArray();
+        var rows = known
+            .SelectMany(slice => slice.AppMemory!.Select(app => (app.Key, Slice: slice, Megabytes: app.Value / slice.Seconds)))
+            .GroupBy(app => app.Key, app => (app.Slice, app.Megabytes), StringComparer.OrdinalIgnoreCase)
+            .Select(app => (Name: app.Key, Average: Average(app), Highest: app.Max(part => part.Megabytes), Growth: GrowthOf([.. app])))
+            .OrderByDescending(app => app.Average)
+            .Take(MaxRows)
+            .ToArray();
+        return rows.Select(app => new AppUsageRow(app.Name, 0, 0, TimeSpan.Zero, 0, 0, app.Average / rows[0].Average * 100, true)
+        {
+            Note = $"{Format(app.Average)} on average, up to {Format(app.Highest)}{(app.Growth > 0 ? $"  |  keeps growing: +{Format(app.Growth)}" : "")}"
+        }).ToArray();
+
+        static string Format(double megabytes) => AppProcess.FormatMemory((long)(megabytes * DiskAndNetwork.Megabyte));
+
+        static double Average(IEnumerable<(UsageSlice Slice, double Megabytes)> parts) => parts.Sum(part => part.Megabytes * part.Slice.Seconds) / parts.Sum(part => part.Slice.Seconds);
+
+        // Its time in four parts, each clearly above the one before. 0 for an app that goes up and down, as most do.
+        static double GrowthOf((UsageSlice Slice, double Megabytes)[] parts)
+        {
+            DateTimeOffset first = parts[0].Slice.Start;
+            TimeSpan length = parts[^1].Slice.Start.AddSeconds(parts[^1].Slice.Seconds) - first;
+            if (length < ShortestGrowth)
+            {
+                return 0;
+            }
+
+            double[] averages = parts.GroupBy(part => (int)((part.Slice.Start - first) / length * GrowthParts)).OrderBy(part => part.Key).Select(part => Average(part)).ToArray();
+            double growth = averages[^1] - averages[0];
+            return averages.Length == GrowthParts && growth >= LeastMemory && averages.Zip(averages.Skip(1)).All(pair => pair.Second >= pair.First * GrowthStep) ? growth : 0;
+        }
+    }
+
+    // How long the CPU slowed itself down because of the heat.
+    public static TimeSpan SlowedTime(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end) =>
+        TimeSpan.FromSeconds(slices.Sum(slice => slice.SlowedSeconds * Math.Max(0, OverlapSeconds(slice, start, end)) / slice.Seconds));
+
     // The graph: one averaged point per slot, null where nothing was recorded.
     public static SensorSample?[] BuildSlots(IEnumerable<UsageSlice> slices, DateTimeOffset start, TimeSpan slotLength, int count) =>
         SplitIntoSlots(slices, start, slotLength, count).Select((slot, i) => slot is null ? null : new SensorSample
@@ -336,6 +386,9 @@ public sealed class AppUsageHistoryService
             GpuUsagePercent = slot.Average(part => part.Slice.GpuPercent),
             DiskSpeed = slot.Average(part => part.Slice.DiskSpeed),
             NetworkSpeed = slot.Average(part => part.Slice.NetworkSpeed),
+            CpuTemperatureCelsius = slot.Average(part => part.Slice.Temperature),
+            IsCpuSlowedByHeat = slot.Any(part => part.Slice.SlowedSeconds > 0),
+            MemoryPercent = slot.Average(part => part.Slice.MemoryPercent),
             TopCpuProcessName = TopApp(slot.MaxBy(part => part.Slice.CpuPercent).Slice.AppCpuSeconds),
             TopGpuProcessName = TopApp(slot.MaxBy(part => part.Slice.GpuPercent ?? 0).Slice.AppGpuSeconds)
         }).ToArray();
@@ -400,7 +453,11 @@ public sealed class AppUsageHistoryService
             Average(a.NetworkSpeed, b.NetworkSpeed),
             a.AppDiskMegabytes is null ? b.AppDiskMegabytes : b.AppDiskMegabytes is null ? a.AppDiskMegabytes : Add(a.AppDiskMegabytes, b.AppDiskMegabytes),
             // shortcut: a script started in two terminals counts for the later one, keep both if that ever matters.
-            a.Starters is null ? b.Starters : b.Starters is null ? a.Starters : a.Starters.Concat(b.Starters).GroupBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(script => script.Key, script => script.Last().Value, StringComparer.OrdinalIgnoreCase));
+            a.Starters is null ? b.Starters : b.Starters is null ? a.Starters : a.Starters.Concat(b.Starters).GroupBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(script => script.Key, script => script.Last().Value, StringComparer.OrdinalIgnoreCase),
+            Average(a.Temperature, b.Temperature),
+            a.SlowedSeconds + b.SlowedSeconds,
+            Average(a.MemoryPercent, b.MemoryPercent),
+            a.AppMemory is null ? b.AppMemory : b.AppMemory is null ? a.AppMemory : Add(a.AppMemory, b.AppMemory));
 
         double? Average(double? first, double? second) =>
             first is { } x && second is { } y ? (x * a.Seconds + y * b.Seconds) / seconds : first ?? second;
@@ -477,7 +534,11 @@ public sealed class AppUsageHistoryService
         {
             AppCpuSeconds = apps,
             AppGpuSeconds = slice.AppGpuSeconds?.Where(app => app.Value >= smallest).ToDictionary(app => app.Key, app => Math.Round(app.Value, 3), StringComparer.OrdinalIgnoreCase),
-            AppDiskMegabytes = slice.AppDiskMegabytes?.Where(app => app.Value >= SmallestMegabytes).ToDictionary(app => app.Key, app => Math.Round(app.Value, 2), StringComparer.OrdinalIgnoreCase)
+            AppDiskMegabytes = slice.AppDiskMegabytes?.Where(app => app.Value >= SmallestMegabytes).ToDictionary(app => app.Key, app => Math.Round(app.Value, 2), StringComparer.OrdinalIgnoreCase),
+            Temperature = slice.Temperature is { } degrees ? Math.Round(degrees, 1) : null,
+            SlowedSeconds = Math.Round(slice.SlowedSeconds, 1),
+            MemoryPercent = slice.MemoryPercent is { } memory ? Math.Round(memory, 1) : null,
+            AppMemory = slice.AppMemory?.ToDictionary(app => app.Key, app => Math.Round(app.Value), StringComparer.OrdinalIgnoreCase)
         };
     }
 

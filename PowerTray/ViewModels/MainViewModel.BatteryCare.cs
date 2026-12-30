@@ -15,6 +15,8 @@ public sealed partial class MainViewModel
     private DateTimeOffset? _chargeTopUpUnpluggedSince;
     private bool _isRestoringChargeTopUp;
     private DateTimeOffset _lastDrainAlert = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastHeatAlert;
+    private DateTimeOffset _lastMemoryAlert;
     private static readonly TimeSpan ChargerAlertCooldown = TimeSpan.FromHours(3);
     private readonly ChargerDropoutCounter _chargerDropouts = new();
     private DateTimeOffset _lastChargerAlert = DateTimeOffset.MinValue;
@@ -202,6 +204,60 @@ public sealed partial class MainViewModel
 
         _lastDrainAlert = now;
         Warn("High battery drain", message);
+    }
+
+    // At most every two hours: a long job stays hot, and the user knows by then.
+    private void CheckHeat(DateTimeOffset now)
+    {
+        if (!_settingsService.Current.EnableHeatAlert || IsMeasuring || now - _lastHeatAlert < AppDrainAlertCooldown)
+        {
+            return;
+        }
+
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        DateTimeOffset start = now - SystemAlertRules.HotTime;
+        AppUsageRow? busiest = AppUsageHistoryService.BuildReport(Grouped(history.GetSlices(start)), start, now, batteryOnly: false, history.DrainModel).Rows.FirstOrDefault(row => row is { IsApp: true, SharePercent: >= 20 });
+        if (SystemAlertRules.DescribeHeat(_samples, now, busiest) is not { } message)
+        {
+            return;
+        }
+
+        _lastHeatAlert = now;
+        var buttons = new List<AlertButton>();
+        if (busiest is not null && CanSlowDown(busiest.Name))
+        {
+            buttons.Add(new("Slow it down", "Windows' Efficiency mode: the app runs slower and cooler until it closes", () => SlowDownApp(busiest.Name)));
+        }
+
+        if (CurrentWindowsPowerMode == WindowsPowerMode.BestPerformance)
+        {
+            buttons.Add(new("Use Balanced", "Changes the Windows power plan", async () =>
+            {
+                _appPowerPlan.UserChose();
+                await ApplyWindowsPowerModeAsync(WindowsPowerMode.Balanced, saveWifiRule: false);
+            }));
+        }
+
+        buttons.Add(new("Show", "Open the Apps tab with the temperature of the last 10 minutes", () => ShowUsage(UsagePeriods[0], graph: TemperatureCard), OpensDashboard: true));
+        ShowAlert(new Alert("The CPU is too hot", message, TimeSpan.FromMinutes(1), buttons));
+    }
+
+    private void CheckMemory(DateTimeOffset now)
+    {
+        if (now - _lastMemoryAlert < AppDrainAlertCooldown || !SystemAlertRules.IsMemoryFull(_samples, now, _settingsService.Current.MemoryAlertPercent))
+        {
+            return;
+        }
+
+        _lastMemoryAlert = now;
+        var largest = _processStatsService.Usage.Where(process => !process.IsSystemProcess).GroupBy(process => process.Name).Select(app => (Name: app.Key, Memory: app.Sum(process => process.MemoryBytes))).MaxBy(app => app.Memory);
+        var buttons = new List<AlertButton> { new("Show", "Open the Apps tab with the memory of the last 24 hours", () => ShowUsage(UsagePeriods[^2], graph: MemoryCard), OpensDashboard: true) };
+        if (largest.Name is not null)
+        {
+            buttons.Insert(0, EndButton(largest.Name));
+        }
+
+        ShowAlert(new Alert("The memory is almost full", $"{Memory.UsedText} of {Memory.TotalText} are in use.{(largest.Name is null ? "" : $" {largest.Name} has the most: {AppProcess.FormatMemory(largest.Memory)}.")}", TimeSpan.FromMinutes(1), buttons));
     }
 
     // Sums up the time on battery when the charger comes back.

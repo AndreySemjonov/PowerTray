@@ -138,6 +138,7 @@
                                 <CheckBox Content="History" IsChecked="{Binding ShowBatteryUsageSection}" />
                                 <CheckBox Content="System" IsChecked="{Binding ShowSystemTab}" />
                                 <TextBlock Text="Top buttons" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Content="Small window" IsChecked="{Binding ShowSmallWindowButton}" ToolTip="It is in the menu of the tray icon too." />
                                 <CheckBox Content="Window behavior" IsChecked="{Binding ShowWindowBehaviorButton}" />
                                 <CheckBox Content="Dark or light Windows" IsChecked="{Binding ShowWindowsThemeToggle}" />
                                 <CheckBox Content="Wi-Fi profiles" IsChecked="{Binding ShowWifiProfilesButton}" />
@@ -180,6 +181,35 @@
                                 </DockPanel>
                                 <CheckBox Content="Lower the screen to 60 Hz" IsChecked="{Binding SaveBatteryLowersRefreshRate}" ToolTip="Only when no lower rate is chosen above. The screen can go dark for a moment." />
                                 <CheckBox Content="Slow busy apps you are not using" IsChecked="{Binding SaveBatterySlowsApps}" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Apps">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="Processors and power plan" Style="{StaticResource GroupTitle}" Margin="0,0,0,8" />
+                                <TextBlock Text="{Binding AppRulesText}" Style="{StaticResource Note}" />
+                                <ItemsControl ItemsSource="{Binding AppRules}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,4,4">
+                                                <Button DockPanel.Dock="Right"
+                                                        Content="Remove"
+                                                        Command="{Binding DataContext.RemoveAppRuleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding App, StringFormat=Remove {0}}"
+                                                        Height="26"
+                                                        MinHeight="26"
+                                                        Padding="10,0"
+                                                        FontSize="11" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding App}" TextTrimming="CharacterEllipsis" ToolTip="{Binding App}" />
+                                                    <TextBlock Text="{Binding Text}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                                 <TextBlock Text="Always in Efficiency mode on battery" Style="{StaticResource GroupTitle}" />
                                 <TextBlock Text="{Binding EfficiencyAppsText}" Style="{StaticResource Note}" />
                                 <ItemsControl ItemsSource="{Binding EfficiencyApps}">
@@ -219,6 +249,11 @@
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding ForgottenAppMinutes}" AutomationProperties.Name="Forgotten app alert, minutes (0 = off)" />
                                     <TextBlock Text="Forgotten app alert, minutes (0 = off)" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <DockPanel Margin="0,0,0,8" ToolTip="Notify when this much of the memory is in use, and which app has the most. 0 turns it off.">
+                                    <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding MemoryAlertPercent}" AutomationProperties.Name="Memory alert, % in use (0 = off)" />
+                                    <TextBlock Text="Memory alert, % in use (0 = off)" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <CheckBox Content="CPU too hot" IsChecked="{Binding EnableHeatAlert}" ToolTip="Notify when the CPU was at 95 °C or slowed itself down for 3 minutes, and which app did the most work. At most every two hours." />
                                 <CheckBox Content="Charger problems" IsChecked="{Binding EnableChargerAlert}" ToolTip="Notify when the charger keeps dropping out, or when the battery drains or barely charges for 10 minutes while plugged in." />
                                 <CheckBox Content="Battery loss during sleep" IsChecked="{Binding EnableSleepDrainAlert}" ToolTip="Notify when the battery lost 5% or more in an hour or more of sleep, at 0.5% per hour or faster." />
                                 <CheckBox Content="Summary when plugged in" IsChecked="{Binding EnableBatterySummary}" ToolTip="After at least 10 minutes on battery: how long it was, how much it used, and the five apps that used the most, each with a button to slow it down on battery." />

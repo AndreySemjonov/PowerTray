@@ -1,0 +1,73 @@
+<Window x:Class="PowerTray.Views.SmallWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PowerTray small window"
+        Width="264"
+        SizeToContent="Height"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Foreground="{DynamicResource TextBrush}"
+        ToolTip="Drag it where you like. Double-click for the whole window.">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Vis" />
+        <Style x:Key="Name" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style x:Key="Value" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </Window.Resources>
+    <Border Background="{DynamicResource WindowBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="9" Padding="12,8,6,9" SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="X" Width="26" MinWidth="26" Height="26" MinHeight="26" FontSize="11" VerticalAlignment="Top" Style="{StaticResource TitleBarButtonStyle}" ToolTip="Close the small window" AutomationProperties.Name="Close the small window" Click="CloseButton_Click" />
+                <UniformGrid Rows="1">
+                    <StackPanel>
+                        <TextBlock Text="{Binding SmallWattsName}" Style="{StaticResource Name}" />
+                        <TextBlock Text="{Binding SmallWattsText}" Style="{StaticResource Value}" Foreground="{DynamicResource BatteryAccentBrush}" />
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="Heat" Style="{StaticResource Name}" />
+                        <TextBlock Text="{Binding SmallTemperatureText}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Value}">
+                                    <Setter Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSmallTemperatureHot}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource TitleCloseHover}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="CPU" Style="{StaticResource Name}" />
+                        <TextBlock Text="{Binding SmallCpuText}" Style="{StaticResource Value}" Foreground="{DynamicResource AccentBrush}" />
+                    </StackPanel>
+                </UniformGrid>
+            </DockPanel>
+            <ItemsControl Grid.Row="1" ItemsSource="{Binding SmallTopApps}" Focusable="False" Margin="0,5,6,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Height="19">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Text}" FontSize="12" Margin="8,0,0,0" />
+                            <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Grid>
+    </Border>
+</Window>
