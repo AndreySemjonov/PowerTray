@@ -45,7 +45,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    public string ProcessDetailsTitle => SelectedProcess?.Row.Name ?? "Choose a line in the list";
+    public string ProcessDetailsTitle => (CanShowSelected ? SelectedProcess?.Row.Name : null) ?? "Choose a line in the list";
     public IReadOnlyList<LiveFact> ProcessFacts { get; private set; } = [];
     public IReadOnlyList<GraphPoint> ProcessPoints { get; private set; } = [];
     public double ProcessGraphMaximum { get; private set; } = 25;
@@ -61,7 +61,7 @@ public sealed partial class MainViewModel
         get => _detailsPriority;
         set
         {
-            if (value is not { } priority || priority == _detailsPriority || SelectedProcess?.Row is not { } row)
+            if (value is not { } priority || priority == _detailsPriority || SelectedProcess?.Row is not { IsGroup: false } row)
             {
                 return;
             }
@@ -126,7 +126,7 @@ public sealed partial class MainViewModel
             return;
         }
 
-        ProcessRow? row = SelectedProcess?.Row;
+        ProcessRow? row = CanShowSelected ? SelectedProcess?.Row : null;
         ProcessUsageInfo[] processes = row is null ? [] : InfosOf(row).OrderBy(process => process.Started).ToArray();
         if (row is not null && row.Key != _detailsKey)
         {

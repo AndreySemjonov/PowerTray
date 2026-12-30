@@ -15,7 +15,7 @@ public static class CpuWatts
     // Watts per 1% CPU, by least squares over the readings. Null when they do not show it.
     public static double? PerPercent(IReadOnlyList<SensorSample> samples)
     {
-        (double Cpu, double Watts)[] known = samples.Where(sample => sample.CpuPackagePowerWatts is > 0).Select(sample => (sample.CpuUsagePercent, sample.CpuPackagePowerWatts!.Value)).ToArray();
+        (double Cpu, double Watts)[] known = samples.Where(sample => sample is { CpuPackagePowerWatts: > 0, CpuUsagePercent: not null }).Select(sample => (sample.CpuUsagePercent!.Value, sample.CpuPackagePowerWatts!.Value)).ToArray();
         if (known.Length < MinReadings)
         {
             return null;

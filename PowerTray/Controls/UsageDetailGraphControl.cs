@@ -4,226 +4,85 @@ using System.Windows.Media;
 using PowerTray.Models;
 using MediaBrush = System.Windows.Media.Brush;
 using MediaBrushes = System.Windows.Media.Brushes;
-using MediaColor = System.Windows.Media.Color;
 using MediaPen = System.Windows.Media.Pen;
 using WindowsPoint = System.Windows.Point;
 
 namespace PowerTray.Controls;
 
+// A graph of a time that is over: it stands still, tells the value under the mouse, and lets a part of the time be chosen.
 public sealed class UsageDetailGraphControl : FrameworkElement
 {
-    private static class Layout
-    {
-        public const double PeakLabelHeadroomMultiplier = 1.08;
-        public const double LeftPadding = 4;
-        public const double TopPadding = 8;
-        public const double RightAxisWidth = 45;
-        public const double BottomLabelHeight = 28;
-        public const double RightAxisLabelGap = 7;
-        public const double TimeLabelTopGap = 8;
-        public const double PeakMarkerRadius = 3.7;
-        public const double PeakLabelHorizontalPadding = 10;
-        public const double PeakLabelVerticalPadding = 5;
-        public const double PeakLabelGap = 8;
-        public const double PeakLabelMinWidth = 70;
-        public const double PeakLabelMaxWidth = 150;
-    }
+    private const double HeadroomMultiplier = 1.08;
+    private const double LeftPadding = 4, TopPadding = 8, RightAxisWidth = 45, BottomLabelHeight = 28;
+    private const double StripHeight = 4;
 
-    private static class Typography
-    {
-        public const double PeakLabelSize = 9;
-        public const double AxisLabelSize = 10;
-        public const double TimeLabelSize = 10;
-    }
-
-    public static readonly DependencyProperty ValuesProperty =
-        DependencyProperty.Register(nameof(Values), typeof(IEnumerable<double?>), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(Array.Empty<double?>(), FrameworkPropertyMetadataOptions.AffectsRender));
-
+    public static readonly DependencyProperty ValuesProperty = Register<IReadOnlyList<double?>>(nameof(Values), []);
     // One per value: a red line below those that are true.
-    public static readonly DependencyProperty MarksProperty =
-        DependencyProperty.Register(nameof(Marks), typeof(IReadOnlyList<bool>), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(Array.Empty<bool>(), FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty MarksProperty = Register<IReadOnlyList<bool>>(nameof(Marks), []);
+    public static readonly DependencyProperty PeaksProperty = Register<IReadOnlyList<UsagePeakInfo>>(nameof(Peaks), []);
+    // Times with something special behind the line: sleep, or the charger.
+    public static readonly DependencyProperty BandsProperty = Register<IReadOnlyList<GraphBand>>(nameof(Bands), []);
+    public static readonly DependencyProperty StrokeProperty = Register<MediaBrush>(nameof(Stroke), MediaBrushes.DeepSkyBlue);
+    public static readonly DependencyProperty MaxPointsProperty = Register(nameof(MaxPoints), 300);
+    // The time of the left edge, and how long one value stands for.
+    public static readonly DependencyProperty StartProperty = Register(nameof(Start), default(DateTimeOffset));
+    public static readonly DependencyProperty SlotProperty = Register(nameof(Slot), TimeSpan.Zero);
+    public static readonly DependencyProperty AxisUnitProperty = Register(nameof(AxisUnit), "%");
+    public static readonly DependencyProperty AxisFormatProperty = Register(nameof(AxisFormat), "N0");
+    // The ends of the scale. Without a maximum it follows the values, up to 100.
+    public static readonly DependencyProperty MinimumProperty = Register(nameof(Minimum), 0d);
+    public static readonly DependencyProperty MaximumProperty = Register(nameof(Maximum), double.NaN);
+    public static readonly DependencyProperty IsSignedProperty = Register(nameof(IsSigned), false);
+    // One label per equal step from the left edge to the right edge.
+    public static readonly DependencyProperty TimeLabelsProperty = Register<IReadOnlyList<string>>(nameof(TimeLabels), ["10m", "8m", "6m", "4m", "2m", "Now"]);
+    // Leaves missing values empty instead of drawing a line over them.
+    public static readonly DependencyProperty BreakAtGapsProperty = Register(nameof(BreakAtGaps), false);
+    // A second line on the same scale, for example one app out of the total.
+    public static readonly DependencyProperty OverlayValuesProperty = Register<IReadOnlyList<double?>?>(nameof(OverlayValues), null);
+    public static readonly DependencyProperty OverlayStrokeProperty = Register<MediaBrush>(nameof(OverlayStroke), MediaBrushes.Orange);
+    public static readonly DependencyProperty SelectionProperty = Register<GraphSelection?>(nameof(Selection), null);
+    // Gets a GraphSelection after a drag, and null after a plain click unless SelectsOnClick is on.
+    public static readonly DependencyProperty SelectCommandProperty = Register<ICommand?>(nameof(SelectCommand), null);
+    // A plain click selects its own point.
+    public static readonly DependencyProperty SelectsOnClickProperty = Register(nameof(SelectsOnClick), false);
 
-    public static readonly DependencyProperty PeaksProperty =
-        DependencyProperty.Register(nameof(Peaks), typeof(IEnumerable<UsagePeakInfo>), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(Array.Empty<UsagePeakInfo>(), FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty StrokeProperty =
-        DependencyProperty.Register(nameof(Stroke), typeof(MediaBrush), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(MediaBrushes.DeepSkyBlue, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty FillProperty =
-        DependencyProperty.Register(nameof(Fill), typeof(MediaBrush), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty MaxPointsProperty =
-        DependencyProperty.Register(nameof(MaxPoints), typeof(int), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(300, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty AxisUnitProperty =
-        DependencyProperty.Register(nameof(AxisUnit), typeof(string), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata("%", FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty AxisFormatProperty =
-        DependencyProperty.Register(nameof(AxisFormat), typeof(string), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata("N0", FrameworkPropertyMetadataOptions.AffectsRender));
-
-    // The end of the scale. Without one it follows the values, up to 100.
-    public static readonly DependencyProperty MaximumProperty =
-        DependencyProperty.Register(nameof(Maximum), typeof(double), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty IsSignedProperty =
-        DependencyProperty.Register(nameof(IsSigned), typeof(bool), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty SmoothLineProperty =
-        DependencyProperty.Register(nameof(SmoothLine), typeof(bool), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty TimeLabelsProperty =
-        DependencyProperty.Register(nameof(TimeLabels), typeof(IReadOnlyList<string>), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(new[] { "10m", "8m", "6m", "4m", "2m", "Now" }, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty BreakAtGapsProperty =
-        DependencyProperty.Register(nameof(BreakAtGaps), typeof(bool), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty OverlayValuesProperty =
-        DependencyProperty.Register(nameof(OverlayValues), typeof(IEnumerable<double?>), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty OverlayStrokeProperty =
-        DependencyProperty.Register(nameof(OverlayStroke), typeof(MediaBrush), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(MediaBrushes.Orange, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty SelectionProperty =
-        DependencyProperty.Register(nameof(Selection), typeof(GraphSelection), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty SelectCommandProperty =
-        DependencyProperty.Register(nameof(SelectCommand), typeof(ICommand), typeof(UsageDetailGraphControl),
-            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty SelectsOnClickProperty =
-        DependencyProperty.Register(nameof(SelectsOnClick), typeof(bool), typeof(UsageDetailGraphControl));
-
+    // The chosen time and the point under the mouse. They change often, the graph behind them does not.
+    private readonly DrawingVisual _front = new();
+    private IReadOnlyList<IReadOnlyList<WindowsPoint>> _runs = [];
+    private (double Minimum, double Maximum) _scale;
     private double? _dragStartX;
     private double _dragX;
 
-    // One label per equal step from the left edge to the right edge.
-    public IReadOnlyList<string> TimeLabels
-    {
-        get => (IReadOnlyList<string>)GetValue(TimeLabelsProperty);
-        set => SetValue(TimeLabelsProperty, value);
-    }
+    public UsageDetailGraphControl() => AddVisualChild(_front);
 
-    // Leaves missing values empty instead of drawing a straight line over them.
-    public bool BreakAtGaps
-    {
-        get => (bool)GetValue(BreakAtGapsProperty);
-        set => SetValue(BreakAtGapsProperty, value);
-    }
+    public IReadOnlyList<double?> Values { get => (IReadOnlyList<double?>)GetValue(ValuesProperty); set => SetValue(ValuesProperty, value); }
+    public IReadOnlyList<bool> Marks { get => (IReadOnlyList<bool>)GetValue(MarksProperty); set => SetValue(MarksProperty, value); }
+    public IReadOnlyList<UsagePeakInfo> Peaks { get => (IReadOnlyList<UsagePeakInfo>)GetValue(PeaksProperty); set => SetValue(PeaksProperty, value); }
+    public IReadOnlyList<GraphBand> Bands { get => (IReadOnlyList<GraphBand>)GetValue(BandsProperty); set => SetValue(BandsProperty, value); }
+    public MediaBrush Stroke { get => (MediaBrush)GetValue(StrokeProperty); set => SetValue(StrokeProperty, value); }
+    public int MaxPoints { get => (int)GetValue(MaxPointsProperty); set => SetValue(MaxPointsProperty, value); }
+    public DateTimeOffset Start { get => (DateTimeOffset)GetValue(StartProperty); set => SetValue(StartProperty, value); }
+    public TimeSpan Slot { get => (TimeSpan)GetValue(SlotProperty); set => SetValue(SlotProperty, value); }
+    public string AxisUnit { get => (string)GetValue(AxisUnitProperty); set => SetValue(AxisUnitProperty, value); }
+    public string AxisFormat { get => (string)GetValue(AxisFormatProperty); set => SetValue(AxisFormatProperty, value); }
+    public double Minimum { get => (double)GetValue(MinimumProperty); set => SetValue(MinimumProperty, value); }
+    public double Maximum { get => (double)GetValue(MaximumProperty); set => SetValue(MaximumProperty, value); }
+    public bool IsSigned { get => (bool)GetValue(IsSignedProperty); set => SetValue(IsSignedProperty, value); }
+    public IReadOnlyList<string> TimeLabels { get => (IReadOnlyList<string>)GetValue(TimeLabelsProperty); set => SetValue(TimeLabelsProperty, value); }
+    public bool BreakAtGaps { get => (bool)GetValue(BreakAtGapsProperty); set => SetValue(BreakAtGapsProperty, value); }
+    public IReadOnlyList<double?>? OverlayValues { get => (IReadOnlyList<double?>?)GetValue(OverlayValuesProperty); set => SetValue(OverlayValuesProperty, value); }
+    public MediaBrush OverlayStroke { get => (MediaBrush)GetValue(OverlayStrokeProperty); set => SetValue(OverlayStrokeProperty, value); }
+    public GraphSelection? Selection { get => (GraphSelection?)GetValue(SelectionProperty); set => SetValue(SelectionProperty, value); }
+    public ICommand? SelectCommand { get => (ICommand?)GetValue(SelectCommandProperty); set => SetValue(SelectCommandProperty, value); }
+    public bool SelectsOnClick { get => (bool)GetValue(SelectsOnClickProperty); set => SetValue(SelectsOnClickProperty, value); }
 
-    // A second line on the same scale, for example one app out of the total.
-    public IEnumerable<double?>? OverlayValues
-    {
-        get => (IEnumerable<double?>?)GetValue(OverlayValuesProperty);
-        set => SetValue(OverlayValuesProperty, value);
-    }
+    protected override int VisualChildrenCount => 1;
 
-    public MediaBrush OverlayStroke
-    {
-        get => (MediaBrush)GetValue(OverlayStrokeProperty);
-        set => SetValue(OverlayStrokeProperty, value);
-    }
+    protected override Visual GetVisualChild(int index) => _front;
 
-    public GraphSelection? Selection
-    {
-        get => (GraphSelection?)GetValue(SelectionProperty);
-        set => SetValue(SelectionProperty, value);
-    }
+    private int Count => Math.Max(2, MaxPoints);
 
-    // A plain click selects its own point.
-    public bool SelectsOnClick
-    {
-        get => (bool)GetValue(SelectsOnClickProperty);
-        set => SetValue(SelectsOnClickProperty, value);
-    }
-
-    // Gets a GraphSelection after a drag, and null after a plain click unless SelectsOnClick is on.
-    public ICommand? SelectCommand
-    {
-        get => (ICommand?)GetValue(SelectCommandProperty);
-        set => SetValue(SelectCommandProperty, value);
-    }
-
-    public IEnumerable<double?> Values
-    {
-        get => (IEnumerable<double?>)GetValue(ValuesProperty);
-        set => SetValue(ValuesProperty, value);
-    }
-
-    public IReadOnlyList<bool> Marks
-    {
-        get => (IReadOnlyList<bool>)GetValue(MarksProperty);
-        set => SetValue(MarksProperty, value);
-    }
-
-    public IEnumerable<UsagePeakInfo> Peaks
-    {
-        get => (IEnumerable<UsagePeakInfo>)GetValue(PeaksProperty);
-        set => SetValue(PeaksProperty, value);
-    }
-
-    public MediaBrush Stroke
-    {
-        get => (MediaBrush)GetValue(StrokeProperty);
-        set => SetValue(StrokeProperty, value);
-    }
-
-    public MediaBrush? Fill
-    {
-        get => (MediaBrush?)GetValue(FillProperty);
-        set => SetValue(FillProperty, value);
-    }
-
-    public int MaxPoints
-    {
-        get => (int)GetValue(MaxPointsProperty);
-        set => SetValue(MaxPointsProperty, value);
-    }
-
-    public string AxisUnit
-    {
-        get => (string)GetValue(AxisUnitProperty);
-        set => SetValue(AxisUnitProperty, value);
-    }
-
-    public string AxisFormat
-    {
-        get => (string)GetValue(AxisFormatProperty);
-        set => SetValue(AxisFormatProperty, value);
-    }
-
-    public double Maximum
-    {
-        get => (double)GetValue(MaximumProperty);
-        set => SetValue(MaximumProperty, value);
-    }
-
-    public bool IsSigned
-    {
-        get => (bool)GetValue(IsSignedProperty);
-        set => SetValue(IsSignedProperty, value);
-    }
-
-    public bool SmoothLine
-    {
-        get => (bool)GetValue(SmoothLineProperty);
-        set => SetValue(SmoothLineProperty, value);
-    }
+    private Rect Plot => new(LeftPadding, TopPadding, Math.Max(2, ActualWidth - LeftPadding - RightAxisWidth), Math.Max(5, ActualHeight - TopPadding - BottomLabelHeight));
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -238,11 +97,14 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_dragStartX is not null)
-        {
-            _dragX = e.GetPosition(this).X;
-            InvalidateVisual();
-        }
+        _dragX = e.GetPosition(this).X;
+        DrawFront();
+    }
+
+    protected override void OnMouseLeave(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        DrawFront();
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
@@ -263,7 +125,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     {
         base.OnLostMouseCapture(e);
         _dragStartX = null;
-        InvalidateVisual();
+        DrawFront();
     }
 
     private GraphSelection? DragSelection() =>
@@ -273,490 +135,204 @@ public sealed class UsageDetailGraphControl : FrameworkElement
 
     public static GraphSelection SelectionBetween(double x1, double x2, double controlWidth, int maxPoints)
     {
-        double plotWidth = Math.Max(2, controlWidth - Layout.LeftPadding - Layout.RightAxisWidth);
+        double plotWidth = Math.Max(2, controlWidth - LeftPadding - RightAxisWidth);
         int last = Math.Max(2, maxPoints) - 1;
-        int Slot(double x) => (int)Math.Round(Math.Clamp((x - Layout.LeftPadding) / (plotWidth - 1), 0, 1) * last);
-        return new GraphSelection(Slot(Math.Min(x1, x2)), Slot(Math.Max(x1, x2)));
+        int SlotAt(double x) => (int)Math.Round(Math.Clamp((x - LeftPadding) / (plotWidth - 1), 0, 1) * last);
+        return new GraphSelection(SlotAt(Math.Min(x1, x2)), SlotAt(Math.Max(x1, x2)));
     }
 
-    private void DrawSelection(DrawingContext context, double plotWidth, double plotHeight)
+    protected override void OnRender(DrawingContext context)
     {
-        if ((_dragStartX is null ? Selection : DragSelection()) is not { } selection)
-        {
-            return;
-        }
-
-        int last = Math.Max(2, MaxPoints) - 1;
-        double left = Layout.LeftPadding + selection.First * (plotWidth - 1) / last;
-        double right = Layout.LeftPadding + selection.Last * (plotWidth - 1) / last;
-        MediaBrush fill = ResourceBrush("SelectionBrush", MediaColor.FromArgb(70, 74, 168, 255), 0.22);
-        context.DrawRectangle(fill, new MediaPen(Stroke, 1), new Rect(left, Layout.TopPadding, Math.Max(2, right - left), plotHeight));
-    }
-
-    protected override void OnRender(DrawingContext drawingContext)
-    {
-        base.OnRender(drawingContext);
-        var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
-        if (bounds.Width <= 1 || bounds.Height <= 1)
-        {
-            return;
-        }
-
-        if (SelectCommand is not null)
+        base.OnRender(context);
+        _runs = [];
+        if (ActualWidth > 1 && ActualHeight > 1)
         {
             // Empty areas take the mouse only when something is drawn there.
-            drawingContext.DrawRectangle(MediaBrushes.Transparent, null, bounds);
+            context.DrawRectangle(MediaBrushes.Transparent, null, new Rect(RenderSize));
+            _scale = Maximum > Minimum ? (Minimum, Maximum) : CalculateScale(Values, IsSigned);
+            DrawBack(context);
+            DrawBands(context);
+            DrawLines(context);
         }
 
-        double plotWidth = Math.Max(1, bounds.Width - Layout.LeftPadding - Layout.RightAxisWidth);
-        double plotHeight = Math.Max(1, bounds.Height - Layout.TopPadding - Layout.BottomLabelHeight);
-        double plotBottom = Layout.TopPadding + plotHeight;
+        DrawFront();
+    }
 
-        int maxPoints = Math.Max(2, MaxPoints);
-        double?[] raw = Values?.TakeLast(maxPoints).ToArray() ?? [];
-        int originalCount = Values?.Count() ?? raw.Length;
-        int firstVisibleIndex = Math.Max(0, originalCount - raw.Length);
-        GraphScale scale = Maximum > 0 ? new GraphScale(0, Maximum) : CalculateScale(raw, IsSigned);
-        double zeroY = MapValueToY(0, scale, Layout.TopPadding, plotHeight);
-        double?[] displayRaw = SmoothLine ? SmoothValues(raw) : raw;
+    private double X(double index) => Plot.Left + index * (Plot.Width - 1) / (Count - 1);
 
-        MediaBrush gridBrush = ResourceBrush("PanelBorder", MediaColor.FromArgb(62, 94, 101, 111), 0.7);
-        MediaBrush mutedBrush = ResourceBrush("MutedTextBrush", MediaColor.FromRgb(183, 188, 196));
-        MediaBrush textBrush = ResourceBrush("TextBrush", MediaColor.FromRgb(240, 244, 248));
-        MediaBrush tooltipBrush = ResourceBrush("TooltipBg", MediaColor.FromArgb(230, 25, 30, 36));
+    // A little room at the top, for lines at the end of the scale.
+    private double Y(double value) => Plot.Bottom - Math.Clamp((value - _scale.Minimum) / (_scale.Maximum - _scale.Minimum), 0, 1) * (Plot.Height - 4);
 
-        DrawGrid(drawingContext, Layout.LeftPadding, Layout.TopPadding, plotWidth, plotHeight, gridBrush);
-        DrawAxisLabels(drawingContext, Layout.LeftPadding + plotWidth + Layout.RightAxisLabelGap, Layout.TopPadding, plotHeight, scale, AxisUnit, AxisFormat, mutedBrush);
-        DrawTimeLabels(drawingContext, Layout.LeftPadding, plotWidth, plotBottom + Layout.TimeLabelTopGap, TimeLabels, mutedBrush);
-        DrawSelection(drawingContext, plotWidth, plotHeight);
+    private MediaBrush Resource(string key) => GraphCurve.Find(this, key);
 
-        var points = BuildPoints(displayRaw, firstVisibleIndex, maxPoints, scale, Layout.LeftPadding, Layout.TopPadding, plotWidth, plotHeight);
-
-        if (points.Count < 2)
+    private void DrawBack(DrawingContext context)
+    {
+        Rect plot = Plot;
+        MediaBrush grid = Resource("PanelBorder"), muted = Resource("MutedTextBrush");
+        var faint = new MediaPen(GraphCurve.Fade(grid, 0.55), 1);
+        const int rows = 4;
+        for (int i = 0; i <= rows; i++)
         {
-            var emptyPen = new MediaPen(gridBrush, 1);
-            drawingContext.DrawLine(emptyPen, new WindowsPoint(Layout.LeftPadding, zeroY), new WindowsPoint(Layout.LeftPadding + plotWidth, zeroY));
-            return;
-        }
-
-        MediaBrush? areaBrush = CreateAreaBrush(Fill, points, zeroY);
-        foreach (IReadOnlyList<(int Index, WindowsPoint Point, double Value)> run in SplitAtGaps(points))
-        {
-            DrawArea(drawingContext, run, zeroY, areaBrush);
-            DrawLine(drawingContext, run, Stroke);
-        }
-
-        if (OverlayValues?.TakeLast(maxPoints).ToArray() is { Length: > 0 } overlay)
-        {
-            var overlayPoints = BuildPoints(SmoothLine ? SmoothValues(overlay) : overlay, 0, maxPoints, scale, Layout.LeftPadding, Layout.TopPadding, plotWidth, plotHeight);
-            foreach (IReadOnlyList<(int Index, WindowsPoint Point, double Value)> run in SplitAtGaps(overlayPoints))
+            double y = Math.Round(plot.Top + i * plot.Height / rows) + 0.5;
+            if (i is > 0 and < rows)
             {
-                DrawLine(drawingContext, run, OverlayStroke);
+                context.DrawLine(faint, new WindowsPoint(plot.Left, y), new WindowsPoint(plot.Right, y));
+            }
+
+            double value = _scale.Maximum - (_scale.Maximum - _scale.Minimum) * i / rows;
+            context.DrawText(GraphCurve.Text(this, value.ToString(value >= 10 && AxisFormat == "N1" ? "N0" : AxisFormat) + AxisUnit, muted, 10), new WindowsPoint(plot.Right + 7, y - 7));
+        }
+
+        for (int i = 0; i < TimeLabels.Count; i++)
+        {
+            double x = plot.Left + i * plot.Width / (TimeLabels.Count - 1);
+            if (i > 0 && i < TimeLabels.Count - 1)
+            {
+                context.DrawLine(faint, new WindowsPoint(Math.Round(x) + 0.5, plot.Top), new WindowsPoint(Math.Round(x) + 0.5, plot.Bottom));
+            }
+
+            FormattedText label = GraphCurve.Text(this, TimeLabels[i], muted, 10);
+            context.DrawText(label, new WindowsPoint(i == 0 ? x : i == TimeLabels.Count - 1 ? x - label.Width : x - label.Width / 2, plot.Bottom + 8));
+        }
+
+        context.DrawRoundedRectangle(null, new MediaPen(grid, 1), new Rect(plot.Left + 0.5, plot.Top + 0.5, plot.Width, plot.Height), 3, 3);
+    }
+
+    private void DrawBands(DrawingContext context)
+    {
+        Rect plot = Plot;
+        foreach (GraphBand band in Slot > TimeSpan.Zero ? Bands.Where(band => band.Kind != GraphBandKind.Plan) : [])
+        {
+            double left = Math.Clamp(X((band.From - Start) / Slot - 0.5), plot.Left, plot.Right), right = Math.Clamp(X((band.To - Start) / Slot - 0.5), plot.Left, plot.Right);
+            if (right <= left)
+            {
+                continue;
+            }
+
+            if (band.Kind != GraphBandKind.Sleep)
+            {
+                string color = band.Kind switch { GraphBandKind.Charging => "GoodAccentBrush", GraphBandKind.Held => "GpuAccentBrush", _ => "BatteryAccentBrush" };
+                context.DrawRectangle(Resource(color), null, new Rect(left, plot.Bottom - StripHeight, right - left, StripHeight));
+                continue;
+            }
+
+            context.DrawRectangle(GraphCurve.Fade(Resource("MutedTextBrush"), 0.13), null, new Rect(left, plot.Top + 1, right - left, plot.Height - 1));
+            FormattedText text = GraphCurve.Text(this, "Sleep", Resource("MutedTextBrush"), 10);
+            if (text.Width + 8 < right - left)
+            {
+                context.DrawText(text, new WindowsPoint((left + right - text.Width) / 2, plot.Top + 5));
             }
         }
+    }
 
-        double slotWidth = plotWidth / maxPoints;
+    private void DrawLines(DrawingContext context)
+    {
+        double zero = Y(Math.Max(0, _scale.Minimum));
+        _runs = Runs(Values).ToArray();
+        MediaBrush area = GraphCurve.Area(Stroke);
+        foreach (IReadOnlyList<WindowsPoint> run in _runs)
+        {
+            context.DrawGeometry(area, null, GraphCurve.Build(run, zero));
+            context.DrawGeometry(null, new MediaPen(Stroke, 1.8) { LineJoin = PenLineJoin.Round }, GraphCurve.Build(run));
+        }
+
+        foreach (IReadOnlyList<WindowsPoint> run in Runs(OverlayValues ?? []))
+        {
+            context.DrawGeometry(null, new MediaPen(OverlayStroke, 1.8) { LineJoin = PenLineJoin.Round }, GraphCurve.Build(run));
+        }
+
+        double width = Plot.Width / Count;
         for (int i = 0; i < Marks.Count; i++)
         {
             if (Marks[i])
             {
-                drawingContext.DrawRectangle(ResourceBrush("TitleCloseHover", MediaColor.FromRgb(196, 43, 28)), null, new Rect(Layout.LeftPadding + i * slotWidth, plotBottom, Math.Max(2, slotWidth), 4));
+                context.DrawRectangle(Resource("TitleCloseHover"), null, new Rect(Plot.Left + i * width, Plot.Bottom, Math.Max(2, width), StripHeight));
             }
         }
 
-        DrawPeaks(drawingContext, points, new Rect(Layout.LeftPadding, Layout.TopPadding, plotWidth, plotHeight), textBrush, tooltipBrush);
+        DrawPeaks(context);
     }
 
-    private IEnumerable<IReadOnlyList<(int Index, WindowsPoint Point, double Value)>> SplitAtGaps(List<(int Index, WindowsPoint Point, double Value)> points)
+    // Unbroken parts. A single value between two gaps gets the width of its time, or nobody would see it.
+    private IEnumerable<IReadOnlyList<WindowsPoint>> Runs(IReadOnlyList<double?> values)
     {
-        int start = 0;
-        for (int i = 1; i <= points.Count; i++)
+        var run = new List<WindowsPoint>();
+        for (int i = 0; i <= Math.Min(values.Count, Count); i++)
         {
-            if (i == points.Count || (BreakAtGaps && points[i].Index != points[i - 1].Index + 1))
+            if (i < values.Count && i < Count && values[i] is { } value)
             {
-                yield return points.GetRange(start, i - start);
-                start = i;
+                run.Add(new WindowsPoint(X(i), Y(value)));
             }
-        }
-    }
-
-    private void DrawArea(DrawingContext context, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points, double baselineY, MediaBrush? fill)
-    {
-        if (fill is null)
-        {
-            return;
-        }
-
-        var geometry = new StreamGeometry();
-        using StreamGeometryContext stream = geometry.Open();
-        stream.BeginFigure(new WindowsPoint(points[0].Point.X, baselineY), true, true);
-        stream.LineTo(points[0].Point, true, false);
-        AppendLineSegments(stream, points);
-
-        stream.LineTo(new WindowsPoint(points[^1].Point.X, baselineY), true, false);
-        geometry.Freeze();
-        context.DrawGeometry(fill, null, geometry);
-    }
-
-    private MediaBrush? CreateAreaBrush(MediaBrush? fill, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points, double baselineY)
-    {
-        if (fill is null)
-        {
-            return null;
-        }
-
-        MediaColor color = ResolveBrushColor(fill, MediaColor.FromArgb(84, 245, 170, 45));
-        byte strongAlpha = color.A > 0 ? color.A : (byte)84;
-        if (!IsSigned)
-        {
-            strongAlpha = 119;
-        }
-
-        byte midAlpha = (byte)Math.Clamp(strongAlpha * 0.45, 0, 255);
-        byte weakAlpha = (byte)Math.Max(0, strongAlpha * 0.01);
-        double top = Math.Min(baselineY, points.Min(point => point.Point.Y));
-        double bottom = Math.Max(baselineY, points.Max(point => point.Point.Y));
-        if (Math.Abs(bottom - top) < 1)
-        {
-            bottom = top + 1;
-        }
-
-        double baselineOffset = Math.Clamp((baselineY - top) / (bottom - top), 0, 1);
-
-        var brush = new LinearGradientBrush
-        {
-            StartPoint = new WindowsPoint(0, top),
-            EndPoint = new WindowsPoint(0, bottom),
-            MappingMode = BrushMappingMode.Absolute
-        };
-
-        if (IsSigned)
-        {
-            brush.GradientStops.Add(new GradientStop(MediaColor.FromArgb(strongAlpha, color.R, color.G, color.B), 0));
-            brush.GradientStops.Add(new GradientStop(MediaColor.FromArgb(weakAlpha, color.R, color.G, color.B), baselineOffset));
-            brush.GradientStops.Add(new GradientStop(MediaColor.FromArgb(strongAlpha, color.R, color.G, color.B), 1));
-        }
-        else
-        {
-            brush.GradientStops.Add(new GradientStop(MediaColor.FromArgb(strongAlpha, color.R, color.G, color.B), 0));
-            brush.GradientStops.Add(new GradientStop(MediaColor.FromArgb(midAlpha, color.R, color.G, color.B), 0.45));
-            brush.GradientStops.Add(new GradientStop(MediaColor.FromArgb(weakAlpha, color.R, color.G, color.B), 1));
-        }
-
-        brush.Freeze();
-        return brush;
-    }
-
-    private static MediaColor ResolveBrushColor(MediaBrush brush, MediaColor fallback)
-    {
-        if (brush is SolidColorBrush solid)
-        {
-            return solid.Color;
-        }
-
-        if (brush is LinearGradientBrush gradient && gradient.GradientStops.Count > 0)
-        {
-            return gradient.GradientStops
-                .OrderByDescending(stop => stop.Color.A)
-                .First()
-                .Color;
-        }
-
-        return fallback;
-    }
-
-    private void DrawLine(DrawingContext context, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points, MediaBrush stroke)
-    {
-        var geometry = new StreamGeometry();
-        using StreamGeometryContext stream = geometry.Open();
-        stream.BeginFigure(points[0].Point, false, false);
-        AppendLineSegments(stream, points);
-
-        geometry.Freeze();
-        context.DrawGeometry(null, CreateCurvePen(stroke), geometry);
-    }
-
-    private void AppendLineSegments(StreamGeometryContext stream, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points)
-    {
-        if (!SmoothLine || points.Count < 4)
-        {
-            for (int i = 1; i < points.Count; i++)
+            else if (run.Count > 0 && (BreakAtGaps || i == Math.Min(values.Count, Count)))
             {
-                stream.LineTo(points[i].Point, true, false);
+                yield return run.Count > 1 ? run : [new(Math.Max(Plot.Left, run[0].X - 1.5), run[0].Y), new(run[0].X + 1.5, run[0].Y)];
+                run = [];
             }
-
-            return;
-        }
-
-        for (int i = 0; i < points.Count - 1; i++)
-        {
-            WindowsPoint p0 = i == 0 ? points[i].Point : points[i - 1].Point;
-            WindowsPoint p1 = points[i].Point;
-            WindowsPoint p2 = points[i + 1].Point;
-            WindowsPoint p3 = i + 2 < points.Count ? points[i + 2].Point : p2;
-
-            WindowsPoint control1 = new(p1.X + (p2.X - p0.X) / 6d, p1.Y + (p2.Y - p0.Y) / 6d);
-            WindowsPoint control2 = new(p2.X - (p3.X - p1.X) / 6d, p2.Y - (p3.Y - p1.Y) / 6d);
-            stream.BezierTo(control1, control2, p2, true, false);
         }
     }
 
-    private static double?[] SmoothValues(IReadOnlyList<double?> values)
+    private void DrawPeaks(DrawingContext context)
     {
-        if (values.Count < 4)
+        var used = new List<Rect>();
+        foreach (UsagePeakInfo peak in Peaks.OrderBy(peak => peak.Rank))
         {
-            return values.ToArray();
-        }
-
-        int[] weights = [1, 2, 4, 2, 1];
-        var smoothed = new double?[values.Count];
-        for (int i = 0; i < values.Count; i++)
-        {
-            if (!values[i].HasValue)
+            if (peak.Index >= Values.Count || Values[peak.Index] is not { } value)
             {
                 continue;
             }
 
-            double sum = 0;
-            int weightSum = 0;
-            for (int offset = -2; offset <= 2; offset++)
+            var point = new WindowsPoint(X(peak.Index), Y(value));
+            context.DrawEllipse(Resource("TooltipBg"), new MediaPen(Stroke, 1.4), point, 3.7, 3.7);
+            FormattedText text = GraphCurve.Text(this, peak.LabelText, Resource("TextBrush"), 9);
+            if (ChartLabels.Place(new System.Windows.Size(text.Width + 10, text.Height + 5), point, Plot, used, 8) is { } place)
             {
-                int index = i + offset;
-                if (index < 0 || index >= values.Count || values[index] is not { } value)
-                {
-                    continue;
-                }
-
-                int weight = weights[offset + 2];
-                sum += value * weight;
-                weightSum += weight;
+                used.Add(place);
+                context.DrawRoundedRectangle(Resource("TooltipBg"), new MediaPen(Stroke, 1), place, 4, 4);
+                context.DrawText(text, new WindowsPoint(place.X + 5, place.Y + 2));
             }
-
-            smoothed[i] = weightSum > 0 ? sum / weightSum : values[i];
-        }
-
-        return smoothed;
-    }
-
-    private void DrawPeaks(DrawingContext context, IReadOnlyList<(int Index, WindowsPoint Point, double Value)> points, Rect plot, MediaBrush textBrush, MediaBrush backgroundBrush)
-    {
-        Dictionary<int, WindowsPoint> pointsByIndex = points.ToDictionary(point => point.Index, point => point.Point);
-        var usedLabelRects = new List<Rect>();
-        foreach (UsagePeakInfo peak in (Peaks ?? []).OrderBy(p => p.Rank))
-        {
-            if (!pointsByIndex.TryGetValue(peak.Index, out WindowsPoint point))
-            {
-                continue;
-            }
-
-            context.DrawEllipse(backgroundBrush, new MediaPen(Stroke, 1.4), point, Layout.PeakMarkerRadius, Layout.PeakMarkerRadius);
-            DrawPeakLabel(context, peak.LabelText, point, plot, usedLabelRects, textBrush, backgroundBrush);
         }
     }
 
-    private void DrawPeakLabel(DrawingContext context, string text, WindowsPoint point, Rect plot, List<Rect> usedLabelRects, MediaBrush textBrush, MediaBrush backgroundBrush)
+    private void DrawFront()
     {
-        var formatted = new FormattedText(
-            text,
-            System.Globalization.CultureInfo.CurrentCulture,
-            System.Windows.FlowDirection.LeftToRight,
-            new Typeface("Segoe UI Semibold"),
-            Typography.PeakLabelSize,
-            textBrush,
-            1.0)
+        using DrawingContext context = _front.RenderOpen();
+        Rect plot = Plot;
+        if ((_dragStartX is null ? Selection : DragSelection()) is { } selection)
         {
-            MaxTextWidth = Math.Min(Layout.PeakLabelMaxWidth, Math.Max(Layout.PeakLabelMinWidth, plot.Width - Layout.PeakLabelMinWidth)),
-            Trimming = TextTrimming.CharacterEllipsis
-        };
+            context.DrawRectangle(GraphCurve.Fade(Resource("SelectionBrush"), 0.45), new MediaPen(Stroke, 1), new Rect(X(selection.First), plot.Top, Math.Max(2, X(selection.Last) - X(selection.First)), plot.Height));
+        }
 
-        var size = new System.Windows.Size(formatted.Width + Layout.PeakLabelHorizontalPadding, formatted.Height + Layout.PeakLabelVerticalPadding);
-        if (ChartLabels.Place(size, point, plot, usedLabelRects, Layout.PeakLabelGap) is not { } labelRect)
+        if (!IsMouseOver || _dragStartX is not null || _runs.Select(run => GraphCurve.HeightAt(run, _dragX)).FirstOrDefault(height => height is not null) is not { } height)
         {
             return;
         }
 
-        usedLabelRects.Add(labelRect);
-        context.DrawRoundedRectangle(backgroundBrush, new MediaPen(Stroke, 1), labelRect, 4, 4);
-        context.DrawText(formatted, new WindowsPoint(labelRect.X + 5, labelRect.Y + 2));
-    }
-
-    private static List<(int Index, WindowsPoint Point, double Value)> BuildPoints(
-        IReadOnlyList<double?> values,
-        int firstVisibleIndex,
-        int maxPoints,
-        GraphScale scale,
-        double left,
-        double top,
-        double width,
-        double height)
-    {
-        var points = new List<(int Index, WindowsPoint Point, double Value)>();
-        int slotCount = Math.Max(2, maxPoints);
-        int firstSlot = Math.Max(0, slotCount - values.Count);
-        for (int i = 0; i < values.Count; i++)
+        double value = _scale.Minimum + (plot.Bottom - height) / Math.Max(1, plot.Height - 4) * (_scale.Maximum - _scale.Minimum);
+        string label = value.ToString(AxisFormat) + AxisUnit;
+        if (Slot > TimeSpan.Zero)
         {
-            if (values[i] is not { } value)
-            {
-                continue;
-            }
-
-            value = Math.Clamp(value, scale.Minimum, scale.Maximum);
-            int slot = firstSlot + i;
-            double x = left + slot * (width - 1) / (slotCount - 1);
-            double y = MapValueToY(value, scale, top, height);
-            points.Add((firstVisibleIndex + i, new WindowsPoint(x, y), value));
+            DateTimeOffset at = (Start + Slot * ((_dragX - plot.Left) / (plot.Width - 1) * (Count - 1) + 0.5)).ToLocalTime();
+            string bands = string.Concat(Bands.Where(band => band.From <= at && band.To > at).Select(band => $"   {band.Text}"));
+            label += $"   {at.ToString(Slot < TimeSpan.FromMinutes(1) ? "HH:mm:ss" : Slot * Count > TimeSpan.FromDays(1) ? "ddd HH:mm" : "HH:mm")}{bands}";
         }
 
-        return points;
+        GraphCurve.DrawPoint(context, this, new WindowsPoint(_dragX, height), Stroke, label, plot);
     }
 
-    private static GraphScale CalculateScale(IEnumerable<double?> values, bool signed)
+    private static (double Minimum, double Maximum) CalculateScale(IReadOnlyList<double?> values, bool isSigned)
     {
-        double[] visible = values.Where(v => v.HasValue).Select(v => v!.Value).ToArray();
-        if (signed)
+        double highest = Math.Max(0, values.Max() ?? 0), lowest = isSigned ? Math.Min(0, values.Min() ?? 0) : 0;
+        double maximum = highest > 0.05 ? Round(Math.Clamp(highest * HeadroomMultiplier, isSigned ? 5 : 2, 100)) : 0;
+        double minimum = lowest < -0.05 ? -Round(Math.Clamp(-lowest * HeadroomMultiplier, 5, 100)) : 0;
+        return maximum - minimum < 1 ? (minimum, isSigned ? 10 : 2) : (minimum, maximum);
+
+        static double Round(double target)
         {
-            double positiveMaximum = visible.Where(value => value > 0).DefaultIfEmpty(0).Max();
-            double negativeMinimum = visible.Where(value => value < 0).DefaultIfEmpty(0).Min();
-            double signedMaximum = positiveMaximum > 0.05
-                ? RoundScaleMaximum(Math.Clamp(positiveMaximum * Layout.PeakLabelHeadroomMultiplier, 5, 100))
-                : 0;
-            double signedMinimum = negativeMinimum < -0.05
-                ? -RoundScaleMaximum(Math.Clamp(Math.Abs(negativeMinimum) * Layout.PeakLabelHeadroomMultiplier, 5, 100))
-                : 0;
-
-            if (Math.Abs(signedMaximum - signedMinimum) < 1)
-            {
-                signedMaximum = 10;
-            }
-
-            return new GraphScale(signedMinimum, signedMaximum);
-        }
-
-        double maximum = visible.Select(v => Math.Clamp(v, 0, 100)).DefaultIfEmpty(0).Max();
-        if (maximum <= 0.05)
-        {
-            return new GraphScale(0, 2);
-        }
-
-        return new GraphScale(0, RoundScaleMaximum(Math.Clamp(maximum * Layout.PeakLabelHeadroomMultiplier, 2, 100)));
-    }
-
-    private static double RoundScaleMaximum(double target)
-    {
-        double step = target switch
-        {
-            <= 12 => 1,
-            <= 20 => 2.5,
-            <= 60 => 2.5,
-            _ => 5
-        };
-
-        return Math.Clamp(Math.Ceiling(target / step) * step, 1, 100);
-    }
-
-    private static double MapValueToY(double value, GraphScale scale, double top, double height)
-    {
-        double range = scale.Maximum - scale.Minimum;
-        return top + height - Math.Clamp((value - scale.Minimum) / range, 0, 1) * (height - 4);
-    }
-
-    private static void DrawGrid(DrawingContext context, double left, double top, double width, double height, MediaBrush gridBrush)
-    {
-        var gridPen = new MediaPen(gridBrush, 1)
-        {
-            DashStyle = new DashStyle([4, 4], 0)
-        };
-        for (int i = 0; i <= 4; i++)
-        {
-            double y = top + i * height / 4d;
-            context.DrawLine(gridPen, new WindowsPoint(left, y), new WindowsPoint(left + width, y));
-        }
-
-        var axisPen = new MediaPen(gridBrush, 1);
-        context.DrawLine(axisPen, new WindowsPoint(left, top + height), new WindowsPoint(left + width, top + height));
-        context.DrawLine(axisPen, new WindowsPoint(left + width, top), new WindowsPoint(left + width, top + height));
-    }
-
-    private static void DrawAxisLabels(DrawingContext context, double x, double top, double height, GraphScale scale, string unit, string format, MediaBrush brush)
-    {
-        string[] labels =
-        [
-            FormatAxisValue(scale.Maximum, unit, format),
-            FormatAxisValue(scale.Minimum + (scale.Maximum - scale.Minimum) * 0.75, unit, format),
-            FormatAxisValue(scale.Minimum + (scale.Maximum - scale.Minimum) * 0.5, unit, format),
-            FormatAxisValue(scale.Minimum + (scale.Maximum - scale.Minimum) * 0.25, unit, format),
-            FormatAxisValue(scale.Minimum, unit, format)
-        ];
-        for (int i = 0; i < labels.Length; i++)
-        {
-            double y = top + i * height / 4d - 7;
-            if (i == labels.Length - 1)
-            {
-                y -= 1;
-            }
-
-            DrawText(context, labels[i], brush, x, y, "Segoe UI", Typography.AxisLabelSize);
+            double step = target <= 12 ? 1 : target <= 60 ? 2.5 : 5;
+            return Math.Clamp(Math.Ceiling(target / step) * step, 1, 100);
         }
     }
 
-    private static string FormatAxisValue(double value, string unit, string format)
-    {
-        string effectiveFormat = value >= 10 && format == "N1" ? "N0" : format;
-        return $"{value.ToString(effectiveFormat)}{unit}";
-    }
-
-    private static void DrawTimeLabels(DrawingContext context, double left, double width, double y, IReadOnlyList<string> labels, MediaBrush brush)
-    {
-        for (int i = 0; i < labels.Count; i++)
-        {
-            var formatted = CreateText(labels[i], brush, "Segoe UI", Typography.TimeLabelSize);
-            double x = left + i * width / (labels.Count - 1);
-            if (i == labels.Count - 1)
-            {
-                x -= formatted.Width;
-            }
-            else if (i > 0)
-            {
-                x -= formatted.Width / 2;
-            }
-
-            context.DrawText(formatted, new WindowsPoint(x, y));
-        }
-    }
-
-    private static void DrawText(DrawingContext context, string text, MediaBrush brush, double x, double y, string fontFamily, double size) =>
-        context.DrawText(CreateText(text, brush, fontFamily, size), new WindowsPoint(x, y));
-
-    private static FormattedText CreateText(string text, MediaBrush brush, string fontFamily, double size) =>
-        new(
-            text,
-            System.Globalization.CultureInfo.CurrentCulture,
-            System.Windows.FlowDirection.LeftToRight,
-            new Typeface(fontFamily),
-            size,
-            brush,
-            1.0);
-
-    private static MediaPen CreateCurvePen(MediaBrush stroke) =>
-        new(stroke, 2)
-        {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
-            LineJoin = PenLineJoin.Round
-        };
-
-    private MediaBrush ResourceBrush(string key, MediaColor fallback, double opacity = 1)
-    {
-        if (TryFindResource(key) is SolidColorBrush brush)
-        {
-            return opacity >= 0.999 ? brush : new SolidColorBrush(WithOpacity(brush.Color, opacity));
-        }
-
-        return new SolidColorBrush(WithOpacity(fallback, opacity));
-    }
-
-    private static MediaColor WithOpacity(MediaColor color, double opacity) =>
-        MediaColor.FromArgb((byte)Math.Clamp(opacity * 255, 0, 255), color.R, color.G, color.B);
-
-    private readonly record struct GraphScale(double Minimum, double Maximum);
+    private static DependencyProperty Register<T>(string name, T standard) =>
+        DependencyProperty.Register(name, typeof(T), typeof(UsageDetailGraphControl), new FrameworkPropertyMetadata(standard, FrameworkPropertyMetadataOptions.AffectsRender));
 }

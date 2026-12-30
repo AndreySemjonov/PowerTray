@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using MediaBrush = System.Windows.Media.Brush;
 using MediaBrushes = System.Windows.Media.Brushes;
 using MediaPen = System.Windows.Media.Pen;
@@ -15,7 +15,6 @@ public readonly record struct GraphPoint(DateTimeOffset Time, double? Value);
 public sealed class LiveGraphControl : FrameworkElement
 {
     private const int GridColumns = 12, SmallGridColumns = 6;
-    private const double HoverReach = 24;
     private const double PixelsPerPoint = 3;
     // Long enough to glide on when a reading comes late.
     private static readonly TimeSpan GlideTime = TimeSpan.FromSeconds(10);
@@ -35,10 +34,17 @@ public sealed class LiveGraphControl : FrameworkElement
     public static readonly DependencyProperty UnitProperty = Register(nameof(Unit), "%");
     public static readonly DependencyProperty FormatProperty = Register(nameof(Format), "N0");
     public static readonly DependencyProperty SavesPowerProperty = Register(nameof(SavesPower), false);
+    // The time of the right edge, for a graph that stands still. Without one it is now, and the graph glides on.
+    public static readonly DependencyProperty EndProperty = Register<DateTimeOffset?>(nameof(End), null);
 
     private readonly DrawingVisual _back = new();
     private readonly DrawingVisual _moving = new();
     private readonly DrawingVisual _front = new();
+    private readonly DrawingVisual _hover = new();
+    // The graph glides on below a mouse that rests, so the point has to follow the line.
+    private readonly DispatcherTimer _hoverTimer = new(DispatcherPriority.Render);
+    // The line as it was drawn last, before it moved.
+    private IReadOnlyList<IReadOnlyList<WindowsPoint>> _runs = [];
     private readonly TranslateTransform _glide = new();
     private DateTimeOffset _drawnAt;
     private TimeSpan _delay = ShortestDelay;
@@ -50,6 +56,8 @@ public sealed class LiveGraphControl : FrameworkElement
         AddVisualChild(_back);
         AddVisualChild(_moving);
         AddVisualChild(_front);
+        AddVisualChild(_hover);
+        _hoverTimer.Tick += (_, _) => DrawHover();
         IsVisibleChanged += (_, _) => Redraw();
     }
 
@@ -64,9 +72,11 @@ public sealed class LiveGraphControl : FrameworkElement
     public string Format { get => (string)GetValue(FormatProperty); set => SetValue(FormatProperty, value); }
     public bool SavesPower { get => (bool)GetValue(SavesPowerProperty); set => SetValue(SavesPowerProperty, value); }
 
-    protected override int VisualChildrenCount => 3;
+    public DateTimeOffset? End { get => (DateTimeOffset?)GetValue(EndProperty); set => SetValue(EndProperty, value); }
 
-    protected override Visual GetVisualChild(int index) => index switch { 0 => _back, 1 => _moving, _ => _front };
+    protected override int VisualChildrenCount => 4;
+
+    protected override Visual GetVisualChild(int index) => index switch { 0 => _back, 1 => _moving, 2 => _front, _ => _hover };
 
     // Transparent, so the mouse finds the empty parts too.
     protected override void OnRender(DrawingContext drawingContext) =>
@@ -81,13 +91,13 @@ public sealed class LiveGraphControl : FrameworkElement
     protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        DrawFront();
+        DrawHover();
     }
 
     protected override void OnMouseLeave(System.Windows.Input.MouseEventArgs e)
     {
         base.OnMouseLeave(e);
-        DrawFront();
+        DrawHover();
     }
 
     // More than the time between readings, because they do not come exactly on time.
@@ -118,6 +128,17 @@ public sealed class LiveGraphControl : FrameworkElement
         if (!IsVisible || ActualWidth < 2 || ActualHeight < 6 || Maximum <= Minimum)
         {
             _glide.BeginAnimation(TranslateTransform.XProperty, null);
+            _hoverTimer.Stop();
+            return;
+        }
+
+        if (End is { } end)
+        {
+            _glide.BeginAnimation(TranslateTransform.XProperty, null);
+            _moving.CacheMode = null;
+            (_drawnAt, _delay) = (end, TimeSpan.Zero);
+            DrawBack();
+            DrawMoving(PixelsPerSecond);
             return;
         }
 
@@ -143,12 +164,15 @@ public sealed class LiveGraphControl : FrameworkElement
         // Windows' "Animation effects" are off: the graph then moves once per reading.
         if (!SystemParameters.ClientAreaAnimation)
         {
+            DrawHover();
             return;
         }
 
         var glide = new DoubleAnimation(0, -speed * GlideTime.TotalSeconds, GlideTime);
         Timeline.SetDesiredFrameRate(glide, FramesPerSecond(speed * scale, SavesPower));
         _glide.BeginAnimation(TranslateTransform.XProperty, glide);
+        _hoverTimer.Interval = TimeSpan.FromSeconds(1d / FramesPerSecond(speed * scale, SavesPower));
+        DrawHover();
     }
 
     private double X(DateTimeOffset time) => ActualWidth + (time - _drawnAt + _delay).TotalSeconds * PixelsPerSecond;
@@ -164,7 +188,7 @@ public sealed class LiveGraphControl : FrameworkElement
             return;
         }
 
-        var faint = new MediaPen(Faint(grid), 1);
+        var faint = new MediaPen(GraphCurve.Fade(grid, 0.55), 1);
         for (int i = 1; i < 4; i++)
         {
             double y = Math.Round(bottom * i / 4) + 0.5;
@@ -182,22 +206,21 @@ public sealed class LiveGraphControl : FrameworkElement
         using DrawingContext context = _moving.RenderOpen();
         // Lines at whole steps of the clock, so they travel with the values.
         double step = Period.TotalSeconds / (IsLarge ? GridColumns : SmallGridColumns);
-        var faint = new MediaPen(Faint(Resource("PanelBorder")), 1);
+        var faint = new MediaPen(GraphCurve.Fade(Resource("PanelBorder"), 0.55), 1);
         double newest = (_drawnAt.UtcTicks / (double)TimeSpan.TicksPerSecond) + GlideTime.TotalSeconds;
-        double age = newest % step - GlideTime.TotalSeconds - _delay.TotalSeconds;
+        double age = End is null ? newest % step - GlideTime.TotalSeconds - _delay.TotalSeconds : step;
         for (double x = ActualWidth - age * speed; x > 0; x -= step * speed)
         {
             context.DrawLine(faint, new WindowsPoint(x, 1), new WindowsPoint(x, ActualHeight - 1));
         }
 
-        MediaBrush area = Stroke.Clone();
-        area.Opacity = 0.38;
-        area.Freeze();
+        MediaBrush area = GraphCurve.Area(Stroke);
         var pen = new MediaPen(Stroke, IsLarge ? 1.8 : 1.4) { LineJoin = PenLineJoin.Round };
-        foreach (List<WindowsPoint> run in Runs())
+        _runs = Runs().ToArray();
+        foreach (List<WindowsPoint> run in _runs)
         {
-            context.DrawGeometry(area, null, Curve(run, closed: true));
-            context.DrawGeometry(null, pen, Curve(run, closed: false));
+            context.DrawGeometry(area, null, GraphCurve.Build(run, ActualHeight - 1));
+            context.DrawGeometry(null, pen, GraphCurve.Build(run));
         }
     }
 
@@ -236,7 +259,7 @@ public sealed class LiveGraphControl : FrameworkElement
         GraphPoint? previous = null;
         TimeSpan step = Period / Math.Max(1, ActualWidth / PixelsPerPoint);
         // Thinned readings lie up to two steps apart.
-        TimeSpan longestGap = _delay * 4 + step * 2;
+        TimeSpan longestGap = End is null ? _delay * 4 + step * 2 : TimeSpan.MaxValue;
         foreach (GraphPoint point in Thin(Points, step))
         {
             if (point.Value is null || (previous is { } last && point.Time - last.Time > longestGap))
@@ -269,83 +292,45 @@ public sealed class LiveGraphControl : FrameworkElement
         }
     }
 
-    // Level at every reading, so the line never swings above or below what was measured.
-    private StreamGeometry Curve(List<WindowsPoint> points, bool closed)
-    {
-        var geometry = new StreamGeometry();
-        using (StreamGeometryContext context = geometry.Open())
-        {
-            double bottom = ActualHeight - 1;
-            context.BeginFigure(closed ? new WindowsPoint(points[0].X, bottom) : points[0], closed, closed);
-            if (closed)
-            {
-                context.LineTo(points[0], false, false);
-            }
-
-            for (int i = 1; i < points.Count; i++)
-            {
-                double middle = (points[i - 1].X + points[i].X) / 2;
-                context.BezierTo(new WindowsPoint(middle, points[i - 1].Y), new WindowsPoint(middle, points[i].Y), points[i], true, true);
-            }
-
-            if (closed)
-            {
-                context.LineTo(new WindowsPoint(points[^1].X, bottom), false, false);
-            }
-        }
-
-        geometry.Freeze();
-        return geometry;
-    }
-
-    // The scale, and the reading under the mouse.
     private void DrawFront()
     {
         using DrawingContext context = _front.RenderOpen();
-        if (!IsLarge || ActualHeight < 6)
+        if (!IsLarge)
         {
             return;
         }
 
-        FormattedText top = Text(Maximum.ToString("#,0.#") + Unit, "MutedTextBrush");
+        FormattedText top = GraphCurve.Text(this, Maximum.ToString("#,0.#") + Unit, Resource("MutedTextBrush"));
         context.DrawText(top, new WindowsPoint(ActualWidth - top.Width - 6, 4));
         string length = Period.TotalMinutes >= 1 ? $"{Period.TotalMinutes:N0} min" : $"{Period.TotalSeconds:N0} s";
-        context.DrawText(Text(length, "MutedTextBrush"), new WindowsPoint(6, ActualHeight - 18));
-        if (!IsMouseOver)
-        {
-            return;
-        }
-
-        double mouse = System.Windows.Input.Mouse.GetPosition(this).X;
-        double moved = SystemParameters.ClientAreaAnimation ? (_drawnAt - DateTimeOffset.Now).TotalSeconds * PixelsPerSecond : 0;
-        GraphPoint nearest = Points.Where(point => point.Value is not null && X(point.Time) + moved <= ActualWidth + 1).DefaultIfEmpty().MinBy(point => Math.Abs(X(point.Time) + moved - mouse));
-        double x = X(nearest.Time) + moved;
-        if (nearest.Value is not { } value || Math.Abs(x - mouse) > HoverReach)
-        {
-            return;
-        }
-
-        var dot = new WindowsPoint(x, Y(value));
-        context.DrawEllipse(Stroke, new MediaPen(Resource("TextBrush"), 1), dot, 4, 4);
-        FormattedText text = Text($"{value.ToString(Format)}{Unit}   {nearest.Time:HH:mm:ss}", "TextBrush");
-        double left = Math.Clamp(x + 10, 2, Math.Max(2, ActualWidth - text.Width - 14));
-        double y = Math.Clamp(dot.Y - 30, 2, Math.Max(2, ActualHeight - 24));
-        context.DrawRoundedRectangle(Resource("TooltipBg"), new MediaPen(Resource("PanelBorder"), 1), new Rect(left, y, text.Width + 12, 21), 4, 4);
-        context.DrawText(text, new WindowsPoint(left + 6, y + 3));
+        context.DrawText(GraphCurve.Text(this, length, Resource("MutedTextBrush")), new WindowsPoint(6, ActualHeight - 18));
     }
 
-    private FormattedText Text(string text, string brush) => new(text, CultureInfo.CurrentCulture, System.Windows.FlowDirection.LeftToRight,
-        new Typeface("Segoe UI"), 11, Resource(brush), VisualTreeHelper.GetDpi(this).PixelsPerDip);
-
-    private MediaBrush Resource(string key) => TryFindResource(key) as MediaBrush ?? MediaBrushes.Gray;
-
-    private static MediaBrush Faint(MediaBrush brush)
+    // The value and time of the line right where the mouse is.
+    private void DrawHover()
     {
-        MediaBrush faint = brush.Clone();
-        faint.Opacity = 0.55;
-        faint.Freeze();
-        return faint;
+        using DrawingContext context = _hover.RenderOpen();
+        _hoverTimer.IsEnabled = IsLarge && IsMouseOver && IsVisible && SystemParameters.ClientAreaAnimation;
+        if (!IsLarge || !IsMouseOver)
+        {
+            return;
+        }
+
+        double x = System.Windows.Input.Mouse.GetPosition(this).X;
+        // By the clock: right after a new reading, the transform still tells the place of the old drawing.
+        double moved = SystemParameters.ClientAreaAnimation ? Math.Min((DateTimeOffset.Now - _drawnAt).TotalSeconds, GlideTime.TotalSeconds) * PixelsPerSecond : 0;
+        double drawnX = x + moved;
+        if (_runs.Select(run => GraphCurve.HeightAt(run, drawnX)).FirstOrDefault(height => height is not null) is not { } height)
+        {
+            return;
+        }
+
+        double value = Maximum - (height - 2) / Math.Max(1, ActualHeight - 4) * (Maximum - Minimum);
+        DateTimeOffset time = _drawnAt - _delay + TimeSpan.FromSeconds((drawnX - ActualWidth) / PixelsPerSecond);
+        GraphCurve.DrawPoint(context, this, new WindowsPoint(x, height), Stroke, $"{value.ToString(Format)}{Unit}   {time:HH:mm:ss}", new Rect(RenderSize));
     }
+
+    private MediaBrush Resource(string key) => GraphCurve.Find(this, key);
 
     private static DependencyProperty Register<T>(string name, T standard) =>
         DependencyProperty.Register(name, typeof(T), typeof(LiveGraphControl), new PropertyMetadata(standard, (graph, _) => ((LiveGraphControl)graph).QueueRedraw()));
@@ -361,7 +346,7 @@ public sealed class LiveGraphControl : FrameworkElement
         }
 
         _isQueued = true;
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
         {
             _isQueued = false;
             Redraw();

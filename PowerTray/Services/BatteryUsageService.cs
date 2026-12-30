@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using PowerTray.Models;
 
@@ -11,7 +10,7 @@ public sealed record BatteryDay(DateOnly Date, double WattHours, double Percent,
 public sealed class BatteryUsageService
 {
     public const int RetentionDays = 7;
-    private const int BucketCount = 96;
+    private const int BucketsPerDay = 96;
     private const int KeptDays = 365;
     private const int FullChargePercentThreshold = 99;
     private const double ChargeInferenceMinimumPercent = 1;
@@ -32,7 +31,6 @@ public sealed class BatteryUsageService
     private DateOnly _daysFinishedOn;
     private bool _loaded;
     private DateTimeOffset _lastSave = DateTimeOffset.MinValue;
-    private DateTimeOffset? _lastRecordTime;
     private bool _recordingPaused;
     private readonly object _sync = new();
 
@@ -44,32 +42,31 @@ public sealed class BatteryUsageService
         _daysFile = new JsonLinesFile<BatteryDay>(Path.Combine(dataFolder, "battery-days.jsonl"), JsonOptions);
     }
 
-    public BatteryUsageSnapshot Record(BatteryStatus battery, DateTime selectedDate, WindowsPowerMode? powerMode)
+    public void Record(BatteryStatus battery, WindowsPowerMode? powerMode)
     {
         lock (_sync)
         {
             EnsureLoaded();
             DateTimeOffset now = DateTimeOffset.Now;
-
-            if (_state.SessionStart == default)
-            {
-                _state.SessionStart = now;
-            }
-
-            AddActivityTime(now);
             FinishDays(now);
             AddOrUpdateSample(now, battery, powerMode);
             SaveIfNeeded(now, force: false);
-            return BuildSnapshot(selectedDate.Date, now);
         }
     }
 
-    public BatteryUsageSnapshot GetSnapshot(DateTime selectedDate)
+    public BatteryUsageSnapshot GetSnapshot(DateTime firstDay, int days = 1)
     {
         lock (_sync)
         {
             EnsureLoaded();
-            return BuildSnapshot(selectedDate.Date, DateTimeOffset.Now);
+            DateTimeOffset now = DateTimeOffset.Now;
+            return new BatteryUsageSnapshot
+            {
+                SinceFullChargeText = BuildSinceFullChargeText(now),
+                Buckets = Enumerable.Range(0, days).SelectMany(day => BuildBuckets(firstDay.Date.AddDays(day), now)).ToArray(),
+                Days = [.. _days, SumDay(LocalDate(now))],
+                FullWattHours = _state.LastFullChargeCapacityMilliWattHours / 1000
+            };
         }
     }
 
@@ -86,7 +83,6 @@ public sealed class BatteryUsageService
     {
         lock (_sync)
         {
-            _lastRecordTime = null;
             _recordingPaused = true;
         }
     }
@@ -194,32 +190,6 @@ public sealed class BatteryUsageService
         return new BatteryDay(date, percent / 100 * (_state.LastFullChargeCapacityMilliWattHours ?? 0) / 1000, percent, Math.Round(minutes, 1));
     }
 
-    private void AddActivityTime(DateTimeOffset now)
-    {
-        if (_lastRecordTime is not { } lastRecordTime)
-        {
-            _lastRecordTime = now;
-            return;
-        }
-
-        double elapsedSeconds = Math.Clamp((now - lastRecordTime).TotalSeconds, 0, 300);
-        if (elapsedSeconds <= 0)
-        {
-            return;
-        }
-
-        if (GetIdleTime() < TimeSpan.FromMinutes(2))
-        {
-            _state.ActiveSeconds += elapsedSeconds;
-        }
-        else
-        {
-            _state.IdleSeconds += elapsedSeconds;
-        }
-
-        _lastRecordTime = now;
-    }
-
     private void AddOrUpdateSample(DateTimeOffset now, BatteryStatus battery, WindowsPowerMode? powerMode)
     {
         _state.LastFullChargeCapacityMilliWattHours = battery.BatteryHealth.FullChargeCapacityMilliWattHours
@@ -255,26 +225,6 @@ public sealed class BatteryUsageService
         _state.Samples.RemoveAll(s => s.Timestamp < cutoff);
     }
 
-    private BatteryUsageSnapshot BuildSnapshot(DateTime selectedDate, DateTimeOffset now)
-    {
-        IReadOnlyList<BatteryUsageBucket> buckets = BuildBuckets(selectedDate, now);
-        TimeSpan age = _state.SessionStart == default ? TimeSpan.Zero : now - _state.SessionStart;
-        return new BatteryUsageSnapshot
-        {
-            Title = "Battery usage (24h)",
-            Date = selectedDate,
-            SessionText = FormatDuration(age),
-            ActiveText = FormatDuration(TimeSpan.FromSeconds(_state.ActiveSeconds)),
-            IdleText = FormatDuration(TimeSpan.FromSeconds(_state.IdleSeconds)),
-            EstimatedDrainText = FormatMilliWattHours(EstimateDrainMilliWattHours()),
-            SleepDrainText = BuildSleepDrainText(buckets),
-            ChargeBehaviorText = BuildChargeBehaviorText(buckets),
-            SinceFullChargeText = BuildSinceFullChargeText(selectedDate, now),
-            Buckets = buckets,
-            Days = [.. _days, SumDay(LocalDate(now))]
-        };
-    }
-
     private IReadOnlyList<BatteryUsageBucket> BuildBuckets(DateTime selectedDate, DateTimeOffset now)
     {
         DateTime day = DateTime.SpecifyKind(selectedDate.Date, DateTimeKind.Unspecified);
@@ -286,9 +236,9 @@ public sealed class BatteryUsageService
             .Where(s => s.Timestamp >= dayStart && s.Timestamp < dayEnd)
             .ToArray();
 
-        var buckets = new List<BatteryUsageBucket>(BucketCount);
+        var buckets = new List<BatteryUsageBucket>(BucketsPerDay);
         int sampleIndex = 0;
-        for (int i = 0; i < BucketCount; i++)
+        for (int i = 0; i < BucketsPerDay; i++)
         {
             DateTimeOffset bucketStart = dayStart + TimeSpan.FromTicks(BucketSize.Ticks * i);
             DateTimeOffset bucketEnd = bucketStart + BucketSize;
@@ -321,7 +271,6 @@ public sealed class BatteryUsageService
             double wattsSum = 0;
             bool positiveWatts = false;
             bool powerSave = false;
-            bool critical = false;
             var powerModeCounts = new Dictionary<WindowsPowerMode, int>();
             for (int sampleOffset = bucketStartIndex; sampleOffset < bucketEndIndex; sampleOffset++)
             {
@@ -339,7 +288,6 @@ public sealed class BatteryUsageService
                 }
 
                 powerSave |= sample.IsPowerSave;
-                critical |= sample.IsCritical || sample.BatteryPercent <= 10;
                 if (sample.PowerMode.HasValue)
                 {
                     powerModeCounts[sample.PowerMode.Value] = powerModeCounts.GetValueOrDefault(sample.PowerMode.Value) + 1;
@@ -370,15 +318,12 @@ public sealed class BatteryUsageService
             buckets.Add(new BatteryUsageBucket
             {
                 Start = bucketStart,
-                End = bucketEnd,
-                Label = BuildBucketLabel(i, bucketStart),
+                End = bucketStart < now && now < bucketEnd ? now : bucketEnd,
                 BatteryPercent = percent,
                 AverageWatts = averageWatts,
                 IsPluggedIn = pluggedIn || kind is BatteryUsageBucketKind.InferredCharge or BatteryUsageBucketKind.ChargeHold,
                 IsCharging = charging,
                 IsPowerSave = powerSave,
-                IsCritical = critical,
-                IsCurrent = now >= bucketStart && now < bucketEnd,
                 HasData = hasData,
                 Kind = kind,
                 PowerMode = powerMode
@@ -527,9 +472,6 @@ public sealed class BatteryUsageService
 
             SettingsService.WriteAllTextAtomic(_historyPath, JsonSerializer.Serialize(new BatteryUsageState
             {
-                SessionStart = _state.SessionStart,
-                ActiveSeconds = _state.ActiveSeconds,
-                IdleSeconds = _state.IdleSeconds,
                 LastFullChargeCapacityMilliWattHours = _state.LastFullChargeCapacityMilliWattHours
             }, JsonOptions));
             _lastSave = now;
@@ -538,16 +480,6 @@ public sealed class BatteryUsageService
         {
             LogService.FeatureError(LogFeature.BatteryUsage, ex, "Failed to save battery usage history.");
         }
-    }
-
-    private static string BuildBucketLabel(int bucketIndex, DateTimeOffset bucketStart)
-    {
-        if (bucketIndex == BucketCount - 1)
-        {
-            return "24";
-        }
-
-        return bucketStart.Hour % 2 == 0 && bucketStart.Minute == 0 ? bucketStart.ToString("HH") : string.Empty;
     }
 
     private static string FormatDuration(TimeSpan duration)
@@ -560,64 +492,9 @@ public sealed class BatteryUsageService
         return $"{Math.Max(0, (int)Math.Round(duration.TotalMinutes))}m";
     }
 
-    private static string BuildSleepDrainText(IReadOnlyList<BatteryUsageBucket> buckets)
+    private string BuildSinceFullChargeText(DateTimeOffset now)
     {
-        TimeSpan duration = TimeSpan.Zero;
-        double drain = 0;
-        foreach ((int start, int end) in BucketRanges(buckets, b => b.Kind == BatteryUsageBucketKind.Sleep))
-        {
-            BatteryUsageBucket first = buckets[start];
-            BatteryUsageBucket last = buckets[end - 1];
-            duration += SumDuration(buckets, start, end);
-            drain += Math.Max(0, first.BatteryPercent - last.BatteryPercent);
-        }
-
-        if (duration < TimeSpan.FromMinutes(1))
-        {
-            return "Sleep: none";
-        }
-
-        double rate = duration.TotalHours > 0 ? drain / duration.TotalHours : 0;
-        return $"Sleep: {FormatDuration(duration)} · -{drain:N0}% · {rate:N1}%/h";
-    }
-
-    private static string BuildChargeBehaviorText(IReadOnlyList<BatteryUsageBucket> buckets)
-    {
-        TimeSpan onBattery = SumDuration(buckets, b => b.HasData && !b.IsPluggedIn);
-        TimeSpan charging = SumDuration(buckets, b => b.IsCharging);
-        TimeSpan hold = SumDuration(buckets, b => b.Kind == BatteryUsageBucketKind.ChargeHold);
-        TimeSpan sleep = SumDuration(buckets, b => b.Kind == BatteryUsageBucketKind.Sleep);
-        TimeSpan missing = SumDuration(buckets, b => b.Kind is BatteryUsageBucketKind.Missing or BatteryUsageBucketKind.NoData);
-
-        var parts = new List<string>();
-        AddDurationPart(parts, "Battery", onBattery);
-        AddDurationPart(parts, "Charge", charging);
-        AddDurationPart(parts, "Hold", hold);
-        AddDurationPart(parts, "Sleep", sleep);
-        AddDurationPart(parts, "Missing", missing);
-        return parts.Count > 0 ? string.Join(" · ", parts) : "Usage: collecting";
-    }
-
-    private static void AddDurationPart(List<string> parts, string label, TimeSpan duration)
-    {
-        if (duration >= TimeSpan.FromMinutes(1))
-        {
-            parts.Add($"{label} {FormatDuration(duration)}");
-        }
-    }
-
-    private string BuildSinceFullChargeText(DateTime selectedDate, DateTimeOffset now)
-    {
-        DateTime day = DateTime.SpecifyKind(selectedDate.Date, DateTimeKind.Unspecified);
-        DateTimeOffset dayStart = new(day, TimeZoneInfo.Local.GetUtcOffset(day));
-        DateTimeOffset effectiveEnd = selectedDate.Date == DateTime.Today
-            ? now
-            : dayStart.AddDays(1);
-
-        BatteryUsageSample[] samples = _state.Samples
-            .Where(sample => sample.Timestamp <= effectiveEnd)
-            .OrderBy(sample => sample.Timestamp)
-            .ToArray();
+        BatteryUsageSample[] samples = _state.Samples.OrderBy(sample => sample.Timestamp).ToArray();
         int fullChargeIndex = Array.FindLastIndex(
             samples,
             sample => sample.BatteryPercent >= FullChargePercentThreshold && sample.IsPluggedIn);
@@ -630,18 +507,18 @@ public sealed class BatteryUsageService
 
         if (fullChargeIndex < 0)
         {
-            return "Since full: not available";
+            return string.Empty;
         }
 
         DateTimeOffset fullChargeTime = samples[fullChargeIndex].Timestamp;
-        TimeSpan onBattery = SumOnBatteryDuration(samples, fullChargeIndex, effectiveEnd);
-        string suffix = fullChargeTime.Date == effectiveEnd.Date
+        TimeSpan onBattery = SumOnBatteryDuration(samples, fullChargeIndex, now);
+        string suffix = fullChargeTime.Date == now.Date
             ? fullChargeTime.ToString("HH:mm")
             : fullChargeTime.ToString("MMM d HH:mm");
-        return $"Since full: {FormatDuration(onBattery)} on battery (from {suffix})";
+        return $"{FormatDuration(onBattery)} on battery, from {suffix}";
     }
 
-    private static TimeSpan SumOnBatteryDuration(IReadOnlyList<BatteryUsageSample> samples, int startIndex, DateTimeOffset effectiveEnd)
+    private static TimeSpan SumOnBatteryDuration(IReadOnlyList<BatteryUsageSample> samples, int startIndex, DateTimeOffset now)
     {
         long ticks = 0;
         for (int i = startIndex + 1; i < samples.Count; i++)
@@ -655,132 +532,21 @@ public sealed class BatteryUsageService
 
             if (!samples[i - 1].IsPluggedIn)
             {
-                ticks += Math.Min(intervalEnd.Ticks, effectiveEnd.Ticks) - intervalStart.Ticks;
+                ticks += Math.Min(intervalEnd.Ticks, now.Ticks) - intervalStart.Ticks;
             }
         }
 
         BatteryUsageSample? last = samples.Count > startIndex ? samples[^1] : null;
-        if (last is not null && !last.IsPluggedIn && effectiveEnd > last.Timestamp && effectiveEnd.Date == DateTime.Today)
+        if (last is not null && !last.IsPluggedIn && now > last.Timestamp)
         {
-            ticks += effectiveEnd.Ticks - last.Timestamp.Ticks;
+            ticks += now.Ticks - last.Timestamp.Ticks;
         }
 
         return TimeSpan.FromTicks(Math.Max(0, ticks));
     }
 
-    private static TimeSpan SumDuration(IReadOnlyList<BatteryUsageBucket> buckets, Func<BatteryUsageBucket, bool> predicate)
-    {
-        long ticks = buckets
-            .Where(predicate)
-            .Sum(bucket => Math.Max(0, (bucket.End - bucket.Start).Ticks));
-        return TimeSpan.FromTicks(ticks);
-    }
-
-    private static TimeSpan SumDuration(IReadOnlyList<BatteryUsageBucket> buckets, int start, int end)
-    {
-        long ticks = 0;
-        for (int i = start; i < end; i++)
-        {
-            ticks += Math.Max(0, (buckets[i].End - buckets[i].Start).Ticks);
-        }
-
-        return TimeSpan.FromTicks(ticks);
-    }
-
-    private static IEnumerable<(int Start, int End)> BucketRanges(IReadOnlyList<BatteryUsageBucket> buckets, Func<BatteryUsageBucket, bool> predicate)
-    {
-        bool inRange = false;
-        int start = 0;
-        for (int i = 0; i <= buckets.Count; i++)
-        {
-            bool active = i < buckets.Count && predicate(buckets[i]);
-            if (active && !inRange)
-            {
-                start = i;
-                inRange = true;
-            }
-            else if (!active && inRange)
-            {
-                inRange = false;
-                yield return (start, i);
-            }
-        }
-    }
-
-    private double EstimateDrainMilliWattHours()
-    {
-        DateTimeOffset cutoff = DateTimeOffset.Now.AddDays(-1);
-        BatteryUsageSample[] samples = _state.Samples
-            .Where(s => s.Timestamp >= cutoff)
-            .OrderBy(s => s.Timestamp)
-            .ToArray();
-        if (samples.Length < 2)
-        {
-            return 0;
-        }
-
-        double total = 0;
-        for (int i = 1; i < samples.Length; i++)
-        {
-            if (samples[i - 1].BatteryWatts is not { } previousWatts || samples[i].BatteryWatts is not { } currentWatts)
-            {
-                continue;
-            }
-
-            double averageWatts = (previousWatts + currentWatts) / 2d;
-            if (averageWatts >= -0.05)
-            {
-                continue;
-            }
-
-            double hours = Math.Clamp((samples[i].Timestamp - samples[i - 1].Timestamp).TotalHours, 0, 5d / 60d);
-            total += Math.Abs(averageWatts) * hours * 1000d;
-        }
-
-        return total;
-    }
-
-    private static string FormatMilliWattHours(double value)
-    {
-        if (value >= 1000)
-        {
-            return $"{value / 1000d:N1} Wh";
-        }
-
-        return $"{value:N1} mWh";
-    }
-
-    private static TimeSpan GetIdleTime()
-    {
-        var info = new LastInputInfo { CbSize = (uint)Marshal.SizeOf<LastInputInfo>() };
-        if (!GetLastInputInfo(ref info))
-        {
-            return TimeSpan.Zero;
-        }
-
-        uint tickCount = GetTickCount();
-        uint idleMilliseconds = tickCount - info.DwTime;
-        return TimeSpan.FromMilliseconds(idleMilliseconds);
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool GetLastInputInfo(ref LastInputInfo plii);
-
-    [DllImport("kernel32.dll")]
-    private static extern uint GetTickCount();
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LastInputInfo
-    {
-        public uint CbSize;
-        public uint DwTime;
-    }
-
     private sealed class BatteryUsageState
     {
-        public DateTimeOffset SessionStart { get; set; }
-        public double ActiveSeconds { get; set; }
-        public double IdleSeconds { get; set; }
         public double? LastFullChargeCapacityMilliWattHours { get; set; }
         public List<BatteryUsageSample> Samples { get; set; } = [];
     }

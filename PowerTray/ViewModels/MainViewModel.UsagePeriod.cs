@@ -93,6 +93,7 @@ public sealed partial class MainViewModel
         }
     }
 
+    // Ranks the apps by battery use as well.
     public bool UsageOnBatteryOnly
     {
         get => _usageOnBatteryOnly;
@@ -100,6 +101,7 @@ public sealed partial class MainViewModel
         {
             if (SetProperty(ref _usageOnBatteryOnly, value))
             {
+                UsageTable.Sort = value ? AppColumn.Battery : ColumnOf(SelectedUsageGraph);
                 RefreshUsagePeriod();
             }
         }
@@ -462,87 +464,43 @@ public sealed partial class MainViewModel
         }
     }
 
-    public ObservableCollection<RowItem<AppUsageRow>> UsageApps { get; } = [];
-    public ObservableCollection<RowItem<AppUsageRow>> UsageGpuApps { get; } = [];
-    public IReadOnlyList<double?>? UsageAppValues { get; private set; }
-    // What the graph above the lists shows, by the names of the Live cards.
-    public IReadOnlyList<string> UsageGraphs { get; } = [CpuCard, TemperatureCard, MemoryCard, GpuCard, DiskCard, NetworkCard];
+    public AppTable UsageTable => field ??= new AppTable(SelectUsageAppCommand, () => RefreshUsagePeriod());
+    public ObservableCollection<RowItem<LiveCard>> UsageCards { get; } = [];
+    public TimeGraph? UsageGraph { get; private set; }
+    public IReadOnlyList<LiveFact> UsageFacts { get; private set; } = [];
 
+    public RowItem<LiveCard>? SelectedUsageCard
+    {
+        get => UsageCards.FirstOrDefault(item => item.Row.Kind == SelectedUsageGraph) ?? UsageCards.FirstOrDefault();
+        set => SelectedUsageGraph = value?.Row.Kind ?? SelectedUsageGraph;
+    }
+
+    // What the large graph shows, by the names of the cards.
     public string SelectedUsageGraph
     {
         get => _selectedUsageGraph;
         set
         {
-            if (value is null || !SetProperty(ref _selectedUsageGraph, value))
+            if (value != _selectedUsageGraph)
             {
-                return;
+                _selectedUsageGraph = value;
+                UsageTable.Sort = UsageOnBatteryOnly ? AppColumn.Battery : ColumnOf(value);
+                RefreshUsagePeriod();
             }
-
-            if (IsCpuGraph ? IsGpuView : IsAppsView)
-            {
-                SelectedUsageView = IsCpuGraph ? 0 : 1;
-            }
-
-            OnPropertyChanged(nameof(SecondUsageViewText));
-            OnPropertyChanged(nameof(IsUsageFilterVisible));
-
-            RefreshUsagePeriod();
         }
     }
 
-    // CPU work is what heats the CPU, so both have the same list.
-    private bool IsCpuGraph => SelectedUsageGraph is CpuCard or TemperatureCard;
-    // GPU, memory, disk or network: the list by what the graph shows.
-    public string SecondUsageViewText => IsCpuGraph ? GpuCard : SelectedUsageGraph;
-    private bool IsSpeedGraph => SelectedUsageGraph is DiskCard or NetworkCard;
-    public IReadOnlyList<double?> UsageGraphValues { get; private set; } = [];
-    public IReadOnlyList<UsagePeakInfo> UsageGraphPeaks { get; private set; } = [];
-    // Where the CPU slowed itself down because of the heat.
-    public IReadOnlyList<bool> UsageGraphMarks { get; private set; } = [];
-    private TimeSpan _usageSlowedTime;
-    // Percent find their own scale.
-    public double UsageGraphMaximum { get; private set; } = double.NaN;
-    public IReadOnlyList<string> UsageTimeLabels { get; private set; } = [];
-    public GraphSelection? UsageSelection { get; private set; }
-    public int UsageSlotCount => (int)(SelectedUsagePeriod.Length / SelectedUsagePeriod.Slot);
-    public string UsageStatsText
+    // The column of the apps that belongs to a card. CPU work is what heats the CPU.
+    private static AppColumn ColumnOf(string kind) => kind switch
     {
-        get
-        {
-            double[] known = UsageGraphValues.OfType<double>().ToArray();
-            if (known.Length == 0)
-            {
-                return SelectedUsageGraph is TemperatureCard or MemoryCard ? "Nothing recorded here. Recording it began with version 0.24.0." : "Nothing recorded here yet";
-            }
-
-            double? now = SelectedUsageGraph switch
-            {
-                GpuCard => GpuUsagePercent,
-                TemperatureCard => CpuTemperatureCelsius,
-                MemoryCard => Memory.UsedPercent,
-                DiskCard => _diskAndNetwork.Disk?.Total,
-                NetworkCard => _diskAndNetwork.Network?.Total,
-                _ => CpuUsagePercent
-            };
-            return string.Join("  |  ",
-                $"Now {(now is { } value ? Format(value) : "--")}",
-                $"Average {Format(known.Average())}",
-                $"Highest {Format(known.Max())}",
-                SelectedUsageGraph == TemperatureCard ? $"Slowed itself down: {(_usageSlowedTime > TimeSpan.Zero ? AppUsageRow.FormatDuration(_usageSlowedTime) : "no")}"
-                : IsSpeedGraph ? $"Together about {AppUsageHistoryService.FormatMegabytes(known.Sum() * SelectedUsagePeriod.Slot.TotalSeconds)}" : $"Above 50%: {AppUsageRow.FormatDuration(known.Count(percent => percent > 50) * SelectedUsagePeriod.Slot)}",
-                $"Recorded: {AppUsageRow.FormatDuration(known.Length * SelectedUsagePeriod.Slot)}");
-
-            string Format(double number) => IsSpeedGraph ? $"{number:#,0.0#} MB/s" : SelectedUsageGraph == TemperatureCard ? $"{number:N0} °C" : $"{number:N0}%";
-        }
-    }
-
-    public string UsageGpuEmptyText => UsageGpuApps.Count > 0 ? string.Empty : SelectedUsageGraph switch
-    {
-        DiskCard => "No disk use by apps recorded here. Recording it began with version 0.23.0.",
-        NetworkCard => _networkUse is null ? "Asking Windows, this takes a few seconds..." : "Windows counted no network use here.",
-        MemoryCard => "No memory use by apps recorded here. Recording it began with version 0.24.0.",
-        _ => "No GPU use by apps recorded here."
+        BatteryCard or WattsCard => AppColumn.Battery,
+        MemoryCard => AppColumn.Memory,
+        GpuCard => AppColumn.Gpu,
+        DiskCard => AppColumn.Disk,
+        NetworkCard => AppColumn.Network,
+        _ => AppColumn.Cpu
     };
+
     public string UsageExtraTimeText { get; private set; } = string.Empty;
     public string UsageRangeText { get; private set; } = string.Empty;
     public string UsageSummaryText { get; private set; } = string.Empty;
@@ -569,49 +527,36 @@ public sealed partial class MainViewModel
         // The peaks of the graph name the script, the lists the terminal it was started in.
         IReadOnlyList<UsageSlice> slices = Grouped(allSlices);
 
-        SensorSample?[] slots = AppUsageHistoryService.BuildSlots(allSlices, _usageStart, slot, UsageSlotCount);
-        Func<SensorSample, double?> valueOf = SelectedUsageGraph switch
-        {
-            GpuCard => sample => sample.GpuUsagePercent,
-            TemperatureCard => sample => sample.CpuTemperatureCelsius,
-            MemoryCard => sample => sample.MemoryPercent,
-            DiskCard => sample => sample.DiskSpeed,
-            NetworkCard => sample => sample.NetworkSpeed,
-            _ => sample => sample.CpuUsagePercent
-        };
-        UsageGraphValues = slots.Select(sample => sample is null ? null : valueOf(sample)).ToArray();
-        UsageGraphMaximum = IsSpeedGraph ? ScaleFor(UsageGraphValues, SpeedScales) : SelectedUsageGraph == TemperatureCard ? ScaleFor(UsageGraphValues, TemperatureScales) : SelectedUsageGraph == MemoryCard ? 100 : double.NaN;
-        UsageGraphMarks = SelectedUsageGraph == TemperatureCard ? slots.Select(sample => sample?.IsCpuSlowedByHeat == true).ToArray() : [];
-        // For memory, disk and network the busiest app of that time is not known.
-        UsageGraphPeaks = SelectedUsageGraph == TemperatureCard ? BuildUsagePeaks(slots, valueOf, sample => sample.TopCpuProcessName, double.MaxValue, unit: " °C")
-            : SelectedUsageGraph == MemoryCard ? BuildUsagePeaks(slots, valueOf, null)
-            : IsSpeedGraph ? BuildUsagePeaks(slots, valueOf, null, double.MaxValue, "#,0.0#", " MB/s")
-            : BuildUsagePeaks(slots, valueOf, SelectedUsageGraph == GpuCard ? sample => sample.TopGpuProcessName : sample => sample.TopCpuProcessName);
-        UsageTimeLabels = SelectedUsagePeriod.Length <= AppUsageHistoryService.RecentPeriod
+        int count = (int)(SelectedUsagePeriod.Length / slot);
+        SensorSample?[] slots = AppUsageHistoryService.BuildSlots(allSlices, _usageStart, slot, count);
+        IReadOnlyList<string> timeLabels = SelectedUsagePeriod.Length <= AppUsageHistoryService.RecentPeriod
             ? ["10m", "8m", "6m", "4m", "2m", "Now"]
-            : SelectedUsagePeriod.Length > AppUsageHistoryService.MinutesPeriod
-                ? [.. Enumerable.Range(0, 7).Select(i => _usageStart.AddDays(i).ToString("ddd")), "Now"]
-                : [.. Enumerable.Range(0, 5).Select(i => (_usageStart + SelectedUsagePeriod.Length * (i / 5d)).ToString("HH:mm")), "Now"];
+            : isWeek ? [.. Enumerable.Range(0, 7).Select(i => _usageStart.AddDays(i).ToString("ddd")), "Now"]
+            : [.. Enumerable.Range(0, 5).Select(i => (_usageStart + SelectedUsagePeriod.Length * (i / 5d)).ToString("HH:mm")), "Now"];
 
         if (_usageSelectionTime is { } time && time.End <= _usageStart)
         {
             _usageSelectionTime = null; // It moved out of the graph on the left.
         }
 
-        UsageSelection = _usageSelectionTime is { } selected
+        GraphSelection? selection = _usageSelectionTime is { } selected
             ? new GraphSelection(
                 Math.Max(0, (int)Math.Round((selected.Start - _usageStart) / slot)),
                 Math.Max(0, (int)Math.Round((selected.End - _usageStart) / slot) - 1))
             : null;
 
         (DateTimeOffset from, DateTimeOffset to) = _usageSelectionTime ?? (_usageStart, end);
-        _usageSlowedTime = AppUsageHistoryService.SlowedTime(allSlices, _usageStart, end);
+        string[] kinds = new[] { CpuCard, TemperatureCard, MemoryCard, GpuCard, DiskCard, NetworkCard }.Where(IsCardShown).DefaultIfEmpty(CpuCard).ToArray();
+        UpdateItems(UsageCards, kinds.Select(kind => PastCard(kind, slots, _usageStart, slot, selection)));
+        LiveCard card = SelectedUsageCard!.Row;
         if (UsageAwayOnly)
         {
-            slices = slices.Where(slice => slice.Away).ToArray(); // For the lists only: the graph above keeps all of the time.
+            slices = slices.Where(slice => slice.Away).ToArray(); // For the list only: the graph above keeps all of the time.
         }
 
-        AppUsageReport report = AppUsageHistoryService.BuildReport(slices, from, to, UsageOnBatteryOnly, history.DrainModel);
+        // Windows counts the network without telling whether the charger was in or the screen on.
+        bool readsNetwork = card.Kind == NetworkCard && !UsageOnBatteryOnly && !UsageAwayOnly;
+        AppUsageReport report = AppUsageHistoryService.BuildTable(slices, from, to, UsageOnBatteryOnly, history.DrainModel, UsageTable.Sort, readsNetwork ? _networkUse ?? new Dictionary<string, double>() : null);
         AppUsageReport? lastWeek = isWeek && _usageSelectionTime is null
             ? AppUsageHistoryService.BuildReport(slices, from - SelectedUsagePeriod.Length, from, UsageOnBatteryOnly, history.DrainModel, allApps: true)
             : null;
@@ -620,37 +565,27 @@ public sealed partial class MainViewModel
         UsageExtraTimeText = best.Value.Time < MinExtraTime ? string.Empty
             : Battery.IsPluggedIn ? $"On battery {best.Key} would use about {best.Value.Watts:N1} W"
             : $"Close {best.Key}: about +{AppUsageRow.FormatMinutes(best.Value.Time)}";
-        ILookup<string, ProcessUsageInfo> processes = ProcessRows.Group(_processStatsService.Usage, GroupsScripts)
-            .SelectMany(app => app.Where(process => process.Started != default).Select(process => (app.Key, process))).ToLookup(item => item.Key, item => item.process, StringComparer.OrdinalIgnoreCase);
-        UpdateItems(UsageApps, report.Rows.Select(row => row with
+        UsageTable.Show(Describe(report.Rows).Select(row => !row.IsApp ? row : row with
         {
-            RunningCount = row.IsApp ? processes[row.Name].Count() : 0,
-            MemoryBytes = processes[row.Name].Sum(process => process.MemoryBytes),
-            Origin = processes[row.Name].Select(process => process.Origin).FirstOrDefault(origin => origin.Length > 0) ?? string.Empty,
-            FileName = row.IsApp ? _processStatsService.FindFileNames(row.Name) : string.Empty,
             IsMeasured = costs.GetValueOrDefault(row.Name).IsMeasured,
-            IsEfficient = row.IsApp && _efficiencyMode.IsOn(row.Name),
-            IsRemembered = row.IsApp && IsSlowedOnBattery(row.Name),
-            Effect = row.IsApp ? GetEffect(row.Name, now) : null,
-            ExtraTime = row.IsApp ? costs.GetValueOrDefault(row.Name).Time : TimeSpan.Zero,
-            WattsOnBattery = row.IsApp && Battery.IsPluggedIn ? costs.GetValueOrDefault(row.Name).Watts : 0,
-            LastWeek = row.IsApp && lastWeek?.Duration >= MinLastWeek
-                ? lastWeek.Rows.FirstOrDefault(old => old.Name.Equals(row.Name, StringComparison.OrdinalIgnoreCase)) ?? new AppUsageRow(row.Name, 0, 0, TimeSpan.Zero, 0, 0, 0, true)
+            Effect = GetEffect(row.Name, now),
+            ExtraTime = costs.GetValueOrDefault(row.Name).Time,
+            WattsOnBattery = Battery.IsPluggedIn ? costs.GetValueOrDefault(row.Name).Watts : 0,
+            LastWeek = lastWeek?.Duration >= MinLastWeek
+                ? lastWeek.Rows.FirstOrDefault(old => old.Name.Equals(row.Name, StringComparison.OrdinalIgnoreCase)) ?? new AppUsageRow(row.Name, 0, 0, TimeSpan.Zero, 0, 0, true)
                 : null
-        }));
-        UpdateItems(UsageGpuApps, SelectedUsageGraph switch
-        {
-            DiskCard => AppUsageHistoryService.BuildTrafficRows(AppUsageHistoryService.SumDisk(slices, from, to, UsageOnBatteryOnly)),
-            NetworkCard => _networkUse is null ? [] : AppUsageHistoryService.BuildTrafficRows(_networkUse),
-            MemoryCard => AppUsageHistoryService.BuildMemoryRows(slices, from, to, UsageOnBatteryOnly),
-            _ => AppUsageHistoryService.BuildGpuRows(slices, from, to, UsageOnBatteryOnly)
-        });
-        if (SelectedUsageGraph == NetworkCard)
+        }).ToArray());
+        if (readsNetwork)
         {
             _ = ReadNetworkUseAsync(from, to < now ? to : now);
         }
 
-        UsageAppValues = SelectedUsageGraph == CpuCard && _selectedUsageApp is { } app ? AppUsageHistoryService.BuildAppSlots(GroupedFor(app, allSlices), _usageStart, slot, UsageSlotCount, app) : null;
+        UsageGraph = PastGraph(card, slots, _usageStart, slot, timeLabels) with
+        {
+            Selection = selection,
+            Overlay = card.Kind == CpuCard && _selectedUsageApp is { } app ? AppUsageHistoryService.BuildAppSlots(GroupedFor(app, allSlices), _usageStart, slot, count, app) : null
+        };
+        UsageFacts = DescribePast(card.Kind, slots, slot, selection, report.Apps, AppUsageHistoryService.SlowedTime(allSlices, from, to)).Where(fact => fact.Text.Length > 0).ToArray();
         string timeFormat = slot < TimeSpan.FromMinutes(1) ? "HH:mm:ss" : isWeek ? "ddd HH:mm" : "HH:mm";
         UsageRangeText = _usageSelectionTime is null
             ? $"Last {SelectedUsagePeriod.Name}"
@@ -659,9 +594,7 @@ public sealed partial class MainViewModel
 
         foreach (string property in new[]
         {
-            nameof(UsageSlotCount), nameof(UsageGraphValues), nameof(UsageGraphPeaks), nameof(UsageGraphMaximum), nameof(UsageGraphMarks),
-            nameof(UsageTimeLabels), nameof(UsageSelection), nameof(UsageRangeText), nameof(UsageSummaryText),
-            nameof(UsageAppValues), nameof(UsageGpuEmptyText), nameof(UsageExtraTimeText), nameof(UsageSummaryToolTip), nameof(UsageStatsText)
+            nameof(SelectedUsageCard), nameof(UsageGraph), nameof(UsageFacts), nameof(UsageRangeText), nameof(UsageSummaryText), nameof(UsageExtraTimeText), nameof(UsageSummaryToolTip)
         })
         {
             OnPropertyChanged(property);
@@ -704,9 +637,11 @@ public sealed partial class MainViewModel
 
     private string FormatUsageSummary(AppUsageReport report, AppUsageReport? lastWeek)
     {
-        if (IsGpuView && SelectedUsageGraph == NetworkCard)
+        if (SelectedUsageGraph == NetworkCard)
         {
-            return "Counted by Windows, also while PowerTray was closed. What goes through a VPN counts twice: for the app and for the VPN.";
+            return UsageOnBatteryOnly || UsageAwayOnly ? "Windows counts the network for all of the time: turn off \"On battery\" and \"Away\" to see it per app."
+                : _networkUse is null ? "Asking Windows for the network use per app, this takes a few seconds..."
+                : "Network use per app is counted by Windows, also while PowerTray was closed. What goes through a VPN counts twice: for the app and for the VPN.";
         }
 
         if (report.Duration == TimeSpan.Zero)
@@ -755,7 +690,7 @@ public sealed partial class MainViewModel
     private double RemainingWattHours =>
         (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours ?? 0) / 1000d * Battery.Percentage / 100;
 
-    private static void UpdateItems<T>(ObservableCollection<RowItem<T>> items, IEnumerable<T> rows)
+    internal static void UpdateItems<T>(ObservableCollection<RowItem<T>> items, IEnumerable<T> rows)
     {
         int count = 0;
         foreach (T row in rows)

@@ -50,6 +50,7 @@ public sealed partial class MainViewModel
 
     public bool IsAppDetailsVisible => IsAppsView && _selectedUsageApp is not null;
     public bool IsUsageListVisible => !IsAppDetailsVisible;
+    public bool IsUsageTableVisible => IsAppsView && !IsAppDetailsVisible;
     public string AppDetailsName => _selectedUsageApp ?? string.Empty;
     public AppHistory? AppDetails { get; private set; }
     // For the Slow down button.
@@ -214,11 +215,13 @@ public sealed partial class MainViewModel
     }
 
     // Whole points of the graph, in the shortest period that still holds the run.
-    public static (UsagePeriod Period, DateTimeOffset Start, DateTimeOffset End) FindOnGraph(AppRun run, DateTimeOffset now)
+    public static (UsagePeriod Period, DateTimeOffset Start, DateTimeOffset End) FindOnGraph(AppRun run, DateTimeOffset now) => FindOnGraph(run.Start, run.End, now);
+
+    private static (UsagePeriod Period, DateTimeOffset Start, DateTimeOffset End) FindOnGraph(DateTimeOffset start, DateTimeOffset end, DateTimeOffset now)
     {
-        UsagePeriod period = UsagePeriods.FirstOrDefault(period => now - run.Start < period.Length - period.Slot, UsagePeriods[^1]);
+        UsagePeriod period = UsagePeriods.FirstOrDefault(period => now - start < period.Length - period.Slot, UsagePeriods[^1]);
         long slot = period.Slot.Ticks;
-        return (period, new DateTimeOffset(run.Start.UtcTicks / slot * slot, TimeSpan.Zero).ToLocalTime(), new DateTimeOffset((run.End.UtcTicks / slot + 1) * slot, TimeSpan.Zero).ToLocalTime());
+        return (period, new DateTimeOffset(start.UtcTicks / slot * slot, TimeSpan.Zero).ToLocalTime(), new DateTimeOffset((end.UtcTicks / slot + 1) * slot, TimeSpan.Zero).ToLocalTime());
     }
 
     public ICommand ShowRunCommand => _showRunCommand ??= new RelayCommand(parameter =>
@@ -234,8 +237,8 @@ public sealed partial class MainViewModel
     private void RefreshAppDetails(DateTimeOffset now)
     {
         AppDetailsRow = _selectedUsageApp is not { } app ? null
-            : UsageApps.FirstOrDefault(item => item.Row.IsApp && item.Row.Name.Equals(app, StringComparison.OrdinalIgnoreCase))?.Row
-                ?? new AppUsageRow(app, 0, 0, TimeSpan.Zero, 0, 0, 0, true) { IsEfficient = _efficiencyMode.IsOn(app), IsRemembered = IsSlowedOnBattery(app) };
+            : UsageTable.Rows.FirstOrDefault(item => item.Row.IsApp && item.Row.Name.Equals(app, StringComparison.OrdinalIgnoreCase))?.Row
+                ?? new AppUsageRow(app, 0, 0, TimeSpan.Zero, 0, 0, true) { IsEfficient = _efficiencyMode.IsOn(app), IsRemembered = IsSlowedOnBattery(app) };
         if (_selectedUsageApp is { } running)
         {
             RefreshAppProcesses(running);
@@ -250,7 +253,7 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(AppDetails));
         }
 
-        foreach (string property in new[] { nameof(IsAppDetailsVisible), nameof(IsUsageListVisible), nameof(AppDetailsName), nameof(AppDetailsRow), nameof(CanTestApp), nameof(AppTestText) })
+        foreach (string property in new[] { nameof(IsAppDetailsVisible), nameof(IsUsageListVisible), nameof(IsUsageTableVisible), nameof(AppDetailsName), nameof(AppDetailsRow), nameof(CanTestApp), nameof(AppTestText) })
         {
             OnPropertyChanged(property);
         }

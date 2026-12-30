@@ -15,7 +15,7 @@ public sealed record SleepSession(TimeSpan Length, TimeSpan DeepSleep, string Wo
 
     public double DeepShare => Length > TimeSpan.Zero ? Math.Min(1, DeepSleep / Length) : 0;
     public bool IsHighLoss => LostPercent is { } lost && SleepDrainWatch.IsHighLoss(lost, Length);
-    public string TimeText => $"{Woke - Length:HH:mm} - {Woke:HH:mm}";
+    public string TimeText => $"{Woke - Length:ddd HH:mm} - {Woke:HH:mm}";
     public string LengthText => $"{AppUsageRow.FormatMinutes(Length)}{(WokenBy.Length > 0 ? $", woken by: {WokenBy}" : "")}";
     public string LossText => LostPercent is not { } lost ? "Loss not recorded"
         : lost < 0 ? "Charged"
@@ -114,9 +114,9 @@ public static class SleepReport
             : null;
     }
 
-    // For the list of one day. Windows also logs many naps of a few seconds.
-    public static IReadOnlyList<SleepSession> LongerThanAMoment(IEnumerable<SleepSession> sessions, DateTime day) =>
-        sessions.Where(session => session.Length >= TimeSpan.FromMinutes(1) && session.Woke.LocalDateTime.Date == day).ToArray();
+    // Windows also logs many naps of a few seconds.
+    public static IReadOnlyList<SleepSession> LongerThanAMoment(IEnumerable<SleepSession> sessions, DateTimeOffset from, DateTimeOffset to) =>
+        sessions.Where(session => session.Length >= TimeSpan.FromMinutes(1) && session.Woke > from && session.Woke - session.Length < to).ToArray();
 
     // What to do when the last nights all cost a lot. Empty when they did not.
     public static string Tip(IEnumerable<SleepSession> sessions)

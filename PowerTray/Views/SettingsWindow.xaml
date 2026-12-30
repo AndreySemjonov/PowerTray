@@ -117,7 +117,7 @@
                                 <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" ToolTip="It is only there on battery." />
                                 <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" ToolTip="Off also stops the dimming and the brightness keys below the minimum." />
                                 <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" ToolTip="Needs Dell Command | Configure." />
-                                <TextBlock Text="Live tab: readings" Style="{StaticResource GroupTitle}" />
+                                <TextBlock Text="Readings (Live, Apps and History tabs)" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="CPU" IsChecked="{Binding ShowCpuGpuUsageTile}" />
                                 <CheckBox Content="Temperature" IsChecked="{Binding ShowTemperatureLane}" ToolTip="Only there when a sensor gives the CPU temperature." />
                                 <CheckBox Content="Battery" IsChecked="{Binding ShowBatteryWattsTile}" ToolTip="On battery and while charging: the battery. Otherwise: the CPU." />
@@ -132,6 +132,8 @@
                                 <CheckBox Content="Memory column" IsChecked="{Binding ShowMemoryColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Disk column" IsChecked="{Binding ShowDiskColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Network column" IsChecked="{Binding ShowNetworkColumn}" IsEnabled="{Binding ShowTopDrain}" ToolTip="Needs the helper service that setup installs: Windows tells only administrators which app uses the network." />
+                                <CheckBox Content="Small graph of its CPU use" IsChecked="{Binding ShowTrendColumn}" IsEnabled="{Binding ShowTopDrain}" />
+                                <CheckBox Content="Apps above, background processes below" IsChecked="{Binding SeparateBackground}" IsEnabled="{Binding ShowTopDrain}" ToolTip="Two groups: what has a window, and everything else. Without it, one list with the costliest first." />
                                 <CheckBox Content="Scripts under the app they were started in" IsChecked="{Binding GroupScripts}" IsEnabled="{Binding ShowTopDrain}" ToolTip="PowerShell, Python, Node.js and others count for the terminal or editor they were started in: one line with the watts of all of them. Open the line to see each one." />
                                 <TextBlock Text="Tabs" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Apps" IsChecked="{Binding ShowAppsTab}" />

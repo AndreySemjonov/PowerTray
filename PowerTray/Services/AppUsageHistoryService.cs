@@ -4,7 +4,7 @@ using PowerTray.Models;
 
 namespace PowerTray.Services;
 
-// What ran between two samples, or during one minute or hour. App CPU and GPU use are stored as percent x seconds, so slices can be added up.
+// What ran between two samples, or during one minute or a quarter of an hour. App CPU and GPU use are stored as percent x seconds, so slices can be added up.
 public sealed record UsageSlice(
     DateTimeOffset Start,
     double Seconds,
@@ -46,17 +46,17 @@ public sealed class AppUsageHistoryService
     public static readonly TimeSpan RecentPeriod = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan MinutesPeriod = TimeSpan.FromHours(24);
     // Two weeks, to compare this week with the one before.
-    private static readonly TimeSpan HoursPeriod = TimeSpan.FromDays(14);
+    private static readonly TimeSpan QuartersPeriod = TimeSpan.FromDays(14);
 
     private readonly JsonLinesFile<UsageSlice> _minutesFile;
-    private readonly JsonLinesFile<UsageSlice> _hoursFile;
+    private readonly JsonLinesFile<UsageSlice> _quartersFile;
     private readonly AppRunLog _runs;
     private readonly string _modelPath;
     private readonly object _sync = new();
     private readonly List<UsageSlice> _recent = [];
     private readonly List<UsageSlice> _unsaved = [];
-    private readonly List<UsageSlice> _unsavedHours = [];
-    private readonly List<UsageSlice> _hours = [];
+    private readonly List<UsageSlice> _unsavedQuarters = [];
+    private readonly List<UsageSlice> _quarters = [];
     private List<UsageSlice>? _minutes;
     private UsageSlice? _currentMinute;
     private DateTimeOffset _lastSave = DateTimeOffset.Now;
@@ -67,7 +67,8 @@ public sealed class AppUsageHistoryService
     {
         folder ??= LogService.AppDataRoot;
         _minutesFile = new JsonLinesFile<UsageSlice>(Path.Combine(folder, "app-usage-history.jsonl"));
-        _hoursFile = new JsonLinesFile<UsageSlice>(Path.Combine(folder, "app-usage-hours.jsonl"));
+        // Up to version 0.24 it held whole hours, which the name still says.
+        _quartersFile = new JsonLinesFile<UsageSlice>(Path.Combine(folder, "app-usage-hours.jsonl"));
         _runs = new AppRunLog(Path.Combine(folder, "app-runs.jsonl"));
         _modelPath = Path.Combine(folder, "drain-model.json");
     }
@@ -129,9 +130,12 @@ public sealed class AppUsageHistoryService
     }
 
     private static long Minute(DateTimeOffset time) => time.ToUnixTimeSeconds() / 60;
-    private static long Hour(DateTimeOffset time) => time.ToUnixTimeSeconds() / 3600;
+    private static long Quarter(DateTimeOffset time) => time.ToUnixTimeSeconds() / 900;
 
-    // Every sample for the last 10 minutes, one slice per minute for a day, one per hour beyond that.
+    // By its end: the last one can be a whole hour of an older version.
+    private long LastQuarter => _quarters.Count == 0 ? 0 : Quarter(_quarters[^1].Start.AddSeconds(Math.Max(0, _quarters[^1].Seconds - 1)));
+
+    // Every sample for the last 10 minutes, one slice per minute for a day, one per quarter of an hour beyond that.
     public IReadOnlyList<UsageSlice> GetSlices(DateTimeOffset start)
     {
         lock (_sync)
@@ -139,11 +143,11 @@ public sealed class AppUsageHistoryService
             EnsureLoaded();
             TimeSpan age = DateTimeOffset.Now - start;
             IEnumerable<UsageSlice> minutes = _currentMinute is null ? _minutes! : _minutes!.Append(_currentMinute);
-            long lastHour = _hours.Count == 0 ? 0 : Hour(_hours[^1].Start);
+            long lastQuarter = LastQuarter;
             IEnumerable<UsageSlice> slices =
                 age <= RecentPeriod + TimeSpan.FromSeconds(30) ? _recent
                 : age <= MinutesPeriod ? minutes
-                : _hours.Concat(minutes.Where(minute => Hour(minute.Start) > lastHour));
+                : _quarters.Concat(minutes.Where(minute => Quarter(minute.Start) > lastQuarter));
             return slices.Where(slice => slice.Start.AddSeconds(slice.Seconds) > start).ToArray();
         }
     }
@@ -245,9 +249,8 @@ public sealed class AppUsageHistoryService
             rows.Add(Row(OtherHardwareName, new AppTotal(0, 0, 0, otherDrain), isApp: false) with { Note = note });
         }
 
-        double largest = rows.Select(row => row.SharePercent).DefaultIfEmpty(0).Max();
         return new AppUsageReport(
-            rows.Select(row => row with { BarPercent = largest > 0 ? row.SharePercent / largest * 100 : 0 }).ToArray(),
+            rows,
             TimeSpan.FromSeconds(seconds),
             TimeSpan.FromSeconds(batterySeconds),
             drain,
@@ -260,7 +263,6 @@ public sealed class AppUsageHistoryService
             TimeSpan.FromSeconds(total.ActiveSeconds),
             total.WattHours,
             whole > 0 ? Amount(total) / whole * 100 : 0,
-            0,
             isApp);
     }
 
@@ -287,73 +289,74 @@ public sealed class AppUsageHistoryService
         .GroupBy(app => app.Key, StringComparer.OrdinalIgnoreCase)
         .ToDictionary(app => app.Key, app => app.Sum(part => part.Megabytes), StringComparer.OrdinalIgnoreCase);
 
-    // The largest first, with what each one moved.
-    public static IReadOnlyList<AppUsageRow> BuildTrafficRows(IReadOnlyDictionary<string, double> megabytes)
-    {
-        double whole = megabytes.Values.Sum(), largest = megabytes.Values.DefaultIfEmpty(0).Max();
-        return megabytes
-            .Where(app => app.Value >= SmallestMegabytes)
-            .OrderByDescending(app => app.Value)
-            .Take(MaxRows)
-            .Select(app => new AppUsageRow(app.Key, 0, 0, TimeSpan.Zero, 0, app.Value / whole * 100, app.Value / largest * 100, true) { Note = $"{FormatMegabytes(app.Value)}, {app.Value / whole * 100:N0}%" })
-            .ToArray();
-    }
-
     public static string FormatMegabytes(double megabytes) => megabytes >= 1000 ? $"{megabytes / 1000:N1} GB" : megabytes >= 10 ? $"{megabytes:N0} MB" : $"{megabytes:N1} MB";
 
-    // Apps by their part of all GPU use. There is no "other" row: Windows gives GPU use per process only.
-    public static IReadOnlyList<AppUsageRow> BuildGpuRows(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly)
+    // Everything the apps used in that time, sorted by one column. The small ones share a row at the end, so the columns add up.
+    public static AppUsageReport BuildTable(IReadOnlyList<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly, DrainModel model, AppColumn sort, IReadOnlyDictionary<string, double>? network = null)
     {
-        double seconds = 0;
-        var apps = new Dictionary<string, AppTotal>(StringComparer.OrdinalIgnoreCase);
-        foreach (UsageSlice slice in slices.Where(slice => slice.AppGpuSeconds is not null && (!batteryOnly || slice.OnBattery)))
+        AppUsageReport report = BuildReport(slices, start, end, batteryOnly, model, allApps: true);
+        Dictionary<string, double> gpu = AverageGpu(slices, start, end, batteryOnly), disk = SumDisk(slices, start, end, batteryOnly);
+        Dictionary<string, AppMemory> memory = MemoryOf(slices, start, end, batteryOnly);
+        var measured = report.Rows.Where(row => row.IsApp).ToDictionary(row => row.Name, StringComparer.OrdinalIgnoreCase);
+        AppUsageRow[] apps = measured.Keys.Concat(gpu.Keys).Concat(disk.Keys).Concat(memory.Keys).Concat(network?.Keys ?? []).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(name => (measured.GetValueOrDefault(name) ?? new AppUsageRow(name, 0, 0, TimeSpan.Zero, 0, 0, true)) with
+            {
+                GpuPercent = gpu.GetValueOrDefault(name),
+                DiskMegabytes = disk.GetValueOrDefault(name),
+                Memory = memory.GetValueOrDefault(name),
+                NetworkMegabytes = network?.GetValueOrDefault(name)
+            })
+            .OrderByDescending(Value).ThenByDescending(row => row.AveragePercent).ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+        double smallest = apps.Sum(Value) * SmallestRowShare;
+        int shown = apps.Take(MaxRows).Count(row => Value(row) >= smallest);
+        shown += apps.Length == shown + 1 ? 1 : 0;
+        List<AppUsageRow> rows = [.. apps.Take(shown)];
+        if (apps.Length > shown)
         {
-            double overlap = OverlapSeconds(slice, start, end);
-            if (overlap <= 0)
+            AppUsageRow[] rest = apps[shown..];
+            rows.Add(new AppUsageRow($"{rest.Length} smaller apps", rest.Sum(row => row.AveragePercent), 0, TimeSpan.Zero, rest.Sum(row => row.WattHours), rest.Sum(row => row.SharePercent), false)
             {
-                continue;
-            }
-
-            seconds += overlap;
-            foreach ((string name, double appSeconds) in slice.AppGpuSeconds!)
-            {
-                double percent = appSeconds / slice.Seconds;
-                AppTotal total = apps.GetValueOrDefault(name);
-                apps[name] = new AppTotal(
-                    total.Seconds + percent * overlap,
-                    Math.Max(total.MaxPercent, percent),
-                    total.ActiveSeconds + (percent >= ActivePercent ? overlap : 0),
-                    0);
-            }
+                GpuPercent = rest.Sum(row => row.GpuPercent),
+                DiskMegabytes = rest.Sum(row => row.DiskMegabytes),
+                Memory = new AppMemory(rest.Sum(row => row.Memory.Average), 0, 0),
+                NetworkMegabytes = network is null ? null : rest.Sum(row => row.NetworkMegabytes)
+            });
         }
 
-        double whole = apps.Values.Sum(app => app.Seconds);
-        double largest = apps.Values.Select(app => app.Seconds).DefaultIfEmpty(0).Max();
-        return apps
-            .Where(app => app.Value.Seconds >= seconds * SmallestShownPercent)
-            .OrderByDescending(app => app.Value.Seconds)
-            .Take(MaxRows)
-            .Select(app => new AppUsageRow(app.Key, app.Value.Seconds / seconds, app.Value.MaxPercent, TimeSpan.FromSeconds(app.Value.ActiveSeconds), 0, app.Value.Seconds / whole * 100, app.Value.Seconds / largest * 100, true))
-            .ToArray();
+        rows.AddRange(report.Rows.Where(row => !row.IsApp));
+        var totals = new AppTotals(rows.Sum(row => row.WattHours), rows.Sum(row => row.AveragePercent), rows.Sum(row => row.GpuPercent), rows.Sum(row => row.Memory.Average), rows.Sum(row => row.DiskMegabytes), rows.Sum(row => row.NetworkMegabytes ?? 0), report.Duration);
+        return report with { Rows = rows.Select(row => row with { Totals = totals }).ToArray(), Apps = apps };
+
+        double Value(AppUsageRow row) => sort switch
+        {
+            AppColumn.Battery => row.WattHours,
+            AppColumn.Gpu => row.GpuPercent,
+            AppColumn.Memory => row.Memory.Average,
+            AppColumn.Disk => row.DiskMegabytes,
+            AppColumn.Network => row.NetworkMegabytes ?? 0,
+            AppColumn.Busy => row.ActiveTime.TotalSeconds,
+            _ => row.AveragePercent
+        };
     }
 
-    // Apps by their average memory while they ran, and whether it only ever went up. A closed app counts as well.
-    public static IReadOnlyList<AppUsageRow> BuildMemoryRows(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly)
+    private static Dictionary<string, double> AverageGpu(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly)
     {
-        UsageSlice[] known = slices.Where(slice => slice.AppMemory is not null && (!batteryOnly || slice.OnBattery) && OverlapSeconds(slice, start, end) > 0).OrderBy(slice => slice.Start).ToArray();
-        var rows = known
+        (UsageSlice Slice, double Seconds)[] known = slices.Where(slice => slice.AppGpuSeconds is not null && (!batteryOnly || slice.OnBattery))
+            .Select(slice => (Slice: slice, Seconds: OverlapSeconds(slice, start, end))).Where(part => part.Seconds > 0).ToArray();
+        double seconds = known.Sum(part => part.Seconds);
+        return known.SelectMany(part => part.Slice.AppGpuSeconds!.Select(app => (app.Key, Used: app.Value / part.Slice.Seconds * part.Seconds / seconds)))
+            .GroupBy(app => app.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(app => app.Key, app => app.Sum(part => part.Used), StringComparer.OrdinalIgnoreCase);
+    }
+
+    // On average while the app ran, and whether it only ever went up. A closed app counts as well.
+    public static Dictionary<string, AppMemory> MemoryOf(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly)
+    {
+        return slices.Where(slice => slice.AppMemory is not null && (!batteryOnly || slice.OnBattery) && OverlapSeconds(slice, start, end) > 0).OrderBy(slice => slice.Start)
             .SelectMany(slice => slice.AppMemory!.Select(app => (app.Key, Slice: slice, Megabytes: app.Value / slice.Seconds)))
             .GroupBy(app => app.Key, app => (app.Slice, app.Megabytes), StringComparer.OrdinalIgnoreCase)
-            .Select(app => (Name: app.Key, Average: Average(app), Highest: app.Max(part => part.Megabytes), Growth: GrowthOf([.. app])))
-            .OrderByDescending(app => app.Average)
-            .Take(MaxRows)
-            .ToArray();
-        return rows.Select(app => new AppUsageRow(app.Name, 0, 0, TimeSpan.Zero, 0, 0, app.Average / rows[0].Average * 100, true)
-        {
-            Note = $"{Format(app.Average)} on average, up to {Format(app.Highest)}{(app.Growth > 0 ? $"  |  keeps growing: +{Format(app.Growth)}" : "")}"
-        }).ToArray();
-
-        static string Format(double megabytes) => AppProcess.FormatMemory((long)(megabytes * DiskAndNetwork.Megabyte));
+            .ToDictionary(app => app.Key, app => new AppMemory(Average(app), app.Max(part => part.Megabytes), GrowthOf([.. app])), StringComparer.OrdinalIgnoreCase);
 
         static double Average(IEnumerable<(UsageSlice Slice, double Megabytes)> parts) => parts.Sum(part => part.Megabytes * part.Slice.Seconds) / parts.Sum(part => part.Slice.Seconds);
 
@@ -389,9 +392,25 @@ public sealed class AppUsageHistoryService
             CpuTemperatureCelsius = slot.Average(part => part.Slice.Temperature),
             IsCpuSlowedByHeat = slot.Any(part => part.Slice.SlowedSeconds > 0),
             MemoryPercent = slot.Average(part => part.Slice.MemoryPercent),
+            BatteryPowerWatts = WattsOf(slot),
             TopCpuProcessName = TopApp(slot.MaxBy(part => part.Slice.CpuPercent).Slice.AppCpuSeconds),
             TopGpuProcessName = TopApp(slot.MaxBy(part => part.Slice.GpuPercent ?? 0).Slice.AppGpuSeconds)
         }).ToArray();
+
+    // The hour or day that cost the battery most. Slices never lie across two of them.
+    public static (DateTime Start, double WattHours)? Costliest(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, TimeSpan length) => slices
+        .Select(slice => (slice.Start.LocalDateTime, WattHours: slice.DrainWattHours * Math.Max(0, OverlapSeconds(slice, start, end)) / slice.Seconds))
+        .Where(part => part.WattHours > 0)
+        .GroupBy(part => new DateTime(part.LocalDateTime.Ticks / length.Ticks * length.Ticks))
+        .Select(part => ((DateTime, double)?)(part.Key, part.Sum(slice => slice.WattHours)))
+        .MaxBy(part => part!.Value.Item2);
+
+    // What the battery gave, over the time without the charger.
+    public static double? WattsOf(IEnumerable<(UsageSlice Slice, double Seconds)> parts)
+    {
+        (UsageSlice Slice, double Seconds)[] onBattery = parts.Where(part => part.Slice is { OnBattery: true, DrainWattHours: > 0 }).ToArray();
+        return onBattery.Length == 0 ? null : onBattery.Sum(part => part.Slice.DrainWattHours / part.Slice.Seconds * part.Seconds) * 3600 / onBattery.Sum(part => part.Seconds);
+    }
 
     // The reading that covers a moment. Apps are read less often than the sensors, so the newest moments still belong to the last reading.
     public static UsageSlice? FindSlice(IEnumerable<UsageSlice> slices, DateTimeOffset at) => slices
@@ -485,7 +504,7 @@ public sealed class AppUsageHistoryService
         _currentMinute = null;
         Learn(minute);
         _runs.Add(minute, _drainModel);
-        FinishHours(_minutes!, Hour(minute.Start));
+        FinishQuarters(_minutes!, Quarter(minute.Start));
         _minutes!.Add(minute);
         _minutes.RemoveAll(old => old.Start < minute.Start - MinutesPeriod - TimeSpan.FromMinutes(10));
         _unsaved.Add(minute);
@@ -499,24 +518,24 @@ public sealed class AppUsageHistoryService
         }
     }
 
-    // Sums up the minutes of every hour that is over. Parts on battery and away stay apart, so an hour can become up to four slices.
-    private void FinishHours(IEnumerable<UsageSlice> minutes, long currentHour)
+    // Sums up the minutes of every quarter of an hour that is over. Parts on battery and away stay apart, so it can become up to four slices.
+    private void FinishQuarters(IEnumerable<UsageSlice> minutes, long currentQuarter)
     {
-        long lastHour = _hours.Count == 0 ? 0 : Hour(_hours[^1].Start);
+        long lastQuarter = LastQuarter;
         UsageSlice[] finished = minutes
-            .Where(minute => Hour(minute.Start) > lastHour && Hour(minute.Start) < currentHour)
-            .GroupBy(minute => (Hour(minute.Start), minute.OnBattery, minute.Away))
-            .Select(hour => FoldSmallApps(hour.Aggregate(Merge)))
-            .OrderBy(hour => hour.Start)
+            .Where(minute => Quarter(minute.Start) > lastQuarter && Quarter(minute.Start) < currentQuarter)
+            .GroupBy(minute => (Quarter(minute.Start), minute.OnBattery, minute.Away))
+            .Select(quarter => FoldSmallApps(quarter.Aggregate(Merge)))
+            .OrderBy(quarter => quarter.Start)
             .ToArray();
         if (finished.Length == 0)
         {
             return;
         }
 
-        _hours.AddRange(finished);
-        _hours.RemoveAll(old => old.Start < finished[^1].Start - HoursPeriod - TimeSpan.FromHours(2));
-        _unsavedHours.AddRange(finished);
+        _quarters.AddRange(finished);
+        _quarters.RemoveAll(old => old.Start < finished[^1].Start - QuartersPeriod - TimeSpan.FromHours(2));
+        _unsavedQuarters.AddRange(finished);
     }
 
     // Hundreds of processes that barely ran would make the files many times larger: their CPU time goes into the "other" part.
@@ -547,9 +566,9 @@ public sealed class AppUsageHistoryService
         _lastSave = now;
         try
         {
-            // Hours first: the minutes they come from may be dropped from the other file.
-            _hoursFile.Append(_unsavedHours, _hours);
-            _unsavedHours.Clear();
+            // Quarters first: the minutes they come from may be dropped from the other file.
+            _quartersFile.Append(_unsavedQuarters, _quarters);
+            _unsavedQuarters.Clear();
             if (_isModelUnsaved || _unsaved.Any(minute => minute.OnBattery))
             {
                 _isModelUnsaved = false;
@@ -577,10 +596,10 @@ public sealed class AppUsageHistoryService
         try
         {
             DateTimeOffset now = DateTimeOffset.Now;
-            _hours.AddRange(ValidSince(_hoursFile.Load(), now - HoursPeriod));
+            _quarters.AddRange(ValidSince(_quartersFile.Load(), now - QuartersPeriod));
             UsageSlice[] saved = ValidSince(_minutesFile.Load(), DateTimeOffset.MinValue);
-            // The file can still hold minutes of an hour that was not over when PowerTray last ran.
-            FinishHours(saved, Hour(now));
+            // The file can still hold minutes of a quarter that was not over when PowerTray last ran.
+            FinishQuarters(saved, Quarter(now));
             _minutes.AddRange(ValidSince(saved, now - MinutesPeriod));
             _recent.AddRange(_minutes.Where(minute => minute.Start > now - RecentPeriod));
             if (File.Exists(_modelPath) && JsonSerializer.Deserialize<DrainModel>(File.ReadAllText(_modelPath)) is { IsUsable: true } model)

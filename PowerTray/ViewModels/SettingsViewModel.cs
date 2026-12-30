@@ -46,6 +46,8 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showDiskColumn;
     private bool _showNetworkColumn;
     private bool _groupScripts;
+    private bool _showTrendColumn;
+    private bool _separateBackground;
     private bool _showBatteryUsageSection;
     private AppTheme _theme;
     private bool _enableScreenDimmer;
@@ -121,6 +123,8 @@ public sealed class SettingsViewModel : ObservableObject
         _showDiskColumn = settings.ShowDiskColumn;
         _showNetworkColumn = settings.ShowNetworkColumn;
         _groupScripts = settings.GroupScripts;
+        _showTrendColumn = settings.ShowTrendColumn;
+        _separateBackground = settings.SeparateBackground;
         _showBatteryUsageSection = settings.ShowBatteryUsageSection;
         _showAppsTab = settings.ShowAppsTab;
         _showSystemTab = settings.ShowSystemTab;
@@ -428,6 +432,18 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _groupScripts;
         set => SetProperty(ref _groupScripts, value);
+    }
+
+    public bool ShowTrendColumn
+    {
+        get => _showTrendColumn;
+        set => SetProperty(ref _showTrendColumn, value);
+    }
+
+    public bool SeparateBackground
+    {
+        get => _separateBackground;
+        set => SetProperty(ref _separateBackground, value);
     }
 
     public bool ShowNetworkColumn
@@ -806,6 +822,8 @@ public sealed class SettingsViewModel : ObservableObject
             ShowDiskColumn = ShowDiskColumn,
             ShowNetworkColumn = ShowNetworkColumn,
             GroupScripts = GroupScripts,
+            ShowTrendColumn = ShowTrendColumn,
+            SeparateBackground = SeparateBackground,
             DashboardPlace = _settingsService.Current.DashboardPlace,
             SmallWindowPlace = _settingsService.Current.SmallWindowPlace,
             IsSmallWindowOpen = _settingsService.Current.IsSmallWindowOpen,

@@ -28,6 +28,7 @@ public sealed class TrayIconManager : IDisposable
     private readonly Func<WindowsThemeSettingsWindow> _windowsThemeSettingsWindowFactory;
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon _appIcon;
+    private static readonly TimeSpan DashboardKeptReady = TimeSpan.FromMinutes(10);
     private DashboardWindow? _dashboardWindow;
     private SettingsWindow? _settingsWindow;
     private DimmerWindow? _dimmerWindow;
@@ -109,15 +110,18 @@ public sealed class TrayIconManager : IDisposable
     private DashboardWindow CreateDashboardWindow()
     {
         var window = new DashboardWindow(_viewModel);
+        // Kept ready it takes about 65 MB, so not all day.
+        var discardTimer = new DispatcherTimer { Interval = DashboardKeptReady };
+        discardTimer.Tick += (_, _) => window.Discard();
+        window.IsVisibleChanged += (_, _) => discardTimer.IsEnabled = !window.IsVisible;
         window.Closed += (_, _) =>
         {
+            discardTimer.Stop();
             if (ReferenceEquals(_dashboardWindow, window))
             {
                 _dashboardWindow = null;
             }
 
-            _viewModel.IsDashboardVisible = false;
-            // Gives about 30 MB back to Windows. Once the window is gone, so nobody waits for it.
             window.Dispatcher.BeginInvoke(() => GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true), DispatcherPriority.ApplicationIdle);
         };
 
@@ -135,7 +139,7 @@ public sealed class TrayIconManager : IDisposable
             }
 
             _settingsWindow = _settingsWindowFactory();
-            _settingsWindow.Owner = _dashboardWindow;
+            _settingsWindow.Owner = _dashboardWindow is { IsVisible: true } ? _dashboardWindow : null;
             _settingsWindow.Show();
             _settingsWindow.Activate();
         });
@@ -159,7 +163,7 @@ public sealed class TrayIconManager : IDisposable
 
             var window = _dimmerWindowFactory();
             _dimmerWindow = window;
-            window.Owner = _dashboardWindow;
+            window.Owner = _dashboardWindow is { IsVisible: true } ? _dashboardWindow : null;
             window.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_dimmerWindow, window))
@@ -184,7 +188,7 @@ public sealed class TrayIconManager : IDisposable
 
             var window = _windowsThemeSettingsWindowFactory();
             _windowsThemeSettingsWindow = window;
-            window.Owner = _dashboardWindow;
+            window.Owner = _dashboardWindow is { IsVisible: true } ? _dashboardWindow : null;
             window.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_windowsThemeSettingsWindow, window))

@@ -30,6 +30,8 @@ public sealed record SystemRow(string Key, string Name, string Detail, string Fi
     // For the right-click menu; the file of a process is looked up there.
     public string FilePath { get; init; } = string.Empty;
     public int ProcessId { get; init; }
+    // CPU use of a service, or network use of the app behind a connection, at the last readings.
+    public IReadOnlyList<float> Trend { get; init; } = [];
 
     // For screen readers.
     public string Label => string.Join(", ", new[] { Name, Detail, First, Second, Third, Status }.Where(text => text.Length > 0));

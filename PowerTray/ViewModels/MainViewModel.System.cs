@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Input;
 using Microsoft.Win32;
+using PowerTray.Controls;
 using PowerTray.Models;
 using PowerTray.Services;
 
@@ -27,6 +28,12 @@ public sealed partial class MainViewModel
     public ObservableCollection<RowItem<SystemRow>> SystemItems { get; } = [];
     public IReadOnlyDictionary<string, string> SystemHeaders { get; private set; } = Enum.GetNames<SystemColumn>().ToDictionary(name => name, _ => string.Empty);
     public IReadOnlyList<LiveFact> ComputerFacts { get; private set; } = [];
+    public IReadOnlyList<LiveCard> ComputerCards { get; private set; } = [];
+    // Startup apps mostly do not run.
+    public bool HasSystemTrend => _systemView is SystemView.Services or SystemView.Connections;
+    // Next to nothing: 1% of the CPU, or 50 KB/s.
+    public double SystemTrendLeast => _systemView == SystemView.Services ? 1 : 0.05;
+    public string SystemTrendText => _systemView == SystemView.Services ? "CPU" : "Network";
     public string SystemText { get; private set; } = string.Empty;
     public bool IsComputerView => _systemView == SystemView.Computer;
     public bool IsSystemListVisible => !IsComputerView;
@@ -56,6 +63,7 @@ public sealed partial class MainViewModel
             SystemItems.Clear();
             SystemText = string.Empty;
             NotifySystemChanged();
+            ConfigureTimer();
             _ = RefreshSystemAsync();
         }
     }
@@ -138,7 +146,7 @@ public sealed partial class MainViewModel
     {
         ShowPage(DashboardPage.Live);
         ProcessFilter = processId.ToString();
-        SelectedProcess = Processes.FirstOrDefault(item => item.Row.ProcessId == processId) ?? Processes.FirstOrDefault();
+        SelectedProcess = Processes.FirstOrDefault(item => item.Row.ProcessId == processId) ?? Processes.FirstOrDefault(item => !item.Row.IsGroup);
     }
 
     // Switches a startup app, or starts or stops a service. The window asks first where that can hurt.
@@ -182,17 +190,20 @@ public sealed partial class MainViewModel
             {
                 SystemMemoryInfo memory = Memory;
                 BatteryHealthInfo battery = Battery.BatteryHealth;
-                ComputerFacts = await Task.Run(() => ComputerInfo.Read(memory, battery));
+                SensorSample[] samples = _samples.ToArray();
+                (ComputerFacts, ComputerCards) = await Task.Run(() => (ComputerInfo.Read(memory), ReadComputerCards(battery, samples)));
                 OnPropertyChanged(nameof(ComputerFacts));
+                OnPropertyChanged(nameof(ComputerCards));
             }
             else
             {
                 IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
+                Func<IEnumerable<int>, IReadOnlyList<float>> trendOf = _processStatsService.GetTrends(TrendControl.Readings, ofNetwork: view == SystemView.Connections);
                 (IReadOnlyList<SystemRow> rows, string text) = await Task.Run(() => view switch
                 {
                     SystemView.Startup => ReadStartup(usage),
-                    SystemView.Services => ReadServices(usage),
-                    _ => ReadConnections(usage)
+                    SystemView.Services => ReadServices(usage, trendOf),
+                    _ => ReadConnections(usage, trendOf)
                 });
                 if (view == _systemView)
                 {
@@ -220,6 +231,17 @@ public sealed partial class MainViewModel
         }
     }
 
+    // A drive letter gets the graph of the disk it is on. The letters of cloud storage are on none.
+    private IReadOnlyList<LiveCard> ReadComputerCards(BatteryHealthInfo battery, SensorSample[] samples)
+    {
+        IReadOnlyList<DrivePart> disks = _diskAndNetwork.Drives;
+        return ComputerInfo.ReadCards(battery,
+            letter => disks.FirstOrDefault(disk => disk.Name.Contains(letter, StringComparison.OrdinalIgnoreCase)) is not { } disk ? []
+                : Points(samples, disks.Count > 1 ? PartOf(DiskCard, disk.Name) : Readings[DiskCard].ValueOf),
+            Points(samples, sample => sample.BatteryPowerWatts is { } watts ? Math.Abs(watts) : null))
+            .Select(card => card with { Maximum = ScaleFor(card.Points.Select(point => point.Value), Readings[card.Kind == BatteryCard ? WattsCard : card.Kind].Scales), Period = AppUsageHistoryService.RecentPeriod }).ToArray();
+    }
+
     private static string KeyOf(StartupApp app) => $"{app.IsForEveryone} {app.ApprovedKey} {app.ValueName}";
 
     private (IReadOnlyList<SystemRow>, string) ReadStartup(IReadOnlyList<ProcessUsageInfo> usage)
@@ -237,7 +259,7 @@ public sealed partial class MainViewModel
         return (rows, $"{rows.Count(row => row.IsOn)} of {rows.Length} start when you sign in");
     }
 
-    private static (IReadOnlyList<SystemRow>, string) ReadServices(IReadOnlyList<ProcessUsageInfo> usage)
+    private static (IReadOnlyList<SystemRow>, string) ReadServices(IReadOnlyList<ProcessUsageInfo> usage, Func<IEnumerable<int>, IReadOnlyList<float>> trendOf)
     {
         IReadOnlyDictionary<int, ProcessUsageInfo> processes = ByProcessId(usage);
         SystemRow[] rows = WindowsServices.ReadAll()
@@ -246,12 +268,13 @@ public sealed partial class MainViewModel
                 processes.TryGetValue(service.ProcessId, out ProcessUsageInfo? process) ? CpuText(process.CpuPercent) : string.Empty, service.StateText, service.IsRunning)
             {
                 ProcessId = service.ProcessId,
+                Trend = service.ProcessId > 0 ? trendOf([service.ProcessId]) : [],
                 Action = service.CanStop ? "Stop" : service.CanStart ? "Start" : string.Empty
             }).ToArray();
         return (rows, $"{rows.Count(row => row.IsOn)} of {rows.Length} are running");
     }
 
-    private (IReadOnlyList<SystemRow>, string) ReadConnections(IReadOnlyList<ProcessUsageInfo> usage)
+    private (IReadOnlyList<SystemRow>, string) ReadConnections(IReadOnlyList<ProcessUsageInfo> usage, Func<IEnumerable<int>, IReadOnlyList<float>> trendOf)
     {
         IReadOnlyDictionary<int, ProcessUsageInfo> processes = ByProcessId(usage);
         (TcpConnection Connection, SystemRow Row)[] rows = TcpConnections.ReadAll()
@@ -260,7 +283,7 @@ public sealed partial class MainViewModel
                 string name = processes.TryGetValue(connection.ProcessId, out ProcessUsageInfo? process) ? process.Name : connection.ProcessId == 4 ? "System" : "Unknown";
                 string place = connection.IsWaiting ? System.Net.IPAddress.IsLoopback(connection.Local.Address) ? "Only this PC" : "Any" : TcpConnections.PlaceOf(connection.Remote.Address);
                 return (connection, new SystemRow($"{connection.ProcessId} {connection.Local} {connection.Remote}", name, $"PID {connection.ProcessId}", connection.IsWaiting ? string.Empty : connection.Remote.ToString(), place,
-                    connection.Local.Port.ToString(), connection.StateText, connection.IsConnected) { Icon = _icons.Find(name), ProcessId = connection.ProcessId });
+                    connection.Local.Port.ToString(), connection.StateText, connection.IsConnected) { Icon = _icons.Find(name), ProcessId = connection.ProcessId, Trend = connection.IsWaiting ? [] : trendOf([connection.ProcessId]) });
             })
             // Two sockets can wait at the same address.
             .DistinctBy(item => item.Item2.Key)
@@ -290,7 +313,7 @@ public sealed partial class MainViewModel
             _ => ["App", "Other side", "Where", "Port here", "Status"]
         };
         SystemHeaders = Enum.GetValues<SystemColumn>().ToDictionary(column => column.ToString(), column => names[(int)column] + (column != _systemSort ? "" : _isSystemSortAscending ? " ↑" : " ↓"));
-        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions) })
+        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasSystemTrend), nameof(SystemTrendLeast), nameof(SystemTrendText) })
         {
             OnPropertyChanged(property);
         }

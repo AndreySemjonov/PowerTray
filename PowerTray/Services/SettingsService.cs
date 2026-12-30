@@ -89,7 +89,19 @@ public sealed class SettingsService
             stream.Flush(flushToDisk: true);
         }
 
-        File.Move(tempPath, path, overwrite: true);
+        // A virus scanner or backup may look at the old file right now: it lets go soon.
+        for (int triesLeft = 5; ; triesLeft--)
+        {
+            try
+            {
+                File.Move(tempPath, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (triesLeft > 0 && (ex is IOException or UnauthorizedAccessException))
+            {
+                Thread.Sleep(40);
+            }
+        }
     }
 
     private static void ApplyFeatureLogging(AppSettings settings)

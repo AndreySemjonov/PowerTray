@@ -62,9 +62,6 @@ public static class ThemeService
         SetBrush("GpuAccentBrush", palette.GpuAccent);
         SetBrush("MemoryAccentBrush", palette.MemoryAccent);
         SetBrush("NetworkAccentBrush", palette.NetworkAccent);
-        SetBrush("BatteryGraphFill", palette.BatteryGraphFill);
-        SetBrush("CpuGraphFill", palette.CpuGraphFill);
-        SetBrush("GpuGraphFill", palette.GpuGraphFill);
         SetBrush("ImpactBadgeBg", palette.ImpactBadgeBg);
         SetBrush("ImpactBadgeBorder", palette.ImpactBadgeBorder);
         SetBrush("ImpactBarBrush", palette.ImpactBar);
@@ -173,9 +170,6 @@ public static class ThemeService
         MediaColor GpuAccent,
         MediaColor MemoryAccent,
         MediaColor NetworkAccent,
-        MediaColor BatteryGraphFill,
-        MediaColor CpuGraphFill,
-        MediaColor GpuGraphFill,
         MediaColor ImpactBadgeBg,
         MediaColor ImpactBadgeBorder,
         MediaColor ImpactBar,
@@ -222,9 +216,6 @@ public static class ThemeService
             MediaColor.FromRgb(84, 214, 198),
             MediaColor.FromRgb(178, 148, 255),
             MediaColor.FromRgb(232, 121, 220),
-            MediaColor.FromArgb(51, 245, 170, 45),
-            MediaColor.FromArgb(32, 74, 168, 255),
-            MediaColor.FromArgb(32, 64, 166, 149),
             MediaColor.FromRgb(32, 42, 52),
             MediaColor.FromRgb(55, 67, 81),
             MediaColor.FromRgb(106, 157, 255),
@@ -271,9 +262,6 @@ public static class ThemeService
             MediaColor.FromRgb(22, 137, 125),
             MediaColor.FromRgb(118, 76, 200),
             MediaColor.FromRgb(172, 44, 156),
-            MediaColor.FromArgb(54, 211, 130, 0),
-            MediaColor.FromArgb(44, 14, 113, 202),
-            MediaColor.FromArgb(44, 22, 137, 125),
             MediaColor.FromRgb(232, 241, 250),
             MediaColor.FromRgb(191, 211, 230),
             MediaColor.FromRgb(38, 119, 199),

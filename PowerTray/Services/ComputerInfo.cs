@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using Microsoft.Win32;
+using PowerTray.Controls;
 using PowerTray.Models;
 
 namespace PowerTray.Services;
@@ -14,7 +15,7 @@ public static class ComputerInfo
     // Of all graphics cards.
     private const string GraphicsKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
 
-    public static IReadOnlyList<LiveFact> Read(SystemMemoryInfo memory, BatteryHealthInfo battery)
+    public static IReadOnlyList<LiveFact> Read(SystemMemoryInfo memory)
     {
         var facts = new List<LiveFact>();
         DateTime started = DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -39,16 +40,6 @@ public static class ComputerInfo
             Add("Screen", $"{screen.Bounds.Width} × {screen.Bounds.Height}{(screen.Primary ? ", main screen" : "")}");
         }
 
-        foreach (DriveInfo drive in DriveInfo.GetDrives().Where(drive => drive.DriveType == DriveType.Fixed && drive.IsReady))
-        {
-            Add($"Drive {drive.Name.TrimEnd('\\')}", $"{Gigabytes(drive.AvailableFreeSpace)} free of {Gigabytes(drive.TotalSize)}");
-        }
-
-        if (battery.FullChargeCapacityMilliWattHours is { } full && battery.DesignCapacityMilliWattHours is { } design)
-        {
-            Add("Battery", $"{full / 1000d:N1} Wh of {design / 1000d:N1} Wh when new ({battery.HealthPercent:N0}%){(battery.CycleCount is { } cycles ? $", {cycles:N0} charge cycles" : "")}");
-        }
-
         foreach (NetworkInterface adapter in NetworkInterface.GetAllNetworkInterfaces().Where(adapter => adapter.OperationalStatus == OperationalStatus.Up))
         {
             IPInterfaceProperties properties = adapter.GetIPProperties();
@@ -63,6 +54,29 @@ public static class ComputerInfo
         return facts;
 
         void Add(string name, string text) => facts.Add(new LiveFact(name, text.Trim()));
+    }
+
+    // Drives and battery as cards, with what their graphs show from the last readings.
+    public static IReadOnlyList<LiveCard> ReadCards(BatteryHealthInfo battery, Func<string, IReadOnlyList<GraphPoint>> speedOfDrive, IReadOnlyList<GraphPoint> batteryWatts)
+    {
+        List<LiveCard> cards = DriveInfo.GetDrives().Where(drive => drive.DriveType == DriveType.Fixed && drive.IsReady).Select(drive =>
+        {
+            string letter = drive.Name.TrimEnd('\\');
+            string label = drive.VolumeLabel.Length > 0 ? $"{drive.VolumeLabel} ({letter})" : $"Drive {letter}";
+            return new LiveCard("Disk", label, $"{Gigabytes(drive.AvailableFreeSpace)} free", $"of {Gigabytes(drive.TotalSize)}", speedOfDrive(letter), 0, 0, " MB/s", "#,0.0")
+            {
+                Percent = 100d * (drive.TotalSize - drive.AvailableFreeSpace) / Math.Max(1, drive.TotalSize)
+            };
+        }).ToList();
+        if (battery.FullChargeCapacityMilliWattHours is { } full && battery.DesignCapacityMilliWattHours is { } design)
+        {
+            cards.Add(new LiveCard("Battery", "Battery health", $"{battery.HealthPercent:N0}%", $"{full / 1000d:N1} Wh of {design / 1000d:N1} Wh when new{(battery.CycleCount is { } cycles ? $", {cycles:N0} charge cycles" : "")}", batteryWatts, 0, 0, " W", "N1")
+            {
+                Percent = battery.HealthPercent
+            });
+        }
+
+        return cards;
     }
 
     // Windows 11 still calls itself 10 in the registry.

@@ -9,6 +9,8 @@ public sealed partial class MainViewModel
 {
     private static readonly TimeSpan DrainSlot = TimeSpan.FromSeconds(2);
     private DateTimeOffset _drainGraphStart;
+    public DateTimeOffset DrainGraphStart => _drainGraphStart;
+    public TimeSpan DrainGraphSlot => DrainSlot;
     private double[] _sampleSeconds = [];
     private ICommand? _showDrainAppsCommand;
 
@@ -65,8 +67,6 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(BatteryDrainSummaryTopText));
         OnPropertyChanged(nameof(BatteryDrainSummaryBottomText));
         OnPropertyChanged(nameof(BatteryTimeText));
-        OnPropertyChanged(nameof(BatteryUsageRemainingText));
-        OnPropertyChanged(nameof(BatteryUsageRuntimeSummaryText));
     }
 
     private void ClearSampleHistory()
@@ -102,6 +102,7 @@ public sealed partial class MainViewModel
 
         BatteryWattsGraphValues = _samples.Select(s => s.BatteryPowerWatts).ToArray();
         SensorSample?[] drainSlots = BuildDrainSlots(_samples, DateTimeOffset.Now, out _drainGraphStart);
+        OnPropertyChanged(nameof(DrainGraphStart));
         BatteryDrainGraphValues = drainSlots.Select(sample => sample?.BatteryPowerWatts).ToArray();
         IReadOnlyList<UsagePeakInfo> batteryDrainPeaks = BuildBatteryDrainPeaks(drainSlots);
         if (!AreUsagePeakListsEquivalent(BatteryDrainPeaks, batteryDrainPeaks))

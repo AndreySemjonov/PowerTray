@@ -47,6 +47,9 @@ public sealed class AppSettings
     public bool ShowNetworkColumn { get; set; } = true;
     // PowerShell, Python and so on as part of the terminal or editor they were started in.
     public bool GroupScripts { get; set; } = true;
+    public bool ShowTrendColumn { get; set; } = true;
+    // Apps with a window above, everything else below.
+    public bool SeparateBackground { get; set; } = true;
     // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;

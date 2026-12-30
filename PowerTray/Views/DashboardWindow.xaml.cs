@@ -16,6 +16,7 @@ public partial class DashboardWindow : Window
     private readonly MainViewModel _viewModel;
     // A menu or a question of this window is open, so an auto-hiding window stays.
     private bool _keepsOpen;
+    private bool _isDiscarded;
 
     public DashboardWindow(MainViewModel viewModel)
     {
@@ -28,21 +29,45 @@ public partial class DashboardWindow : Window
         UpdateDashboardVisible();
     }
 
+    // Closes for good and gives its memory back.
+    public void Discard()
+    {
+        _isDiscarded = true;
+        Close();
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         _viewModel.AppTestStarted -= ViewModel_AppTestStarted;
-        _viewModel.ShowLiveCommand.Execute(null); // The next time it opens there.
         base.OnClosed(e);
     }
 
+    // Closed by somebody it is only hidden: the same window opens again in a fifth of the time. When the app ends, it closes all the same.
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
+        if (_isDiscarded)
+        {
+            return;
+        }
+
         Rect bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
         if (!e.Cancel && !bounds.IsEmpty)
         {
             _viewModel.RememberDashboardPlace(new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized));
         }
+
+        e.Cancel = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            foreach (Window owned in OwnedWindows.Cast<Window>().ToArray())
+            {
+                owned.Close();
+            }
+
+            Hide(); // Not possible before the closing is over.
+            _viewModel.ShowLiveCommand.Execute(null); // The next time it opens there.
+        });
     }
 
     protected override void OnDeactivated(EventArgs e)
@@ -190,6 +215,15 @@ public partial class DashboardWindow : Window
         }
     }
 
+    // The line above a group opens and closes it; its arrow does that by itself.
+    private void ProcessRow_Click(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is RowItem<ProcessRow> { Row: { IsGroup: true } group } && e.OriginalSource is not FrameworkElement { TemplatedParent: System.Windows.Controls.Button })
+        {
+            _viewModel.ExpandProcessCommand.Execute(group);
+        }
+    }
+
     private void ProcessList_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (_viewModel.SelectedProcess?.Row is not { } row)
@@ -201,6 +235,9 @@ public partial class DashboardWindow : Window
         {
             case Key.Delete:
                 End(row);
+                break;
+            case Key.Enter when row.IsGroup:
+                _viewModel.ExpandProcessCommand.Execute(row);
                 break;
             case Key.Enter:
                 _viewModel.ShowAppCommand.Execute(null);

@@ -33,7 +33,7 @@ public sealed class ProcessStatsService
     private EnergyHistoryState _energyState = new();
     private bool _energyStateLoaded;
     private readonly object _energySync = new();
-    private readonly List<(DateTimeOffset At, Dictionary<int, float> Percents)> _recentCpu = [];
+    private readonly List<(DateTimeOffset At, Dictionary<int, float> Percents, Dictionary<int, float> NetworkSpeeds)> _recentCpu = [];
     private bool _gpuCountersUnavailableLogged;
     private bool? _lastPluggedIn;
 
@@ -67,6 +67,36 @@ public sealed class ProcessStatsService
             // Windows reuses process numbers: before its start it was another one.
             return _recentCpu.Where(reading => reading.At >= since).Select(reading => new GraphPoint(reading.At, processIds.Sum(id => (double)reading.Percents.GetValueOrDefault(id)))).ToArray();
         }
+    }
+
+    // The last readings of a few processes together, for a tiny graph: their CPU use, or their network use in megabytes per second. Empty when they did nothing.
+    public Func<IEnumerable<int>, IReadOnlyList<float>> GetTrends(int readings, bool ofNetwork = false)
+    {
+        Dictionary<int, float>[] last;
+        lock (_recentCpu)
+        {
+            last = _recentCpu.TakeLast(readings).Select(reading => ofNetwork ? reading.NetworkSpeeds : reading.Percents).ToArray();
+        }
+
+        return processIds =>
+        {
+            var values = new float[last.Length];
+            bool isIdle = true;
+            foreach (int id in processIds)
+            {
+                for (int i = 0; i < last.Length; i++)
+                {
+                    if (last[i].TryGetValue(id, out float value))
+                    {
+                        values[i] += value;
+                        isIdle = false;
+                    }
+                }
+            }
+
+            // Always the same empty one, so that the rows of idle apps stay equal and are not drawn again.
+            return isIdle ? [] : values;
+        };
     }
 
     // Set by the owner: only a program with a window hears from Windows about locking.
@@ -180,7 +210,8 @@ public sealed class ProcessStatsService
             _recentCpu.RemoveAll(reading => reading.At < now - AppUsageHistoryService.RecentPeriod || reading.At > now);
             if (hasBaseline)
             {
-                _recentCpu.Add((now, usage.Where(process => process.Started != default && process.CpuPercent >= 0.05).ToDictionary(process => process.ProcessId, process => (float)process.CpuPercent)));
+                _recentCpu.Add((now, usage.Where(process => process.Started != default && process.CpuPercent >= 0.05).ToDictionary(process => process.ProcessId, process => (float)process.CpuPercent),
+                    usage.Where(process => process.Started != default && process.NetworkSpeed >= 0.001).ToDictionary(process => process.ProcessId, process => (float)process.NetworkSpeed!.Value)));
             }
         }
 

@@ -73,17 +73,7 @@ public sealed partial class MainViewModel : ObservableObject
     private string _energyImpactColumnHeader = "Score";
     private string _windowsBatteryUsageStatusText = "Windows battery usage not loaded yet.";
     private string _windowsBatteryUsageAuditText = string.Empty;
-    private string _selectedBatteryUsageTitle = "Battery Usage Details";
-    private string _selectedBatteryUsageSummary = "Select a battery usage block.";
-    private string _selectedBatteryUsageImpactStatusText = "Select a battery usage block.";
-    private string _selectedBatteryUsageImpactAuditText = string.Empty;
-    private DateTimeOffset? _selectedBatteryUsageStart;
-    private DateTimeOffset? _selectedBatteryUsageEnd;
-    private BatteryUsageSelection? _loadingBatteryUsageSelection;
-    private bool _isWholeDaySelected = true;
     private WindowsPowerMode? _currentWindowsPowerMode;
-    private BatteryUsageSnapshot _batteryUsage = new();
-    private DateTime _selectedBatteryUsageDate = DateTime.Today;
 
     public MainViewModel(SettingsService settingsService, CctkService cctkService, BatteryService batteryService, SensorService sensorService, ProcessStatsService processStatsService, WindowsPowerModeService windowsPowerModeService, BatteryUsageService batteryUsageService, IWindowsBatteryUsageService windowsBatteryUsageService, ScreenDimmerService screenDimmerService, WindowsThemeAutomationService windowsThemeAutomationService)
     {
@@ -109,7 +99,6 @@ public sealed partial class MainViewModel : ObservableObject
         EnergyImpactProcesses = new ObservableCollection<ProcessUsageInfo>();
         BatteryDrainEvents = new ObservableCollection<BatteryDrainEventInfo>();
         WindowsBatteryUsageProcesses = new ObservableCollection<WindowsBatteryUsageInfo>();
-        SelectedWindowsBatteryUsageProcesses = new ObservableCollection<WindowsBatteryUsageInfo>();
         FanReadings = new ObservableCollection<string>();
 
         if (!string.IsNullOrWhiteSpace(_settingsService.Current.LastDellThermalSetting))
@@ -131,10 +120,6 @@ public sealed partial class MainViewModel : ObservableObject
         ShowBatteryWattsDetailsCommand = new RelayCommand(() => ShowPage(DashboardPage.Watts));
         ShowUsageDetailsCommand = new RelayCommand(() => ShowPage(DashboardPage.Apps));
         ShowHistoryCommand = new RelayCommand(() => ShowPage(DashboardPage.History));
-        UpdateBatteryUsageRangeCommand = new RelayCommand(async parameter => await SelectBatteryUsageRangeAsync(parameter as BatteryUsageSelection));
-        PreviousBatteryUsageDayCommand = new RelayCommand(async () => await ShowBatteryUsageDayAsync(SelectedBatteryUsageDate.AddDays(-1)));
-        NextBatteryUsageDayCommand = new RelayCommand(async () => await ShowBatteryUsageDayAsync(SelectedBatteryUsageDate.AddDays(1)));
-        TodayBatteryUsageCommand = new RelayCommand(async () => await ShowBatteryUsageDayAsync(DateTime.Today));
 
         Dimmer = new DimmerViewModel(screenDimmerService);
         ConfigureTimer();
@@ -180,11 +165,8 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
             case DashboardPage.History:
                 _ = RefreshKeepsAwakeAsync();
-                if (_isWholeDaySelected)
-                {
-                    _ = SelectWholeDayAsync();
-                }
-
+                _historyListOf = null;
+                _ = RefreshHistoryAsync();
                 break;
             case DashboardPage.System:
                 NotifySystemChanged();
@@ -199,7 +181,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    // The list on the Apps tab: 0 apps, 1 GPU, memory, disk or network, 2 Windows data, 3 live score, 4 measured.
+    // The list on the Apps tab: 0 apps, 1 Windows data, 2 live score, 3 measured.
     public int SelectedUsageView
     {
         get => _selectedUsageView;
@@ -208,29 +190,21 @@ public sealed partial class MainViewModel : ObservableObject
             if (value >= 0 && SetProperty(ref _selectedUsageView, value))
             {
                 OnPropertyChanged(nameof(IsAppsView));
-                OnPropertyChanged(nameof(IsGpuView));
                 OnPropertyChanged(nameof(IsWindowsView));
                 OnPropertyChanged(nameof(IsLiveView));
                 OnPropertyChanged(nameof(IsMeasuredView));
-                OnPropertyChanged(nameof(IsRecordedView));
-                OnPropertyChanged(nameof(IsUsageFilterVisible));
                 OnPropertyChanged(nameof(IsAppDetailsVisible));
                 OnPropertyChanged(nameof(IsUsageListVisible));
-                // The first list belongs to the graphs of the CPU and its heat, the second one to all others.
-                SelectedUsageGraph = IsAppsView && !IsCpuGraph ? CpuCard : IsGpuView && IsCpuGraph ? GpuCard : SelectedUsageGraph;
+                OnPropertyChanged(nameof(IsUsageTableVisible));
                 RefreshWindowsListIfShown();
             }
         }
     }
 
     public bool IsAppsView => SelectedUsageView == 0;
-    public bool IsGpuView => SelectedUsageView == 1;
-    public bool IsWindowsView => SelectedUsageView == 2;
-    public bool IsLiveView => SelectedUsageView == 3;
-    public bool IsMeasuredView => SelectedUsageView == 4;
-    public bool IsRecordedView => IsAppsView || IsGpuView;
-    // Windows counts the network without telling whether the charger was in or the screen on.
-    public bool IsUsageFilterVisible => IsRecordedView && !(IsGpuView && SelectedUsageGraph == NetworkCard);
+    public bool IsWindowsView => SelectedUsageView == 1;
+    public bool IsLiveView => SelectedUsageView == 2;
+    public bool IsMeasuredView => SelectedUsageView == 3;
 
     private void RefreshWindowsListIfShown()
     {
@@ -271,7 +245,9 @@ public sealed partial class MainViewModel : ObservableObject
                 RefreshGraphBindingsFromSamples();
             }
 
-            ResetBatteryUsageDateOnDashboardOpen();
+            _historyDate = DateTime.Today;
+            _historySelection = null;
+            _ = RefreshHistoryAsync();
             RefreshProcesses();
             RefreshSinceUnplugged(DateTimeOffset.Now);
             RefreshUsagePeriod();
@@ -325,8 +301,6 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(BatteryFlowChipText));
                 OnPropertyChanged(nameof(PowerSaveChipText));
                 OnPropertyChanged(nameof(BatteryTimeText));
-                OnPropertyChanged(nameof(BatteryUsageRemainingText));
-                OnPropertyChanged(nameof(BatteryUsageRuntimeSummaryText));
                 OnPropertyChanged(nameof(IsSaveBatteryVisible));
                 OnPropertyChanged(nameof(BatteryPowerText));
                 NotifyTopCardsChanged();
@@ -432,8 +406,6 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(BatteryDrainSummaryBottomText));
                 OnPropertyChanged(nameof(BatteryFlowChipText));
                 OnPropertyChanged(nameof(BatteryTimeText));
-                OnPropertyChanged(nameof(BatteryUsageRemainingText));
-                OnPropertyChanged(nameof(BatteryUsageRuntimeSummaryText));
             }
         }
     }
@@ -492,42 +464,6 @@ public sealed partial class MainViewModel : ObservableObject
         private set => SetProperty(ref _windowsBatteryUsageAuditText, value);
     }
 
-    public string SelectedBatteryUsageTitle
-    {
-        get => _selectedBatteryUsageTitle;
-        private set => SetProperty(ref _selectedBatteryUsageTitle, value);
-    }
-
-    public string SelectedBatteryUsageSummary
-    {
-        get => _selectedBatteryUsageSummary;
-        private set => SetProperty(ref _selectedBatteryUsageSummary, value);
-    }
-
-    public string SelectedBatteryUsageImpactStatusText
-    {
-        get => _selectedBatteryUsageImpactStatusText;
-        private set => SetProperty(ref _selectedBatteryUsageImpactStatusText, value);
-    }
-
-    public string SelectedBatteryUsageImpactAuditText
-    {
-        get => _selectedBatteryUsageImpactAuditText;
-        private set => SetProperty(ref _selectedBatteryUsageImpactAuditText, value);
-    }
-
-    public DateTimeOffset? SelectedBatteryUsageStart
-    {
-        get => _selectedBatteryUsageStart;
-        private set => SetProperty(ref _selectedBatteryUsageStart, value);
-    }
-
-    public DateTimeOffset? SelectedBatteryUsageEnd
-    {
-        get => _selectedBatteryUsageEnd;
-        private set => SetProperty(ref _selectedBatteryUsageEnd, value);
-    }
-
     public WindowsPowerMode? CurrentWindowsPowerMode
     {
         get => _currentWindowsPowerMode;
@@ -546,58 +482,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public BatteryUsageSnapshot BatteryUsage
-    {
-        get => _batteryUsage;
-        private set
-        {
-            if (SetProperty(ref _batteryUsage, value))
-            {
-                OnPropertyChanged(nameof(BatteryUsageTitle));
-                OnPropertyChanged(nameof(BatteryUsageSessionText));
-                OnPropertyChanged(nameof(BatteryUsageActiveText));
-                OnPropertyChanged(nameof(BatteryUsageIdleText));
-                OnPropertyChanged(nameof(BatteryUsageEstimatedDrainText));
-                OnPropertyChanged(nameof(BatteryUsageSleepDrainText));
-                OnPropertyChanged(nameof(BatteryUsageChargeBehaviorText));
-                OnPropertyChanged(nameof(BatteryUsageSinceFullChargeText));
-                OnPropertyChanged(nameof(BatteryUsageRemainingText));
-                OnPropertyChanged(nameof(BatteryUsageRuntimeSummaryText));
-                OnPropertyChanged(nameof(BatteryUsageBuckets));
-                OnPropertyChanged(nameof(BatteryDays));
-                OnPropertyChanged(nameof(BatteryUsageDateText));
-            }
-        }
-    }
-
-    public DateTime SelectedBatteryUsageDate
-    {
-        get => _selectedBatteryUsageDate;
-        private set
-        {
-            DateTime date = value.Date;
-            if (date > DateTime.Today)
-            {
-                date = DateTime.Today;
-            }
-
-            if (SetProperty(ref _selectedBatteryUsageDate, date))
-            {
-                OnPropertyChanged(nameof(BatteryUsageDateText));
-                OnPropertyChanged(nameof(CanShowNextBatteryUsageDay));
-                OnPropertyChanged(nameof(BatteryUsageRemainingText));
-                OnPropertyChanged(nameof(BatteryUsageRuntimeSummaryText));
-            }
-        }
-    }
-
     public ObservableCollection<ProcessUsageInfo> TopCpuProcesses { get; }
     public ObservableCollection<ProcessUsageInfo> TopMemoryProcesses { get; }
     public ObservableCollection<ProcessUsageInfo> TopGpuProcesses { get; }
     public ObservableCollection<ProcessUsageInfo> EnergyImpactProcesses { get; }
     public ObservableCollection<BatteryDrainEventInfo> BatteryDrainEvents { get; }
     public ObservableCollection<WindowsBatteryUsageInfo> WindowsBatteryUsageProcesses { get; }
-    public ObservableCollection<WindowsBatteryUsageInfo> SelectedWindowsBatteryUsageProcesses { get; }
     public ObservableCollection<string> FanReadings { get; }
 
     public ICommand RefreshDellChargeCommand { get; }
@@ -612,12 +502,8 @@ public sealed partial class MainViewModel : ObservableObject
     public ICommand SetDashboardWindowBehaviorCommand { get; }
     public ICommand ShowUsageDetailsCommand { get; }
     public ICommand ShowBatteryWattsDetailsCommand { get; }
-    public ICommand UpdateBatteryUsageRangeCommand { get; }
     public ICommand ShowLiveCommand { get; }
     public ICommand ShowHistoryCommand { get; }
-    public ICommand PreviousBatteryUsageDayCommand { get; }
-    public ICommand NextBatteryUsageDayCommand { get; }
-    public ICommand TodayBatteryUsageCommand { get; }
 
     public string BatterySummary => Battery.Percentage > 0
         ? $"{Battery.Percentage}% - {(Battery.IsPluggedIn ? "Plugged in" : "On battery")}"
@@ -718,27 +604,8 @@ public sealed partial class MainViewModel : ObservableObject
     public string AboutToolTip => $"PowerTray {AppVersionText}{Environment.NewLine}{FooterStatusText}";
     public string FooterStatusText => $"{AdminChipText} | {HwinfoChipText} | {SampleIntervalText} | Window 10 min | power: {PowerModeText} | cctk: {CctkStatusText}";
     public string FriendlyChargeMode => FormatFriendlyChargeMode(DellChargeSetting);
-    public string BatteryUsageTitle => BatteryUsage.Title;
-    public IReadOnlyList<BatteryDay> BatteryDays => BatteryUsage.Days;
-    public string BatteryUsageSessionText => BatteryUsage.SessionText;
-    public string BatteryUsageActiveText => BatteryUsage.ActiveText;
-    public string BatteryUsageIdleText => BatteryUsage.IdleText;
-    public string BatteryUsageEstimatedDrainText => BatteryUsage.EstimatedDrainText;
-    public string BatteryUsageSleepDrainText => BatteryUsage.SleepDrainText;
-    public string BatteryUsageChargeBehaviorText => BatteryUsage.ChargeBehaviorText;
-    public string BatteryUsageSinceFullChargeText => BatteryUsage.SinceFullChargeText;
-    public string BatteryUsageRemainingText => SelectedBatteryUsageDate == DateTime.Today
-        ? $"Remaining: {BatteryTimeText.Replace(" remaining", "", StringComparison.Ordinal)}"
-        : "Remaining: current day only";
-    public string BatteryUsageRuntimeSummaryText => $"{BatteryUsageSinceFullChargeText} | {BatteryUsageRemainingText}";
-    public IReadOnlyList<BatteryUsageBucket> BatteryUsageBuckets => BatteryUsage.Buckets;
-    public string BatteryUsageDateText => SelectedBatteryUsageDate == DateTime.Today
-        ? "Today"
-        : SelectedBatteryUsageDate.ToString("MMM d");
-    public bool CanShowNextBatteryUsageDay => SelectedBatteryUsageDate < DateTime.Today;
     public string TopAppUsageEmptyText => EnergyImpactProcesses.Count == 0 ? "No resource impact data yet" : string.Empty;
     public string WindowsBatteryUsageEmptyText => WindowsBatteryUsageProcesses.Count == 0 ? WindowsBatteryUsageStatusText : string.Empty;
-    public string SelectedWindowsBatteryUsageEmptyText => SelectedWindowsBatteryUsageProcesses.Count == 0 ? SelectedBatteryUsageImpactStatusText : string.Empty;
     public string BatteryWattsNowDetailText => BatteryPowerWatts is { } value ? $"{value:N1} W" : "--";
     public string BatteryWattsAverageDetailText => FormatAverageWatts(AverageOverTime(BatteryWattsGraphValues, _sampleSeconds));
     public string BatteryWattsMinDrainDetailText => FormatMinDrainWatts(BatteryWattsGraphValues);
@@ -1101,7 +968,8 @@ public sealed partial class MainViewModel : ObservableObject
     private TimeSpan GetProcessRefreshInterval() =>
         IsDetailedDiagnosticsActive ? DiagnosticProcessRefreshInterval : IsLiveShown ? LiveProcessRefreshInterval : ProcessRefreshInterval;
 
-    private bool IsLiveShown => IsDashboardVisible && !IsMeasuring && IsLivePageVisible;
+    // The small graphs in the lists of the System page move too.
+    private bool IsLiveShown => IsDashboardVisible && !IsMeasuring && (IsLivePageVisible || (IsSystemPageVisible && HasSystemTrend));
 
     // Not during a test: reading less often costs less, and both parts have to be alike.
     private bool IsDetailedDiagnosticsActive => IsDashboardVisible && !IsMeasuring && (IsUsageDetailsVisible || IsBatteryWattsDetailsVisible);
@@ -1168,7 +1036,6 @@ public sealed partial class MainViewModel : ObservableObject
         _isRefreshing = true;
         try
         {
-            DateTime selectedDate = SelectedBatteryUsageDate;
             DateTimeOffset now = DateTimeOffset.Now;
             bool dashboardVisible = IsDashboardVisible;
             bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled || KeepsReading;
@@ -1179,7 +1046,8 @@ public sealed partial class MainViewModel : ObservableObject
             BatteryHealthInfo? cachedHealth = now - _lastBatteryHealthRead < healthMaxAge ? Battery.BatteryHealth : null;
             // It costs a little, so only while somebody looks at it.
             SensorSample[] sinceProcesses = _samples.Where(sample => sample.Timestamp > _lastProcessRefresh).ToArray();
-            bool readNetworkUse = dashboardVisible && IsLivePageVisible && ShowTopDrain && _settingsService.Current.ShowNetworkColumn;
+            bool readNetworkUse = dashboardVisible && ((IsLivePageVisible && ShowTopDrain && _settingsService.Current.ShowNetworkColumn) || (IsSystemPageVisible && _systemView == SystemView.Connections));
+            string chosenCard = dashboardVisible && IsLivePageVisible ? _selectedCardKind : string.Empty;
             RefreshSnapshot snapshot = await Task.Run(() =>
             {
                 Stopwatch totalWatch = Stopwatch.StartNew();
@@ -1188,6 +1056,8 @@ public sealed partial class MainViewModel : ObservableObject
                 IReadOnlyList<double> cores = _cpuCores.Read();
                 _diskAndNetwork.Read();
                 SystemMemoryInfo memory = ProcessStatsService.GetMemoryInfo();
+                _memoryParts = chosenCard == MemoryCard ? MemoryCounters.ReadParts() : null;
+                _gpuMemory = chosenCard == GpuCard ? MemoryCounters.ReadGpu() : null;
                 if (dashboardVisible)
                 {
                     _cpuCores.ReadSpeed();
@@ -1228,19 +1098,17 @@ public sealed partial class MainViewModel : ObservableObject
                 double powerModeMs = stepWatch.Elapsed.TotalMilliseconds;
 
                 stepWatch.Restart();
-                BatteryUsageSnapshot batteryUsage = _batteryUsageService.Record(battery, selectedDate, powerMode);
+                _batteryUsageService.Record(battery, powerMode);
                 double batteryUsageMs = stepWatch.Elapsed.TotalMilliseconds;
                 totalWatch.Stop();
 
                 return new RefreshSnapshot(
-                    selectedDate,
                     sensors,
                     cores,
                     memory,
                     battery,
                     processStats,
                     powerMode,
-                    batteryUsage,
                     DateTimeOffset.Now,
                     new RefreshTiming(
                         totalWatch.Elapsed.TotalMilliseconds,
@@ -1301,13 +1169,9 @@ public sealed partial class MainViewModel : ObservableObject
             SaveBatteryWhenLow(battery);
             CurrentWindowsPowerMode = snapshot.PowerMode;
             SyncDellThermalForPowerSourceChangeIfNeeded(battery.IsPluggedIn, snapshot.PowerMode);
-            if (snapshot.SelectedDate == SelectedBatteryUsageDate)
-            {
-                BatteryUsage = snapshot.BatteryUsage;
-            }
-
             if (dashboardVisible)
             {
+                _ = RefreshHistoryAsync(force: false);
                 ReplaceIfChanged(FanReadings, sensors.FanRpm.Count == 0
                     ? ["Fan RPM unavailable"]
                     : sensors.FanRpm.Select(f => $"{f.Key}: {f.Value:N0} RPM"),
@@ -1324,6 +1188,7 @@ public sealed partial class MainViewModel : ObservableObject
                     MemoryPercent = snapshot.Memory.UsedPercent,
                     DiskSpeed = _diskAndNetwork.Disk?.Total,
                     NetworkSpeed = _diskAndNetwork.Network?.Total,
+                    Parts = PartsOf(_diskAndNetwork),
                     CorePercents = snapshot.Cores,
                     CpuTemperatureCelsius = sensors.CpuTemperatureCelsius,
                     IsCpuSlowedByHeat = sensors.IsCpuSlowedByHeat,
@@ -1404,35 +1269,6 @@ public sealed partial class MainViewModel : ObservableObject
             $"Refresh timing visible={dashboardVisible} total={timing.TotalMs:N0}ms sensor={timing.SensorMs:N0}ms battery={timing.BatteryStatusMs:N0}ms process={timing.ProcessMs:N0}ms powerMode={timing.PowerModeMs:N0}ms usageRecord={timing.BatteryUsageMs:N0}ms ui={uiMs:N0}ms processSampled={timing.ProcessSampled} deferredGraphs={_deferredGraphRefresh} samples={_samples.Count:N0}");
     }
 
-    private void ResetBatteryUsageDateOnDashboardOpen()
-    {
-        if (SelectedBatteryUsageDate == DateTime.Today)
-        {
-            return;
-        }
-
-        SelectedBatteryUsageDate = DateTime.Today;
-        _isWholeDaySelected = true;
-    }
-
-    private async Task RefreshSelectedBatteryUsageSnapshotAsync()
-    {
-        try
-        {
-            DateTime selectedDate = SelectedBatteryUsageDate;
-            BatteryUsageSnapshot snapshot = await Task.Run(() => _batteryUsageService.GetSnapshot(selectedDate));
-            if (selectedDate == SelectedBatteryUsageDate)
-            {
-                BatteryUsage = snapshot;
-            }
-        }
-        catch (Exception ex)
-        {
-            LogService.FeatureError(LogFeature.BatteryUsage, ex, "Failed to refresh battery usage snapshot.");
-            StatusMessage = ex.Message;
-        }
-    }
-
     private async Task RefreshWindowsBatteryUsageAsync(bool force)
     {
         DateTimeOffset now = DateTimeOffset.Now;
@@ -1465,70 +1301,6 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _isRefreshingWindowsBatteryUsage = false;
         }
-    }
-
-    private Task SelectWholeDayAsync()
-    {
-        _ = LoadSleepsAsync(SelectedBatteryUsageDate);
-        DateTimeOffset start = new(SelectedBatteryUsageDate);
-        DateTimeOffset end = new(SelectedBatteryUsageDate.AddDays(1));
-        return SelectBatteryUsageRangeAsync(new BatteryUsageSelection
-        {
-            Start = start,
-            End = end > DateTimeOffset.Now ? DateTimeOffset.Now : end,
-            Title = SelectedBatteryUsageDate == DateTime.Today ? "Today" : SelectedBatteryUsageDate.ToString("dddd d MMMM"),
-            Summary = DescribeWholeDay(SelectedBatteryUsageDate)
-        }, wholeDay: true);
-    }
-
-    private async Task SelectBatteryUsageRangeAsync(BatteryUsageSelection? selection, bool wholeDay = false)
-    {
-        if (selection is null)
-        {
-            return;
-        }
-
-        _isWholeDaySelected = wholeDay;
-        _loadingBatteryUsageSelection = selection;
-        SelectedBatteryUsageStart = wholeDay ? null : selection.Start; // Marks a part of the chart.
-        SelectedBatteryUsageEnd = wholeDay ? null : selection.End;
-        SelectedBatteryUsageTitle = selection.Title;
-        SelectedBatteryUsageSummary = selection.Summary;
-        NotifyHistoryTitle();
-        SelectedBatteryUsageImpactStatusText = "Loading Windows battery impact...";
-        SelectedBatteryUsageImpactAuditText = string.Empty;
-        ReplaceIfChanged(SelectedWindowsBatteryUsageProcesses, Array.Empty<WindowsBatteryUsageInfo>(), AreWindowsBatteryUsageRowsEquivalent);
-        OnPropertyChanged(nameof(SelectedWindowsBatteryUsageEmptyText));
-        try
-        {
-            WindowsBatteryUsageSnapshot snapshot = await Task.Run(() => _windowsBatteryUsageService.GetSnapshot(selection.Start, selection.End));
-            if (ReferenceEquals(_loadingBatteryUsageSelection, selection))
-            {
-                ReplaceIfChanged(SelectedWindowsBatteryUsageProcesses, snapshot.Apps, AreWindowsBatteryUsageRowsEquivalent);
-                SelectedBatteryUsageImpactStatusText = snapshot.Apps.Count == 0
-                    ? BuildSelectedWindowsBatteryUsageEmptyText(snapshot, selection)
-                    : snapshot.StatusText;
-                SelectedBatteryUsageImpactAuditText = snapshot.AuditText;
-                OnPropertyChanged(nameof(SelectedWindowsBatteryUsageEmptyText));
-            }
-        }
-        catch (Exception ex)
-        {
-            LogService.FeatureError(LogFeature.BatteryUsage, ex, "Failed to load selected Windows battery usage.");
-            SelectedBatteryUsageImpactStatusText = ex.Message;
-            SelectedBatteryUsageImpactAuditText = string.Empty;
-            OnPropertyChanged(nameof(SelectedWindowsBatteryUsageEmptyText));
-        }
-    }
-
-    private static string BuildSelectedWindowsBatteryUsageEmptyText(WindowsBatteryUsageSnapshot snapshot, BatteryUsageSelection selection)
-    {
-        if (snapshot.StatusText.Contains("administrator", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Windows battery impact needs elevated access. Install or restart the PowerTray helper service, or run PowerTray as Administrator.";
-        }
-
-        return $"No Windows app impact found for {selection.Start:HH:mm} - {selection.End:HH:mm}.";
     }
 
     public void RefreshCurrentWindowsPowerMode() => RefreshWindowsPowerMode(Battery.IsPluggedIn);
@@ -1652,7 +1424,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowSystemTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
             nameof(ShowSmallWindowButton), nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
-            nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn)
+            nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn), nameof(ShowTrendColumn)
         })
         {
             OnPropertyChanged(property);
@@ -1736,14 +1508,12 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private sealed record RefreshSnapshot(
-        DateTime SelectedDate,
         SensorReadings Sensors,
         IReadOnlyList<double> Cores,
         SystemMemoryInfo Memory,
         BatteryStatus Battery,
         ProcessStatsSnapshot? ProcessStats,
         WindowsPowerMode? PowerMode,
-        BatteryUsageSnapshot BatteryUsage,
         DateTimeOffset Timestamp,
         RefreshTiming Timing);
 

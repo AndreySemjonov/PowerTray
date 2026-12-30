@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
+using PowerTray.Controls;
 using PowerTray.Models;
 using PowerTray.Services;
 
@@ -26,6 +27,7 @@ public sealed partial class MainViewModel
     // Only while closing apps gains time, so not on the charger.
     public bool IsTimeColumnVisible { get; private set; }
     public bool ShowWattsColumn => _settingsService.Current.ShowWattsColumn;
+    public bool ShowTrendColumn => _settingsService.Current.ShowTrendColumn;
     public bool ShowGpuColumn => _settingsService.Current.ShowGpuColumn && !IsProcessDetailsOpen;
     public bool ShowMemoryColumn => _settingsService.Current.ShowMemoryColumn;
     public bool ShowDiskColumn => _settingsService.Current.ShowDiskColumn && !IsProcessDetailsOpen;
@@ -60,7 +62,7 @@ public sealed partial class MainViewModel
 
     public bool CanEndSelected => SelectedProcess?.Row is { CanEnd: true };
     public bool CanSlowSelected => SelectedProcess?.Row.ToApp() is { CanSlow: true };
-    public bool CanShowSelected => SelectedProcess is not null;
+    public bool CanShowSelected => SelectedProcess?.Row is { IsGroup: false };
     public string SlowSelectedText => SelectedProcess?.Row is { IsRemembered: true } or { IsEfficient: true } ? "Normal speed" : "Slow down";
 
     // The same column again turns the order around.
@@ -92,7 +94,7 @@ public sealed partial class MainViewModel
     // The app with this name, or else the chosen one.
     public ICommand ShowAppCommand => _showAppCommand ??= new RelayCommand(parameter =>
     {
-        if ((parameter as string ?? SelectedProcess?.Row.Name) is { } name)
+        if ((parameter as string ?? (CanShowSelected ? SelectedProcess?.Row.Name : null)) is { } name)
         {
             ShowAppUsage(name);
         }
@@ -161,13 +163,14 @@ public sealed partial class MainViewModel
             _ => true
         };
         ProcessColumn sort = isSortVisible ? _processSort : ProcessColumn.Cpu;
-        IReadOnlyList<ProcessRow> rows = ProcessRows.Build(usage, WattsOfApp(), extraTimes, sort, _isProcessSortAscending, ProcessFilter, _expandedApps, _processesCpuPercent, GroupsScripts);
+        IReadOnlyList<ProcessRow> rows = ProcessRows.Build(usage, WattsOfApp(), extraTimes, sort, _isProcessSortAscending, ProcessFilter, _expandedApps, _processesCpuPercent, GroupsScripts,
+            _settingsService.Current.SeparateBackground ? AppWindows.ReadProcessIds() : null, ShowTrendColumn ? _processStatsService.GetTrends(TrendControl.Readings) : null);
         if (_pausedApps.Count > 0)
         {
             _pausedApps.Keep(usage.Where(process => process.Started != default).Select(process => (process.ProcessId, process.Started.ToFileTime())).ToHashSet());
         }
 
-        SyncItems(Processes, rows.Select(row => row with
+        SyncItems(Processes, rows.Select(row => row.IsGroup ? row : row with
         {
             IsPaused = _pausedApps.Count > 0 && ProcessesOf(row).Any(process => _pausedApps.IsPaused(process.Id, process.StartFileTime)),
             Icon = _icons.Find(row.Name),

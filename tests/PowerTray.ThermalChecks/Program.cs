@@ -275,8 +275,8 @@ Expect("heat and memory: averages for hours, marks where the CPU slowed itself d
     && AppUsageHistoryService.BuildSlots(warm, minute0, TimeSpan.FromMinutes(1), 2) is [{ CpuTemperatureCelsius: 60, IsCpuSlowedByHeat: false }, { CpuTemperatureCelsius: 90, IsCpuSlowedByHeat: true }]
     && AppUsageHistoryService.SlowedTime(warm, minute0, minute0.AddSeconds(90)) == TimeSpan.FromSeconds(10));
 UsageSlice[] leaking = Enumerable.Range(0, 40).Select(i => Slice(i * 60, 60, false, 1, 1, 0) with { AppMemory = new() { ["Leak"] = (500 + i * 50) * 60, ["Steady"] = (3000 + i % 2 * 400) * 60 } }).ToArray();
-IReadOnlyList<AppUsageRow> memoryRows = AppUsageHistoryService.BuildMemoryRows(leaking, minute0, minute0.AddMinutes(40), batteryOnly: false);
-Expect("memory list: the largest first, and only the app that keeps growing is named", memoryRows is [{ Name: "Steady" }, { Name: "Leak" }] && !memoryRows[0].Note!.Contains("growing") && memoryRows[1].Note!.Contains("keeps growing: +1") && AppUsageHistoryService.BuildMemoryRows(leaking[..20], minute0, minute0.AddMinutes(40), false).All(row => !row.Note!.Contains("growing")));
+AppUsageReport memoryTable = AppUsageHistoryService.BuildTable(leaking, minute0, minute0.AddMinutes(40), batteryOnly: false, DrainModel.Empty, AppColumn.Memory);
+Expect("memory column: the largest first, and only the app that keeps growing is named", memoryTable.Rows.Where(row => row.Memory.Average > 0).Select(row => row.Name).SequenceEqual(["Steady", "Leak"]) && memoryTable.Rows[0].Memory.Growth == 0 && memoryTable.Rows[1].DetailText.Contains("keeps growing: +1") && AppUsageHistoryService.MemoryOf(leaking[..20], minute0, minute0.AddMinutes(40), false).Values.All(memory => memory.Growth == 0));
 AppUsageReport whole = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: false, DrainModel.Empty);
 Expect("app list adds up to the graph", Math.Abs(whole.Rows.Sum(r => r.AveragePercent) - 40) < 0.01 && Math.Abs(whole.Rows.Sum(r => r.SharePercent) - 100) < 0.01);
 Expect("busiest app first, other last", whole.Rows[0].Name == "B" && whole.Rows[0].MaxPercent == 30 && whole.Rows[^1].Name == AppUsageHistoryService.OtherName);
@@ -284,7 +284,7 @@ AppUsageReport half = AppUsageHistoryService.BuildReport(slices, minute0, minute
 Expect("a selection counts only its part of a minute", half.Rows[0].Name == "A" && Math.Abs(half.Rows[0].AveragePercent - (30 * 60 + 5 * 30) / 90d) < 0.01 && half.Duration == TimeSpan.FromSeconds(90));
 AppUsageReport onBattery = AppUsageHistoryService.BuildReport(slices, minute0, minute0.AddMinutes(2), batteryOnly: true, DrainModel.Empty);
 Expect("battery view splits the measured drain", onBattery.Rows[0].Name == "B" && Math.Abs(onBattery.Rows[0].WattHours - 0.6) < 0.001 && Math.Abs(onBattery.Rows.Sum(r => r.WattHours) - 1) < 0.001 && Math.Abs(onBattery.Rows[^1].WattHours - 0.2) < 0.001);
-var slowRow = new AppUsageRow("Editor", 1, 1, TimeSpan.Zero, 1, 1, 1, true);
+var slowRow = new AppUsageRow("Editor", 1, 1, TimeSpan.Zero, 1, 1, true);
 Expect("slow button text follows the app", slowRow is { CanSlow: true, SlowText: "Slow down" } && (slowRow with { IsEfficient = true }).SlowText == "Slowed" &&
     (slowRow with { IsRemembered = true }).SlowText == "Slow on battery");
 Expect("no slow button for Windows itself or for rows that are no app", !(slowRow with { Name = "Desktop Window Manager" }).CanSlow && !(slowRow with { IsApp = false }).CanSlow);
@@ -295,8 +295,18 @@ Expect("dragging backwards selects the same slots", PowerTray.Controls.UsageDeta
     PowerTray.Controls.UsageDetailGraphControl.SelectionBetween(-50, 900, 549, 11) == new GraphSelection(0, 10));
 
 Expect("one app's line follows its own CPU", AppUsageHistoryService.BuildAppSlots(slices, minute0, TimeSpan.FromSeconds(60), 3, "B").SequenceEqual(new double?[] { 10, 30, null }));
-IReadOnlyList<AppUsageRow> gpuRows = AppUsageHistoryService.BuildGpuRows(slices, minute0, minute0.AddMinutes(2), batteryOnly: false);
-Expect("GPU apps are ranked for the chosen time", gpuRows.Select(r => r.Name).SequenceEqual(["A", "B"]) && Math.Abs(gpuRows[0].AveragePercent - 4) < 0.001 && Math.Abs(gpuRows[0].SharePercent - 80) < 0.001);
+AppUsageReport gpuTable = AppUsageHistoryService.BuildTable(slices, minute0, minute0.AddMinutes(2), batteryOnly: false, DrainModel.Empty, AppColumn.Gpu);
+Expect("app table: ranked by the chosen column, for the chosen time", gpuTable.Rows.Where(row => row.IsApp).Select(r => r.Name).Take(2).SequenceEqual(["A", "B"]) && Math.Abs(gpuTable.Rows[0].GpuPercent - 4) < 0.001 && Math.Abs(gpuTable.Rows.Sum(r => r.AveragePercent) - 40) < 0.01);
+AppUsageReport crowd = AppUsageHistoryService.BuildTable([Slice(0, 60, true, 0, 0, 0) with { AppCpuSeconds = Enumerable.Range(1, 30).ToDictionary(i => $"App {i}", i => i * 6d), AppGpuSeconds = null }], minute0, minute0.AddMinutes(1), false, DrainModel.Empty, AppColumn.Cpu);
+Expect("app table: small apps share one row and nothing gets lost", crowd.Rows.Count(row => !row.IsApp && row.Name.EndsWith("smaller apps")) == 1 && crowd.Apps.Count == 30 && Math.Abs(crowd.Rows.Sum(row => row.AveragePercent) - 46.5) < 0.001);
+Expect("history: the watts of a graph count only the time on battery, and the costliest hour is found", AppUsageHistoryService.BuildSlots([Slice(0, 60, false, 1, 1, 0), Slice(60, 60, true, 1, 1, 0) with { DrainWattHours = 0.2 }], minute0, TimeSpan.FromMinutes(2), 1)[0]!.BatteryPowerWatts is { } gaveWatts && Math.Abs(gaveWatts - 12) < 0.001
+    && AppUsageHistoryService.Costliest([Slice(0, 60, true, 1, 1, 0) with { DrainWattHours = 1 }, Slice(7200, 60, true, 1, 1, 0) with { DrainWattHours = 3 }], minute0, minute0.AddHours(3), TimeSpan.FromHours(1)) is { WattHours: 3 } costliest && costliest.Start.Hour == minute0.AddHours(2).LocalDateTime.Hour);
+BatteryUsageBucket Block(int i, int percent, BatteryUsageBucketKind kind = BatteryUsageBucketKind.Observed, bool plugged = false, bool hasData = true) => new() { Start = minute0.AddMinutes(15 * i), End = minute0.AddMinutes(15 * (i + 1)), BatteryPercent = percent, Kind = kind, IsPluggedIn = plugged, IsCharging = plugged, HasData = hasData, PowerMode = hasData ? WindowsPowerMode.Balanced : null };
+BatteryUsageBucket[] blocks = [Block(0, 80), Block(1, 70), Block(2, 69, BatteryUsageBucketKind.Sleep, hasData: false), Block(3, 68, BatteryUsageBucketKind.Sleep, hasData: false), Block(4, 90, plugged: true), Block(5, 0, hasData: false)];
+Expect("history: bands join blocks, and time to come has none", BatteryHistory.Bands(blocks) is [{ Kind: GraphBandKind.Sleep } slept, { Kind: GraphBandKind.Charging }, { Kind: GraphBandKind.Plan }, { Kind: GraphBandKind.Plan }] && slept.From == minute0.AddMinutes(30) && slept.To == minute0.AddMinutes(60)
+    && BatteryHistory.Levels(blocks, minute0, TimeSpan.FromMinutes(30), 4).SequenceEqual(new double?[] { 70, 68, 90, null }));
+Expect("history: a chosen part counts only what was used in it", BatteryHistory.Sum(blocks, minute0, minute0.AddHours(2)) is { UsedPercent: 12, SleepPercent: 2 } batteryUse && batteryUse.OnBattery == TimeSpan.FromMinutes(30) && batteryUse.Asleep == TimeSpan.FromMinutes(30) && batteryUse.Charging == TimeSpan.FromMinutes(15)
+    && BatteryHistory.Sum(blocks, minute0.AddMinutes(30), minute0.AddMinutes(45)) is { UsedPercent: 1 });
 
 SensorSample[] Readings(double degrees, bool? isSlowed, double memory, int minutes = 5) => Enumerable.Range(0, minutes * 30).Select(i => new SensorSample { Timestamp = minute0.AddMinutes(5).AddSeconds(-2 * i), CpuTemperatureCelsius = degrees, IsCpuSlowedByHeat = isSlowed, MemoryPercent = memory }).Reverse().ToArray();
 DateTimeOffset readingsEnd = minute0.AddMinutes(5);
@@ -325,6 +335,15 @@ using (var worker = System.Diagnostics.Process.Start(new System.Diagnostics.Proc
     worker.StandardInput.WriteLine();
     worker.WaitForExit();
 }
+
+string busyFolder = Directory.CreateTempSubdirectory("powertray-busy-").FullName, busyFile = Path.Combine(busyFolder, "busy.json");
+File.WriteAllText(busyFile, "old");
+Stream scanner = new FileStream(busyFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+Task letsGo = Task.Delay(60).ContinueWith(_ => scanner.Dispose());
+SettingsService.WriteAllTextAtomic(busyFile, "new");
+await letsGo;
+Expect("saving waits for a program that looks at the file", File.ReadAllText(busyFile) == "new" && !File.Exists(busyFile + ".tmp"));
+Directory.Delete(busyFolder, recursive: true);
 
 // The power plan of an app. The plans here are only numbers in this test, Windows is never asked.
 string planFolder = Directory.CreateTempSubdirectory("powertray-plan-").FullName;
@@ -390,7 +409,7 @@ Expect("learns the GPU apart from the CPU and screen", gaming.Learned() is { } a
 AppUsageReport gameReport = AppUsageHistoryService.BuildReport([Slice(0, 3600, true, 5, 1, 0) with { DrainWattHours = 30, Brightness = 50, GpuPercent = 60, AppGpuSeconds = new() { ["Game"] = 55 * 3600, ["A"] = 5 * 3600 } }], minute0, minute0.AddHours(1), true, gaming);
 Expect("an app that mostly uses the GPU gets its part of the drain", gameReport.Rows[0].Name == "Game" && Math.Abs(gameReport.Rows[0].WattHours - 60 * 0.25 * 55 / 60) < 1 && Math.Abs(gameReport.Rows.Sum(r => r.WattHours) - 30) < 0.001 && gameReport.Rows[^1].Note == "Wi-Fi, idle");
 AppUsageReport litReport = AppUsageHistoryService.BuildReport([Slice(0, 3600, true, 20, 0, 0) with { DrainWattHours = 20, Brightness = 60 }], minute0, minute0.AddHours(1), true, lit);
-Expect("the screen gets its own row and everything adds up", litReport.Rows.Select(r => r.Name).SequenceEqual(["A", "Screen", "Other hardware"]) && Math.Abs(litReport.Rows.Sum(r => r.SharePercent) - 100) < 0.001 && litReport.Rows[1].CpuText == "Avg brightness 60%");
+Expect("the screen gets its own row and everything adds up", litReport.Rows.Select(r => r.Name).SequenceEqual(["A", "Screen", "Other hardware"]) && Math.Abs(litReport.Rows.Sum(r => r.SharePercent) - 100) < 0.001 && litReport.Rows[1].DetailText == "Avg brightness 60%");
 void AddDrain(double cpu) => drain = drain.Add(cpu, 8 + 0.5 * cpu + (random.NextDouble() - 0.5) * 4);
 
 UsageSlice[] busy = Enumerable.Range(0, 10).Select(i => Slice(i * 60, 60, true, 35, 2, 1)).ToArray();
@@ -446,8 +465,8 @@ Expect("tip after three bad nights in a row", SleepReport.Tip(badNights).StartsW
 Expect("no tip when one of them was fine", SleepReport.Tip([.. badNights[..3], Night(1, 1, 1), badNights[4]]) == "" && SleepReport.Tip(badNights[3..]) == "");
 string Reason(string number, string text) => SleepReport.Parse(507, System.Xml.Linq.XElement.Parse($"<Event><EventData><Data Name='DurationInUs'>27748073865</Data><Data Name='Reason'>{number}</Data></EventData></Event>"), $"Reason: {text}.")!.WokenBy;
 Expect("wake reasons in plain words", Reason("55", "Austerity Battery Drain Budget Exceeded") == "Windows, to stop a high battery loss" && Reason("16777220", "16777220") == "" && Reason("15", "Lid") == "Lid");
-DateTime nightDay = night!.Woke.LocalDateTime.Date;
-Expect("the day's list leaves out moments and other days", SleepReport.LongerThanAMoment([night, night with { Length = TimeSpan.FromSeconds(48) }, night with { Woke = night.Woke.AddDays(1) }], nightDay).Count == 1);
+DateTimeOffset nightDay = new(night!.Woke.LocalDateTime.Date);
+Expect("the day's list leaves out moments and other days", SleepReport.LongerThanAMoment([night, night with { Length = TimeSpan.FromSeconds(48) }, night with { Woke = night.Woke.AddDays(2) }], nightDay, nightDay.AddDays(1)).Count == 1);
 
 // 1 Wh per minute is 60 W, and A takes the rule of thumb's share of it.
 IReadOnlyDictionary<string, AppCost> extra = BatteryTimeRules.Costs(busy, busyEnd, 60, DrainModel.Empty);
@@ -505,8 +524,8 @@ var scriptRuns = new AppRunLog(Path.Combine(checksRoot, "script-runs.jsonl"));
 scriptRuns.Add(scripts[0], DrainModel.Empty);
 Expect("script groups: the terminal's page lists the runs of its scripts, with their names", scriptRuns.Of("Terminal").Count == 0 && scriptRuns.Of("Terminal", isGrouped: true) is [{ App: "A", Starter: "Terminal" }] && scriptRuns.Of("A").Count == 1);
 Dictionary<string, double> diskUse = AppUsageHistoryService.SumDisk(scripts, minute0.AddSeconds(30), minute0.AddSeconds(120), batteryOnly: false);
-IReadOnlyList<AppUsageRow> diskRows = AppUsageHistoryService.BuildTrafficRows(diskUse);
-Expect("disk use per app: only the chosen part, largest first, tiny use left out", diskUse["B"] == 950 && diskUse["A"] == 250 && diskRows is [{ Name: "B", BarPercent: 100 }, { Name: "A" }] && Math.Abs(diskRows[1].SharePercent - 250 / 1200.01 * 100) < 0.01 && AppUsageHistoryService.BuildTrafficRows(new Dictionary<string, double>()).Count == 0);
+IReadOnlyList<AppUsageRow> diskRows = AppUsageHistoryService.BuildTable(scripts, minute0.AddSeconds(30), minute0.AddSeconds(120), false, DrainModel.Empty, AppColumn.Disk).Rows;
+Expect("disk use per app: only the chosen part, largest first", diskUse["B"] == 950 && diskUse["A"] == 250 && diskRows is [{ Name: "B", DiskMegabytes: 950 }, { Name: "A" }, ..] && diskRows.All(row => row.NetworkMegabytes is null));
 
 // The battery lasts shorter: who is to blame.
 var changeNow = minute0.AddMinutes(30);
@@ -623,6 +642,10 @@ Expect("lesson: stopped by the charger, and nothing learned from nonsense", RunL
 Expect("lesson: the 12 steps do not change brightness and load together", DrainLesson.Steps.Count == 12 && DrainLesson.Steps.Zip(DrainLesson.Steps.Skip(1)).All(pair => pair.First != pair.Second));
 Expect("CPU temperature: from the registers of a real Core Ultra, and none without a valid reading", CpuTemperature.FromRegisters(0x80640000, 0x88170E8A) == 77 && CpuTemperature.FromRegisters(0x80640000, 0x00170E8A) is null && CpuTemperature.FromRegisters(0, 0) is null);
 Expect("one missed temperature: tried again after seconds, and rarer while nobody answers", BuiltInSensorProvider.RetryAfter(1) == TimeSpan.FromSeconds(5) && BuiltInSensorProvider.RetryAfter(3) == TimeSpan.FromSeconds(20) && BuiltInSensorProvider.RetryAfter(2000) == TimeSpan.FromMinutes(5));
+System.Windows.Point[] line = [new(10, 50), new(20, 10), new(40, 10)];
+Expect("the point on a graph follows the line between two readings, and shows nothing beside it", PowerTray.Controls.GraphCurve.HeightAt(line, 10) is < 50.01 and > 49.9 && Math.Abs(PowerTray.Controls.GraphCurve.HeightAt(line, 15)!.Value - 30) < 0.1
+    && PowerTray.Controls.GraphCurve.HeightAt(line, 12) > PowerTray.Controls.GraphCurve.HeightAt(line, 13) && Math.Abs(PowerTray.Controls.GraphCurve.HeightAt(line, 33)!.Value - 10) < 0.01
+    && PowerTray.Controls.GraphCurve.HeightAt(line, 9) is null && PowerTray.Controls.GraphCurve.HeightAt(line, 41) is null && PowerTray.Controls.GraphCurve.HeightAt([], 5) is null);
 Expect("CPU watts: energy over time, and none after a reset", Math.Abs(BuiltInSensorProvider.Watts(10388300000, 1527)!.Value - 24.49) < 0.01 && BuiltInSensorProvider.Watts(-5, 1000) is null && BuiltInSensorProvider.Watts(5, 0) is null);
 Expect("new version: only a higher one counts", UpdateCheck.ParseNewer("{\"tag_name\":\"v1.2.0\"}", new Version(1, 1, 9, 0))?.ToString() == "1.2.0" && UpdateCheck.ParseNewer("{\"tag_name\":\"v1.2.0\"}", new Version(1, 2, 0, 0)) is null &&
     UpdateCheck.ParseNewer("{\"tag_name\":\"0.9.3\"}", new Version(0, 14, 0, 0)) is null && UpdateCheck.ParseNewer("{\"message\":\"Not Found\"}", new Version(1, 0)) is null);
@@ -677,6 +700,11 @@ Expect("processes: the disk column adds up an app, and sorts", Rows(ProcessColum
 Expect("processes: every column sorts, and turns around", Rows(ProcessColumn.Memory)[0].Name == "Small" && Rows(ProcessColumn.Time)[0].Name == "Small" && Rows(ProcessColumn.Cpu, isAscending: true)[0].Name == "Small" && Rows(ProcessColumn.Name, isAscending: true)[0].Name == "Big");
 Expect("processes: an open app shows its own below it, by the same column", Rows(expanded: "Big").Select(row => row.ProcessId).SequenceEqual([0, 21, 20, 0, 0]) && Rows(expanded: "Small").Count == 3);
 Expect("processes: the filter finds names and numbers", Rows(filter: " sma").Single().Name == "Small" && Rows(filter: "21").Select(row => (row.Name, row.ProcessId)).SequenceEqual([("Big", 0), ("Big", 21)]) && Rows(filter: "nothing").Count == 0);
+IReadOnlyList<ProcessRow> InGroups(params string[] closed) => ProcessRows.Build([Process("Editor", 51, 2), Process("Editor", 52, 1), Process("Helper", 53, 9), Process("Mail", 54, 0.5)], (cpu, _) => cpu, gains, ProcessColumn.Cpu, false, "", closed.ToHashSet(), 20, withWindow: new HashSet<int> { 52, 54 }, trendOf: ids => [ids.Sum()]);
+Expect("processes: apps with a window above, the rest below, each group with its own sum", InGroups() is [{ IsGroup: true, Name: "Apps", Count: 2, Cpu: 3.5, CanEnd: false }, { Name: "Editor" }, { Name: "Mail" }, { IsGroup: true, Cpu: 9, IsExpanded: true }, { Name: "Helper" }] && InGroups()[1].Trend.SequenceEqual([103f]) && !InGroups()[0].ToApp().CanSlow
+    && InGroups(ProcessRows.AppsKey).Select(row => row.Name).SequenceEqual(["Apps", "Background processes", "Helper"]));
+Expect("windows: reading them finds some, and never the desktop itself", AppWindows.ReadProcessIds().All(id => id > 0));
+Expect("memory: its parts are not larger than all of it", MemoryCounters.ReadParts() is not { } memoryParts || memoryParts is { Windows: > 0, Free: >= 0 } && memoryParts.Windows + memoryParts.KeptFiles + memoryParts.Free <= ProcessStatsService.GetMemoryInfo().TotalBytes);
 Expect("processes: apps that do next to nothing stay in place, a busy one does not", ProcessRows.Build([Process("Alpha", 41, 0.01), Process("Beta", 42, 0.09), Process("Busy", 43, 3)], (_, _) => 0, gains, ProcessColumn.Watts, false, "", new HashSet<string>(), 20).Select(row => row.Name).SequenceEqual(["Busy", "Alpha", "Beta"]));
 ProcessUsageInfo[] online = [new() { Name = "Sync", ProcessId = 31, NetworkSpeed = 2.5, Started = DateTime.Today }, new() { Name = "Sync", ProcessId = 32, NetworkSpeed = 0.5, Started = DateTime.Today }, new() { Name = "Mail", ProcessId = 33, NetworkSpeed = 0.02, Started = DateTime.Today }, new() { Name = "Idle", ProcessId = 34, NetworkSpeed = 0, Started = DateTime.Today }];
 IReadOnlyList<ProcessRow> byNetwork = ProcessRows.Build(online, CpuWatts.OfApp(null, 0.5, null), new Dictionary<string, TimeSpan>(), ProcessColumn.Network, false, "", new HashSet<string>(), 0);
@@ -729,10 +757,16 @@ Console.WriteLine($"     disk: wrote {16 << 20:N0} bytes, Windows counted {diskW
 bool isServer = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "InstallationType", null) is string installation && installation.StartsWith("Server");
 Expect("disk: Windows counts what a process writes", isServer || diskWritten is >= 16 << 20 and < 48 << 20);
 Dictionary<ulong, AdapterBytes> Adapters(params (ulong Id, long Received, long Sent)[] adapters) => adapters.ToDictionary(adapter => adapter.Id, adapter => new AdapterBytes($"A{adapter.Id}", adapter.Received, adapter.Sent));
-Expect("network: all adapters together, named by the busiest one", DiskAndNetwork.SpeedOf(Adapters((1, 0, 0), (2, 5_000_000, 0)), Adapters((1, 1_000_000, 0), (2, 9_000_000, 2_000_000)), 2) is { Down: 2.5, Up: 1, Total: 3.5, Adapter: "A2" });
-Expect("network: a new adapter or one that starts counting again makes no jump, and the first reading says nothing", DiskAndNetwork.SpeedOf(Adapters((1, 9_000_000, 500)), Adapters((1, 100, 500), (2, 7_000_000, 0)), 1) is { Total: 0, Adapter: "" } && DiskAndNetwork.SpeedOf(Adapters(), Adapters((1, 5, 5)), 1) is null);
+Expect("network: all adapters together, named by the busiest one", DiskAndNetwork.Together(DiskAndNetwork.SpeedsOf(Adapters((1, 0, 0), (2, 5_000_000, 0)), Adapters((1, 1_000_000, 0), (2, 9_000_000, 2_000_000)), 2)) is { Down: 2.5, Up: 1, Total: 3.5, Adapter: "A2" });
+Expect("network: a new adapter or one that starts counting again makes no jump, and the first reading says nothing", DiskAndNetwork.Together(DiskAndNetwork.SpeedsOf(Adapters((1, 9_000_000, 500)), Adapters((1, 100, 500), (2, 7_000_000, 0)), 1)) is { Total: 0, Adapter: "" } && DiskAndNetwork.Together(DiskAndNetwork.SpeedsOf(Adapters(), Adapters((1, 5, 5)), 1)) is null);
 var interfaces = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().ToLookup(adapter => adapter.Name);
 Expect("network: names and bytes are those .NET tells", DiskAndNetwork.ReadAdapters().Values.All(adapter => interfaces[adapter.Name].Any(same => Math.Abs(same.GetIPStatistics().BytesReceived - adapter.Received) < 50_000_000)));
+
+var speeds = new DiskAndNetwork();
+speeds.Read();
+Thread.Sleep(300);
+speeds.Read();
+Expect("disk: every drive by itself, together as much as all of them", isServer || (speeds is { Disk: { } allDisks, Drives.Count: > 0 } && Math.Abs(speeds.Drives.Sum(drive => drive.Speed.Total) - allDisks.Total) < 0.01));
 
 // Startup apps, in a registry key and a folder of their own.
 string startupKey = $@"Software\PowerTrayChecks-{Guid.NewGuid():N}", startupFolder = Path.Combine(Path.GetTempPath(), $"powertray-startup-{Guid.NewGuid():N}");
@@ -806,7 +840,7 @@ SystemRow[] lines = [Line("b", "10.0.0.2", ""), Line("a", "", $"{9.5:N1}%"), Lin
 string Order(SystemColumn? column, bool isAscending = true, string filter = "") => string.Concat(SystemRows.Arrange(lines, filter, column, isAscending).Select(row => row.Name));
 Expect("system lists: numbers sort as numbers, empty cells stay last, no column keeps the order", Order(null) == "bac" && Order(SystemColumn.Name) == "abc" && Order(SystemColumn.Name, false) == "cba" && Order(SystemColumn.Third) == "acb" && Order(SystemColumn.Third, false) == "cab" && Order(SystemColumn.First) == "cba" && Order(null, filter: " 10.0") == "bc");
 Expect("this PC: Windows 11 by its build, and no empty lines", ComputerInfo.WindowsName("Windows 10 Pro", 26100, "24H2", "1") == "Windows 11 Pro 24H2 (26100.1)" && ComputerInfo.WindowsName("Windows 10 Pro", 19045, "22H2", "") == "Windows 10 Pro 22H2 (19045)" && ComputerInfo.Date("10/05/2026") == new DateTime(2026, 10, 5).ToString("d")
-    && ComputerInfo.Read(new SystemMemoryInfo(), new BatteryHealthInfo()).Any(fact => fact.Name == "Processor"));
+    && ComputerInfo.Read(new SystemMemoryInfo()).Any(fact => fact.Name == "Processor"));
 
 SensorSample[] Power(Func<int, double> cpu, Func<int, double?> watts) => Enumerable.Range(0, 40).Select(i => new SensorSample { CpuUsagePercent = cpu(i), CpuPackagePowerWatts = watts(i) }).ToArray();
 Expect("CPU watts: learned from the power reading of the CPU", Math.Abs(CpuWatts.PerPercent(Power(i => i, i => 4 + 0.3 * i)) ?? 0) is > 0.299 and < 0.301);
@@ -920,7 +954,7 @@ try
     Expect("saving after a cut-off line keeps both", new AppUsageHistoryService(dataFolder).GetSlices(minute0.AddHours(-1)).Count == 4);
     Expect("the drain model is saved with the history", new AppUsageHistoryService(dataFolder).DrainModel.Minutes == 1);
 
-    // Three days ago, 90 minutes in one go: two finished hours, still there after the minutes are gone.
+    // Three days ago, 90 minutes in one go: six finished quarters of an hour, still there after the minutes are gone.
     string weekFolder = Path.Combine(dataFolder, "week");
     DateTimeOffset hour0 = new DateTimeOffset(DateTimeOffset.Now.UtcTicks / TimeSpan.TicksPerHour * TimeSpan.TicksPerHour, TimeSpan.Zero).AddDays(-3);
     var week = new AppUsageHistoryService(weekFolder);
@@ -929,7 +963,7 @@ try
     for (int i = 0; i < 2; i++)
     {
         IReadOnlyList<UsageSlice> hours = new AppUsageHistoryService(weekFolder).GetSlices(DateTimeOffset.Now.AddDays(-7));
-        Expect($"a week is kept per hour, power source and time away (start {i + 1})", hours.Count == 4 && hours.Single(h => h.Away).Seconds == 600 && hours.Sum(h => h.Seconds) == 5400 && hours.Count(h => h.OnBattery) == 1 && Math.Abs(hours.Sum(h => h.AppCpuSeconds["A"]) - 5400 * 20) < 1);
+        Expect($"a week is kept per quarter of an hour, power source and time away (start {i + 1})", hours.Count == 8 && hours.Where(h => h.Away).Sum(h => h.Seconds) == 600 && hours.Sum(h => h.Seconds) == 5400 && hours.Count(h => h.OnBattery) == 2 && Math.Abs(hours.Sum(h => h.AppCpuSeconds["A"]) - 5400 * 20) < 1);
         // The second start must not need the minutes any more, nor count them twice.
         if (i == 0) { var next = new AppUsageHistoryService(weekFolder); next.Record(Slice(0, 60, false, 1, 1, 0)); next.Flush(); File.Delete(Path.Combine(weekFolder, "app-usage-history.jsonl")); }
     }
@@ -938,14 +972,14 @@ try
     string batteryFolder = Path.Combine(dataFolder, "battery"), oldFile = Path.Combine(batteryFolder, "battery-usage-history.json"), samplesFile = Path.Combine(batteryFolder, "battery-usage-samples.jsonl");
     Directory.CreateDirectory(batteryFolder);
     string Sample(int minutesAgo) => $"{{\"timestamp\":\"{DateTimeOffset.Now.AddMinutes(-minutesAgo):O}\",\"batteryPercent\":57,\"isPluggedIn\":true}}";
-    File.WriteAllText(oldFile, $"{{\"activeSeconds\":1234,\"samples\":[{Sample(60 * 24 * 9)},{Sample(20)},{Sample(10)}]}}");
+    File.WriteAllText(oldFile, $"{{\"lastFullChargeCapacityMilliWattHours\":1234,\"samples\":[{Sample(60 * 24 * 9)},{Sample(20)},{Sample(10)}]}}");
     var batteryHistory = new BatteryUsageService(batteryFolder);
-    batteryHistory.Record(new BatteryStatus { Percentage = 57 }, DateTime.Today, null);
+    batteryHistory.Record(new BatteryStatus { Percentage = 57 }, null);
     batteryHistory.Flush();
     string firstLines = File.ReadAllText(samplesFile);
     Expect("old battery history moves to the new file", File.ReadLines(samplesFile).Count() == 3 && !File.ReadAllText(oldFile).Contains("batteryPercent") && File.ReadAllText(oldFile).Contains("1234"));
     var batteryAgain = new BatteryUsageService(batteryFolder);
-    batteryAgain.Record(new BatteryStatus { Percentage = 57 }, DateTime.Today, null);
+    batteryAgain.Record(new BatteryStatus { Percentage = 57 }, null);
     batteryAgain.Flush();
     // Two days ago: 80 -> 70% on battery with a 1% wobble, a charge nobody saw, then 90 -> 85% asleep.
     string daysFolder = Path.Combine(dataFolder, "days");
@@ -957,8 +991,8 @@ try
     for (int i = 0; i < 2; i++)
     {
         var dayHistory = new BatteryUsageService(daysFolder);
-        dayHistory.Record(full, DateTime.Today, null);
-        IReadOnlyList<BatteryDay> days = dayHistory.Record(full, DateTime.Today, null).Days;
+        dayHistory.Record(full, null);
+        IReadOnlyList<BatteryDay> days = dayHistory.GetSnapshot(DateTime.Today).Days;
         Expect($"one total per day, sleep included (start {i + 1})", days.Count == 2 && days[0] is { Percent: 15, Minutes: 3 } && days[1] is { Percent: 0 } && File.ReadLines(Path.Combine(daysFolder, "battery-days.jsonl")).Count() == 1);
     }
 

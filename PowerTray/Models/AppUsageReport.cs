@@ -1,6 +1,28 @@
+using MediaBrush = System.Windows.Media.Brush;
+
 namespace PowerTray.Models;
 
-public sealed record AppUsageReport(IReadOnlyList<AppUsageRow> Rows, TimeSpan Duration, TimeSpan BatteryDuration, double DrainWattHours, double CpuDrainWattHours);
+public enum AppColumn
+{
+    Battery,
+    Cpu,
+    Gpu,
+    Memory,
+    Disk,
+    Network,
+    Busy
+}
+
+// In megabytes. The growth is 0 for an app that does not keep growing.
+public readonly record struct AppMemory(double Average, double Highest, double Growth);
+
+public readonly record struct AppTotals(double WattHours, double Cpu, double Gpu, double Memory, double Disk, double Network, TimeSpan Time);
+
+public sealed record AppUsageReport(IReadOnlyList<AppUsageRow> Rows, TimeSpan Duration, TimeSpan BatteryDuration, double DrainWattHours, double CpuDrainWattHours)
+{
+    // Also the small ones that share a row.
+    public IReadOnlyList<AppUsageRow> Apps { get; init; } = [];
+}
 
 // Slots of the graph, first and last included.
 public sealed record GraphSelection(int First, int Last);
@@ -11,13 +33,21 @@ public sealed record SlowdownEffect(double BeforePercent, double AfterPercent, d
     public string Text => WattsSaved is >= 0.1 ? $"{CpuText}, about {WattsSaved:N1} W less" : CpuText;
 }
 
-public sealed record AppUsageRow(string Name, double AveragePercent, double MaxPercent, TimeSpan ActiveTime, double WattHours, double SharePercent, double BarPercent, bool IsApp)
+public sealed record AppUsageRow(string Name, double AveragePercent, double MaxPercent, TimeSpan ActiveTime, double WattHours, double SharePercent, bool IsApp)
 {
+    public double GpuPercent { get; init; }
+    public double DiskMegabytes { get; init; }
+    // Null when it was not asked for.
+    public double? NetworkMegabytes { get; init; }
+    public AppMemory Memory { get; init; }
+    public System.Windows.Media.ImageSource? Icon { get; init; }
+    // Of all rows together, for the colors.
+    public AppTotals Totals { get; init; }
     // The same app one week earlier; null when there is nothing to compare with.
     public AppUsageRow? LastWeek { get; init; }
     public bool IsEfficient { get; init; }
 
-    // For rows that are not about CPU: what they are instead.
+    // For rows that are no app: what they are instead.
     public string? Note { get; init; }
     // How much longer the battery would last without this app.
     public TimeSpan ExtraTime { get; init; }
@@ -32,7 +62,6 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public string Origin { get; init; } = string.Empty;
     // The program behind the name; empty when it is not known.
     public string FileName { get; init; } = string.Empty;
-    public string RunningText => RunningCount == 0 ? "not running now" : $"{RunningCount} running, {AppProcess.FormatMemory(MemoryBytes)}";
 
     // CPU use before and since the app was slowed down; null until there is enough to compare.
     public SlowdownEffect? Effect { get; init; }
@@ -48,12 +77,33 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public string ExtraTimeText => ExtraTime < TimeSpan.FromMinutes(1) ? string.Empty
         : IsOnlyIfOnBattery ? $"{(IsMeasured ? "✓ " : "~")}{WattsOnBattery:N1} W, -{FormatMinutes(ExtraTime)}" : $"{(IsMeasured ? "✓ " : "")}+{FormatMinutes(ExtraTime)}";
 
-    public string CpuText => Note is not null ? Note
-        : Effect is not null ? $"Eco: {Effect.CpuText}"
-        : LastWeek is not null ? $"Avg {AveragePercent:N1}%, before {LastWeek.AveragePercent:N1}%"
-        : IsApp ? $"Avg {AveragePercent:N1}% | Max {MaxPercent:N0}%{(RunningCount > 0 ? $" | {RunningText}" : "")}" : $"Avg {AveragePercent:N1}%";
+    public string WattHoursText => WattHours >= 0.005 ? $"{WattHours:N2} Wh" : string.Empty;
+    public string CpuText => AveragePercent >= 0.05 ? $"{AveragePercent:N1}%" : IsApp ? "0%" : string.Empty;
+    public string GpuText => GpuPercent >= 0.05 ? $"{GpuPercent:N1}%" : IsApp ? "0%" : string.Empty;
+    public string MemoryText => Memory.Average > 0 ? FormatMegabytes(Memory.Average) : string.Empty;
+    public string DiskText => DiskMegabytes >= 0.1 ? Services.AppUsageHistoryService.FormatMegabytes(DiskMegabytes) : string.Empty;
+    public string NetworkText => NetworkMegabytes >= 0.1 ? Services.AppUsageHistoryService.FormatMegabytes(NetworkMegabytes.Value) : string.Empty;
+    public string BusyText => ActiveTime >= TimeSpan.FromSeconds(1) ? FormatDuration(ActiveTime) : string.Empty;
+    public MediaBrush WattHoursHeat => ProcessRow.HeatOf(WattHours, Totals.WattHours);
+    public MediaBrush CpuHeat => ProcessRow.HeatOf(AveragePercent, Totals.Cpu);
+    public MediaBrush GpuHeat => ProcessRow.HeatOf(GpuPercent, Totals.Gpu);
+    public MediaBrush MemoryHeat => ProcessRow.HeatOf(Memory.Average, Totals.Memory);
+    public MediaBrush DiskHeat => ProcessRow.HeatOf(DiskMegabytes, Totals.Disk);
+    public MediaBrush NetworkHeat => ProcessRow.HeatOf(NetworkMegabytes ?? 0, Totals.Network);
+    public MediaBrush BusyHeat => ProcessRow.HeatOf(ActiveTime.TotalSeconds, Totals.Time.TotalSeconds);
 
-    public string EnergyText => WattHours >= 0.005 ? $"~{WattHours:N2} Wh" : string.Empty;
+    // For screen readers.
+    public string Label => $"{Name}, CPU {CpuText}, GPU {GpuText}{(MemoryText.Length > 0 ? $", memory {MemoryText}" : "")}{(WattHoursText.Length > 0 ? $", battery {WattHoursText}" : "")}";
+
+    public string GrowthText => Memory.Growth > 0 ? $"+{FormatMegabytes(Memory.Growth)}" : string.Empty;
+
+    // Beside the name.
+    public string DetailText => Note
+        ?? (Effect is not null ? $"was {Effect.CpuText}"
+        : Memory.Growth > 0 ? $"memory keeps growing: {GrowthText}"
+        : LastWeek is not null ? $"before {LastWeek.AveragePercent:N1}% CPU" : string.Empty);
+
+    private static string FormatMegabytes(double megabytes) => AppProcess.FormatMemory((long)(megabytes * Services.DiskAndNetwork.Megabyte));
 
     public string ShareText => $"{SharePercent:N0}%";
 
@@ -64,6 +114,7 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         Origin.Length > 0 ? $"Started by {Origin}" : null,
         RunningCount > 0 ? $"{RunningCount} running now, {AppProcess.FormatMemory(MemoryBytes)} memory" : null,
         Note ?? $"Average CPU: {AveragePercent:N1}%",
+        Memory.Average > 0 ? $"Memory in that time: {FormatMegabytes(Memory.Average)} on average, up to {FormatMegabytes(Memory.Highest)}{(Memory.Growth > 0 ? $", keeps growing: {GrowthText}" : "")}" : null,
         ExtraTime < TimeSpan.FromMinutes(1) ? null
             : IsOnlyIfOnBattery ? $"On battery it would use about {WattsOnBattery:N1} W: {FormatMinutes(ExtraTime)} less from the level now"
             : $"Closing it now: about {FormatMinutes(ExtraTime)} more on battery",
@@ -88,3 +139,16 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         : value.TotalMinutes >= 1 ? $"{(int)value.TotalMinutes}m {value.Seconds}s"
         : $"{Math.Max(0, (int)value.TotalSeconds)}s";
 }
+
+public enum GraphBandKind
+{
+    Sleep,
+    Charging,
+    Held,
+    Saver,
+    // Only named under the mouse.
+    Plan
+}
+
+// A time on a graph with something special about it.
+public sealed record GraphBand(DateTimeOffset From, DateTimeOffset To, GraphBandKind Kind, string Text);
