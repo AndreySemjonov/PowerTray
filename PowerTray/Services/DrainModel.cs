@@ -2,7 +2,18 @@ using System.Text.Json.Serialization;
 
 namespace PowerTray.Services;
 
-public readonly record struct LearnedDrain(double IdleWatts, double WattsPerCpuPercent, double WattsPerBrightnessPercent, double WattsPerGpuPercent);
+public readonly record struct LearnedDrain(double IdleWatts, double WattsPerCpuPercent, double WattsPerBrightnessPercent, double WattsPerGpuPercent)
+{
+    // What the same work would have used on battery.
+    public UsageSlice AsOnBattery(UsageSlice slice) => slice.OnBattery ? slice : slice with
+    {
+        OnBattery = true,
+        DrainWattHours = (IdleWatts + WattsPerCpuPercent * slice.CpuPercent + WattsPerBrightnessPercent * (slice.Brightness ?? 0) + WattsPerGpuPercent * (slice.GpuPercent ?? 0)) * slice.Seconds / 3600
+    };
+}
+
+// What one app uses on battery, and how much longer the battery lasts without it.
+public readonly record struct AppCost(double Watts, TimeSpan Time);
 
 // Learns "idle watts + watts per 1% CPU, brightness and GPU" of this PC from minutes on battery (least squares, newer minutes count more).
 public sealed class DrainModel
@@ -113,7 +124,9 @@ public sealed class DrainModel
         ? $"This PC: {learned.IdleWatts:N1} W idle + {learned.WattsPerCpuPercent:N2} W per 1% CPU" +
             (learned.WattsPerGpuPercent > 0 ? $" + {learned.WattsPerGpuPercent:N2} W per 1% GPU" : "") +
             (learned.WattsPerBrightnessPercent > 0 ? $" + {learned.WattsPerBrightnessPercent * 100:N1} W screen at full brightness." : ".")
-        : Minutes < MinutesNeeded
-            ? $"Rough estimate: learning this PC, {Minutes:N0} of {MinutesNeeded} min on battery."
-            : "Rough estimate: CPU use on battery was too steady to learn from.";
+        : $"Rough estimate: {LearningText}.";
+
+    public string LearningText => Minutes < MinutesNeeded
+        ? $"learning this PC, {Minutes:N0} of {MinutesNeeded} min on battery"
+        : "CPU use on battery was too steady to learn from";
 }

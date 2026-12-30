@@ -148,7 +148,7 @@ public sealed class ProcessStatsService
             .Where(process => process.GpuPercent > 0)
             .GroupBy(process => process.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(app => app.Key, app => Math.Min(100, app.Sum(process => process.GpuPercent)) * seconds, StringComparer.OrdinalIgnoreCase);
-        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent);
+        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent, WattsEstimated: battery.IsWattsEstimated);
     }
 
     // The running processes behind one name in the lists, with their start time because Windows reuses process numbers.
@@ -156,6 +156,8 @@ public sealed class ProcessStatsService
         .Where(process => process.Value.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
         .Select(process => (process.Key, process.Value.StartFileTime))
         .ToArray();
+
+    public IReadOnlySet<string> RunningNames => _previousProcesses.Values.Select(process => process.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     public string? FindName(int processId) => _previousProcesses.TryGetValue(processId, out ProcessCpuSnapshot process) ? process.Name : null;
 

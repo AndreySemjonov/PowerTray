@@ -204,7 +204,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    // The list on the Apps tab: 0 apps, 1 GPU, 2 Windows data, 3 live score.
+    // The list on the Apps tab: 0 apps, 1 GPU, 2 Windows data, 3 live score, 4 measured.
     public int SelectedUsageView
     {
         get => _selectedUsageView;
@@ -216,6 +216,7 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsGpuView));
                 OnPropertyChanged(nameof(IsWindowsView));
                 OnPropertyChanged(nameof(IsLiveView));
+                OnPropertyChanged(nameof(IsMeasuredView));
                 OnPropertyChanged(nameof(IsRecordedView));
                 OnPropertyChanged(nameof(IsCpuGraphVisible));
                 OnPropertyChanged(nameof(UsageStatsText));
@@ -230,6 +231,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsGpuView => SelectedUsageView == 1;
     public bool IsWindowsView => SelectedUsageView == 2;
     public bool IsLiveView => SelectedUsageView == 3;
+    public bool IsMeasuredView => SelectedUsageView == 4;
     public bool IsRecordedView => IsAppsView || IsGpuView;
     public bool IsCpuGraphVisible => !IsGpuView;
 
@@ -1052,6 +1054,8 @@ public sealed partial class MainViewModel : ObservableObject
         StatusMessage = BackgroundRecordingStatusText;
     }
 
+    public bool IsOpenShortcutEnabled => _settingsService.Current.EnableOpenShortcut;
+
     public void ReloadSettings()
     {
         IsBackgroundRecordingEnabled = _settingsService.Current.EnableBackgroundReadings;
@@ -1059,6 +1063,8 @@ public sealed partial class MainViewModel : ObservableObject
         StatusMessage = "Settings saved.";
         UpdateRefreshRate(Battery.IsPluggedIn, force: true);
         UpdateEfficiencyMode(Battery.IsPluggedIn);
+        OnPropertyChanged(nameof(SaveBatteryToolTip));
+        OnPropertyChanged(nameof(IsOpenShortcutEnabled));
         NotifyDashboardWindowBehaviorChanged();
         _screenDimmerService.ApplySettings();
         NotifyScreenDimmerChanged();

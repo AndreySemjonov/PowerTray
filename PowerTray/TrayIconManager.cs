@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Forms;
+using System.Windows.Interop;
 using System.Windows.Resources;
 using PowerTray.Models;
 using PowerTray.Services;
@@ -15,6 +17,8 @@ namespace PowerTray;
 public sealed class TrayIconManager : IDisposable
 {
     private const string AppDisplayName = "PowerTray";
+    private const int WmHotKey = 0x0312, OpenShortcutId = 5201;
+    private const uint ModAlt = 1, ModControl = 2, ModNoRepeat = 0x4000, KeyP = 0x50;
 
     private readonly MainViewModel _viewModel;
     private readonly Func<SettingsWindow> _settingsWindowFactory;
@@ -27,6 +31,7 @@ public sealed class TrayIconManager : IDisposable
     private DimmerWindow? _dimmerWindow;
     private WindowsThemeSettingsWindow? _windowsThemeSettingsWindow;
     private AppAlertWindow? _appAlertWindow;
+    private bool _hasOpenShortcut;
     private bool _disposed;
 
     public TrayIconManager(MainViewModel viewModel, Func<SettingsWindow> settingsWindowFactory, Func<DimmerWindow> dimmerWindowFactory, Func<WindowsThemeSettingsWindow> windowsThemeSettingsWindowFactory)
@@ -44,9 +49,14 @@ public sealed class TrayIconManager : IDisposable
         _appIcon = LoadTrayIcon();
         _notifyIcon = CreateNotifyIcon();
         UpdateTrayStatus();
+        ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
     }
 
-    public void Show() => _notifyIcon.Visible = true;
+    public void Show()
+    {
+        _notifyIcon.Visible = true;
+        UpdateOpenShortcut(); // After the icon, which has to tell when the keys are taken.
+    }
 
     public void ShowDashboard()
     {
@@ -166,6 +176,8 @@ public sealed class TrayIconManager : IDisposable
         }
 
         _disposed = true;
+        ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
+        UnregisterHotKey(0, OpenShortcutId);
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _viewModel.NotificationRequested -= ViewModel_NotificationRequested;
         _viewModel.AppAlertRequested -= ViewModel_AppAlertRequested;
@@ -260,12 +272,14 @@ public sealed class TrayIconManager : IDisposable
             return;
         }
 
-        if (e.PropertyName is nameof(MainViewModel.Battery)
+        if (e.PropertyName == nameof(MainViewModel.IsOpenShortcutEnabled))
+        {
+            UpdateOpenShortcut();
+        }
+        else if (e.PropertyName is nameof(MainViewModel.TrayText)
             or nameof(MainViewModel.IsMonitoringPaused)
-            or nameof(MainViewModel.BatteryPowerWatts)
             or nameof(MainViewModel.CpuTemperatureCelsius)
-            or nameof(MainViewModel.PowerModeText)
-            or nameof(MainViewModel.HwinfoChipText))
+            or nameof(MainViewModel.PowerModeText))
         {
             UpdateTrayStatus();
         }
@@ -338,61 +352,60 @@ public sealed class TrayIconManager : IDisposable
         window.Show();
     }
 
+    private void UpdateOpenShortcut()
+    {
+        bool wanted = _viewModel.IsOpenShortcutEnabled;
+        if (_hasOpenShortcut == wanted)
+        {
+            return;
+        }
+
+        if (!wanted)
+        {
+            UnregisterHotKey(0, OpenShortcutId);
+            _hasOpenShortcut = false;
+        }
+        else if (!(_hasOpenShortcut = RegisterHotKey(0, OpenShortcutId, ModAlt | ModControl | ModNoRepeat, KeyP)))
+        {
+            ViewModel_NotificationRequested(this, "Ctrl+Alt+P does not work for PowerTray: another program already uses it.");
+        }
+    }
+
+    private void OnThreadMessage(ref MSG message, ref bool handled)
+    {
+        if (message.message != WmHotKey || message.hwnd != 0 || (int)message.wParam != OpenShortcutId)
+        {
+            return;
+        }
+
+        handled = true;
+        if (_dashboardWindow is { IsVisible: true, IsActive: true } window)
+        {
+            window.Close();
+        }
+        else
+        {
+            ShowDashboard();
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(nint window, int id);
+
     private void UpdateTrayStatus()
     {
         try
         {
-            TrayState state = GetTrayState();
             _notifyIcon.Icon = _appIcon;
-            _notifyIcon.Text = TruncateTooltip(BuildTrayTooltip(state), 63);
+            _notifyIcon.Text = TruncateTooltip(_viewModel.TrayText, 127); // Windows shows no more.
         }
         catch (Exception ex)
         {
             LogService.Error(ex, "Failed to update tray icon state.");
         }
-    }
-
-    private TrayState GetTrayState()
-    {
-        BatteryStatus battery = _viewModel.Battery;
-        if (battery.HealthStatus is "Unavailable" or "Unknown" || battery.Percentage <= 0)
-        {
-            return new TrayState("Unavailable");
-        }
-
-        if (battery.IsCritical || battery.Percentage <= 10 || _viewModel.CpuTemperatureCelsius is >= 90)
-        {
-            return new TrayState("Critical");
-        }
-
-        if (battery.IsPowerSave || battery.Percentage <= 20 || _viewModel.CpuTemperatureCelsius is >= 80)
-        {
-            return new TrayState("Power save");
-        }
-
-        if (_viewModel.BatteryPowerWatts is > 0.5)
-        {
-            return new TrayState("Charging");
-        }
-
-        if (battery.IsPluggedIn)
-        {
-            return new TrayState("Hold");
-        }
-
-        return new TrayState("On battery");
-    }
-
-    private string BuildTrayTooltip(TrayState state)
-    {
-        if (_viewModel.IsMonitoringPaused)
-        {
-            return $"{AppDisplayName} | Readings paused | Open dashboard for live readings";
-        }
-
-        string watts = _viewModel.BatteryPowerWatts is { } batteryWatts ? $"{batteryWatts:N1}W" : "--W";
-        string temp = _viewModel.CpuTemperatureCelsius is { } cpuTemp ? $"{cpuTemp:N0}C" : "--C";
-        return $"{AppDisplayName} { _viewModel.BatteryPercentText } {state.Label} | {watts} | CPU {temp} | {_viewModel.PowerModeText}";
     }
 
     private static string TruncateTooltip(string text, int maxLength) =>
@@ -462,5 +475,4 @@ public sealed class TrayIconManager : IDisposable
         Application.Current.Shutdown();
     }
 
-    private sealed record TrayState(string Label);
 }

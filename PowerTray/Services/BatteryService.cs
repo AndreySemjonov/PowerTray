@@ -8,6 +8,8 @@ namespace PowerTray.Services;
 
 public sealed class BatteryService
 {
+    private readonly WattsCheck _wattsCheck = new();
+
     public BatteryStatus GetStatus(double? sensorBatteryWatts = null, BatteryHealthInfo? cachedBatteryHealth = null, bool includeTelemetry = true)
     {
         if (!GetSystemPowerStatus(out SystemPowerStatus status))
@@ -26,21 +28,32 @@ public sealed class BatteryService
             ? TimeSpan.FromSeconds(status.BatteryLifeTime)
             : null;
 
+        int percent = status.BatteryLifePercent == 255 ? 0 : status.BatteryLifePercent;
+        bool pluggedIn = status.ACLineStatus == 1;
+        BatteryHealthInfo health = cachedBatteryHealth ?? (includeTelemetry ? TryGetBatteryHealthInfo() : new BatteryHealthInfo());
+        double? watts = sensorBatteryWatts ?? (includeTelemetry ? TryGetBatteryPowerWattsFromWmi() : null);
+        bool estimated = false;
+        if (includeTelemetry)
+        {
+            (watts, estimated) = _wattsCheck.Check(DateTimeOffset.Now, pluggedIn, percent, watts, health.FullChargeCapacityMilliWattHours / 1000d);
+        }
+
         return new BatteryStatus
         {
-            Percentage = status.BatteryLifePercent == 255 ? 0 : status.BatteryLifePercent,
-            IsPluggedIn = status.ACLineStatus == 1,
+            Percentage = percent,
+            IsPluggedIn = pluggedIn,
             IsPowerSave = IsEnergySaverActive(status),
             IsCritical = (status.BatteryFlag & 4) == 4 || (status.BatteryLifePercent != 255 && status.BatteryLifePercent <= 10),
             EstimatedTimeRemaining = remaining,
-            ChargeRateWatts = sensorBatteryWatts ?? (includeTelemetry ? TryGetBatteryPowerWattsFromWmi() : null),
+            ChargeRateWatts = watts,
+            IsWattsEstimated = estimated,
             HealthStatus = status.BatteryFlag switch
             {
                 128 => "No battery",
                 255 => "Unknown",
                 _ => null
             },
-            BatteryHealth = cachedBatteryHealth ?? (includeTelemetry ? TryGetBatteryHealthInfo() : new BatteryHealthInfo())
+            BatteryHealth = health
         };
     }
 

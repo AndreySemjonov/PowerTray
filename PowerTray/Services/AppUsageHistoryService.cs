@@ -15,7 +15,8 @@ public sealed record UsageSlice(
     Dictionary<string, double> AppCpuSeconds,
     Dictionary<string, double>? AppGpuSeconds = null,
     double? Brightness = null,
-    bool Away = false); // The screen was off or Windows was locked.
+    bool Away = false, // The screen was off or Windows was locked.
+    bool WattsEstimated = false); // Good for totals, too smooth to learn from or to compare.
 
 public sealed class AppUsageHistoryService
 {
@@ -321,7 +322,8 @@ public sealed class AppUsageHistoryService
             Add(a.AppCpuSeconds, b.AppCpuSeconds),
             a.AppGpuSeconds is null ? b.AppGpuSeconds : b.AppGpuSeconds is null ? a.AppGpuSeconds : Add(a.AppGpuSeconds, b.AppGpuSeconds),
             Average(a.Brightness, b.Brightness),
-            a.Away);
+            a.Away,
+            a.WattsEstimated || b.WattsEstimated);
 
         double? Average(double? first, double? second) =>
             first is { } x && second is { } y ? (x * a.Seconds + y * b.Seconds) / seconds : first ?? second;
@@ -356,7 +358,7 @@ public sealed class AppUsageHistoryService
 
     private void Learn(UsageSlice minute)
     {
-        if (minute.OnBattery && minute.DrainWattHours > 0 && minute.Seconds >= 30)
+        if (minute.OnBattery && !minute.WattsEstimated && minute.DrainWattHours > 0 && minute.Seconds >= 30)
         {
             _drainModel = _drainModel.Add(minute.CpuPercent, minute.DrainWattHours * 3600 / minute.Seconds, minute.Brightness, minute.GpuPercent);
         }

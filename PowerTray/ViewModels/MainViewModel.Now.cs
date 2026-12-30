@@ -25,13 +25,27 @@ public sealed partial class MainViewModel
         : string.Join(", ", new[]
         {
             BatteryTimeLeft is null ? "On battery" : BatteryPercentText,
-            BatteryPowerWatts is < -0.5 and { } watts ? $"using {-watts:N1} W" : null,
+            BatteryPowerWatts is < -0.5 and { } watts ? $"using {(Battery.IsWattsEstimated ? "about " : "")}{-watts:N1} W" : null,
             BatteryTimeLeft is { TotalHours: < 24 } left ? $"empty at about {DateTime.Now + left:t}" : null
         }.Where(text => text is not null));
 
     public string NowHintText => !Battery.IsPluggedIn ? SinceUnpluggedText
         : IsChargeTopUpActive ? ChargeModeLabel(DellChargeSetting)
         : DellChargeRules.DescribeLimits(DellChargeSetting, ChargeModeLabel(DellChargeSetting), BatteryPowerWatts > DellChargeRules.ChargingWatts);
+
+    // For the tray icon.
+    public string TrayText => string.Join(Environment.NewLine, new[]
+    {
+        $"PowerTray: {NowTitleText}",
+        IsMonitoringPaused ? "Readings paused until you open it" : NowDetailText,
+        Battery.IsPluggedIn ? NowHintText : null,
+        string.Join(", ", new[]
+        {
+            CurrentWindowsPowerMode is null ? null : PowerModeText,
+            IsSavingBattery ? "saving battery" : null,
+            !IsMonitoringPaused && CpuTemperatureCelsius is { } degrees ? $"CPU {degrees:N0} °C" : null
+        }.Where(text => text is not null))
+    }.Where(line => !string.IsNullOrEmpty(line)));
 
     public IReadOnlyList<BatteryMark> NowBatteryMarks =>
         !Battery.IsPluggedIn ? _unpluggedAtPercent is { } percent ? [new(percent, $"Unplugged at {percent}%")] : []
@@ -40,7 +54,7 @@ public sealed partial class MainViewModel
 
     private void NotifyTopCardsChanged()
     {
-        foreach (string property in new[] { nameof(NowTitleText), nameof(NowDetailText), nameof(NowHintText), nameof(NowBatteryMarks) })
+        foreach (string property in new[] { nameof(NowTitleText), nameof(NowDetailText), nameof(NowHintText), nameof(NowBatteryMarks), nameof(TrayText) })
         {
             OnPropertyChanged(property);
         }
@@ -136,9 +150,9 @@ public sealed partial class MainViewModel
 
     public ICommand ShowNowAppCommand => _showNowAppCommand ??= new RelayCommand(parameter =>
     {
-        if (parameter is AppUsageRow app)
+        if (parameter is string app)
         {
-            ShowAppUsage(app.Name);
+            ShowAppUsage(app);
         }
     });
 
@@ -149,26 +163,28 @@ public sealed partial class MainViewModel
             return;
         }
 
-        IReadOnlyDictionary<string, TimeSpan> extraTimes = GetExtraTimes(now);
-        TimeSpan window = extraTimes.Count > 0 ? AppUsageHistoryService.RecentPeriod : CpuDriverRecentWindow;
+        IReadOnlyDictionary<string, AppCost> costs = GetAppCosts(now);
+        TimeSpan window = costs.Count > 0 ? AppUsageHistoryService.RecentPeriod : CpuDriverRecentWindow;
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         AppUsageReport report = AppUsageHistoryService.BuildReport(history.GetSlices(now - window), now - window, now, batteryOnly: false, history.DrainModel, allApps: true);
-        UpdateItems(NowApps, SelectNowApps(report.Rows, extraTimes).Select(row => row with
+        UpdateItems(NowApps, SelectNowApps(report.Rows, costs).Select(row => row with
         {
+            WattsOnBattery = Battery.IsPluggedIn ? costs.GetValueOrDefault(row.Name).Watts : 0,
             IsEfficient = _efficiencyMode.IsOn(row.Name),
             IsRemembered = IsSlowedOnBattery(row.Name)
         }));
         NowAppsTitle = NowApps.Count == 0 ? "No busy apps now"
-            : extraTimes.Count > 0 ? "Most battery use in the last 10 minutes, and the time you gain by closing it"
-            : "Busiest apps in the last 2 minutes";
+            : costs.Count == 0 ? $"Busiest apps now{(Battery.IsPluggedIn && RemainingWattHours > 0 ? $" (battery cost: {history.DrainModel.LearningText})" : "")}"
+            : Battery.IsPluggedIn ? "What the apps of the last 10 minutes would cost on battery"
+            : "Most battery use in the last 10 minutes, and the time you gain by closing it";
         OnPropertyChanged(nameof(NowAppsTitle));
     }
 
     // First the apps whose closing gains the most battery time, then the busiest. Parts of Windows cannot be closed, so they get no time.
-    public static IReadOnlyList<AppUsageRow> SelectNowApps(IEnumerable<AppUsageRow> rows, IReadOnlyDictionary<string, TimeSpan> extraTimes)
+    public static IReadOnlyList<AppUsageRow> SelectNowApps(IEnumerable<AppUsageRow> rows, IReadOnlyDictionary<string, AppCost> costs)
     {
         AppUsageRow[] top = rows.Where(row => row.IsApp)
-            .Select(row => row with { ExtraTime = row.CanSlow ? extraTimes.GetValueOrDefault(row.Name) : TimeSpan.Zero })
+            .Select(row => row with { ExtraTime = row.CanSlow ? costs.GetValueOrDefault(row.Name).Time : TimeSpan.Zero })
             .Where(row => row.ExtraTime >= MinExtraTime || row.AveragePercent >= 1)
             .OrderByDescending(row => row.ExtraTime)
             .ThenByDescending(row => row.AveragePercent)

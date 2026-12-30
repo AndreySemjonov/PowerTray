@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace PowerTray.Models;
 
 public sealed class AppSettings
@@ -53,6 +55,12 @@ public sealed class AppSettings
     public bool EnableWeeklyReport { get; set; } = true;
     public DateTimeOffset? LastWeeklyReport { get; set; }
     public List<string> EfficiencyModeAppsOnBattery { get; set; } = [];
+    // What "Save battery" does besides the power plan. The brightness is a percentage of the one before, 100 = no change.
+    public int SaveBatteryBrightness { get; set; } = 50;
+    public bool SaveBatteryLowersRefreshRate { get; set; } = true;
+    public bool SaveBatterySlowsApps { get; set; } = true;
+    // Ctrl+Alt+P. Off, because other programs use it too.
+    public bool EnableOpenShortcut { get; set; }
     // All three: 0 = off.
     public int SaveBatteryBelowPercent { get; set; }
     public int SlowBackgroundAppsBelowPercent { get; set; }
@@ -64,7 +72,14 @@ public sealed class AppSettings
     public List<AppTestResult> AppTestResults { get; set; } = [];
 }
 
-public sealed record AppTestResult(string App, DateTime Date, string Text);
+// Watts: what the PC used less without the app, 0 without a clear difference, null in results from before 0.14. ByItself: from closing the app, not from a test.
+public sealed record AppTestResult(string App, DateTime Date, string Text, double? Watts = null, bool ByItself = false)
+{
+    [JsonIgnore]
+    public string WhenText => $"{(ByItself ? "Measured when it closed on" : "Tested on")} {Date:d MMM}";
+    [JsonIgnore]
+    public string WattsText => Watts is null ? "" : Watts > 0 ? $"{Watts:N1} W" : "none";
+}
 
 // What "Save battery" puts back. The brightness is null when it was not lowered.
 public sealed record BeforeSavingBattery(WindowsPowerMode? PowerMode, int? Brightness, int LoweredBrightness);

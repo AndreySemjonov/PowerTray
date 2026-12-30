@@ -229,7 +229,7 @@ public sealed partial class MainViewModel
     private void UpdateRefreshRate(bool pluggedIn, bool force = false)
     {
         int rate = _settingsService.Current.BatteryRefreshRate;
-        bool lowerAnyway = rate <= 0 && IsSavingBattery && !pluggedIn;
+        bool lowerAnyway = rate <= 0 && IsSavingBattery && !pluggedIn && _settingsService.Current.SaveBatteryLowersRefreshRate;
         if (!force && _refreshRatePluggedIn == pluggedIn)
         {
             return;

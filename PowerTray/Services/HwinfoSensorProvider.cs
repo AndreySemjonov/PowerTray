@@ -11,6 +11,9 @@ public sealed class HwinfoSensorProvider : ISensorProvider
 {
     private const string MappingName = @"Global\HWiNFO_SENS_SM2";
     private const string MutexName = @"Global\HWiNFO_SM2_MUTEX";
+    private static readonly TimeSpan OldestReading = TimeSpan.FromMinutes(3);
+    private long _pollTime;
+    private DateTimeOffset _pollTimeChanged;
 
     public string Name => "HWiNFO";
 
@@ -30,6 +33,11 @@ public sealed class HwinfoSensorProvider : ISensorProvider
                     lockTaken = mutex.WaitOne(100);
                 }
 
+                if (accessor.Capacity >= 44 && IsFrozen(accessor.ReadInt64(12), DateTimeOffset.Now))
+                {
+                    return NotAvailable();
+                }
+
                 return ReadFromAccessor(accessor);
             }
             finally
@@ -44,10 +52,7 @@ public sealed class HwinfoSensorProvider : ISensorProvider
         }
         catch (FileNotFoundException)
         {
-            string status = IsHwinfoProcessRunning()
-                ? "HWiNFO running but shared memory is not available"
-                : "HWiNFO shared memory not available";
-            return Unavailable(status, log: true);
+            return NotAvailable();
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -60,6 +65,21 @@ public sealed class HwinfoSensorProvider : ISensorProvider
             return Unavailable("HWiNFO sensors detected but could not be parsed", log: true);
         }
     }
+
+    // HWiNFO can stop updating its shared memory and leave the last numbers in it.
+    public bool IsFrozen(long pollTime, DateTimeOffset now)
+    {
+        if (pollTime != _pollTime)
+        {
+            (_pollTime, _pollTimeChanged) = (pollTime, now);
+        }
+
+        return now - _pollTimeChanged > OldestReading;
+    }
+
+    private static SensorReadings NotAvailable() => Unavailable(IsHwinfoProcessRunning()
+        ? "HWiNFO running but shared memory is not available"
+        : "HWiNFO shared memory not available", log: true);
 
     private static SensorReadings ReadFromAccessor(MemoryMappedViewAccessor accessor)
     {

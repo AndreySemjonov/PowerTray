@@ -125,6 +125,15 @@
                     </Setter.Value>
                 </Setter>
             </Style>
+            <!-- Green: time to win on battery. Grey: what it would cost while plugged in. -->
+            <Style x:Key="AppCostStyle" TargetType="TextBlock" BasedOn="{StaticResource HiddenWhenEmpty}">
+                <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Row.IsOnlyIfOnBattery}" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
             <!-- Its DataContext is an app row; the command is set where it is used. -->
             <Style x:Key="SlowButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="ContentTemplate" Value="{StaticResource ButtonText}" />
@@ -279,7 +288,7 @@
                                                 </Button.ContextMenu>
                                             </Button>
                                         </Grid>
-                                        <Button ToolTip="{Binding Row.ToolTipText}" AutomationProperties.Name="{Binding Row.Name}" Command="{Binding DataContext.ShowNowAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Row}" ContextMenuOpening="UsageApp_ContextMenuOpening">
+                                        <Button ToolTip="{Binding Row.ToolTipText}" AutomationProperties.Name="{Binding Row.Name}" Command="{Binding DataContext.ShowNowAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Row.Name}" ContextMenuOpening="UsageApp_ContextMenuOpening">
                                             <Button.ContextMenu>
                                                 <ContextMenu />
                                             </Button.ContextMenu>
@@ -294,12 +303,12 @@
                                                                         <ColumnDefinition Width="*" />
                                                                         <ColumnDefinition Width="110" />
                                                                         <ColumnDefinition Width="44" />
-                                                                        <ColumnDefinition Width="62" />
+                                                                        <ColumnDefinition Width="116" />
                                                                     </Grid.ColumnDefinitions>
                                                                     <TextBlock x:Name="AppName" Text="{Binding Row.Name}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                                     <ProgressBar Grid.Column="1" Style="{StaticResource MiniBarStyle}" Value="{Binding Row.BarPercent, Mode=OneWay}" Maximum="100" Height="5" Margin="10,0,4,0" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
                                                                     <TextBlock Grid.Column="2" Text="{Binding Row.AveragePercent, StringFormat={}{0:N0}%}" ToolTip="CPU" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                                    <TextBlock Grid.Column="3" Text="{Binding Row.ExtraTimeText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                                    <TextBlock Grid.Column="3" Text="{Binding Row.ExtraTimeText}" Style="{StaticResource AppCostStyle}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                                                 </Grid>
                                                                 <ControlTemplate.Triggers>
                                                                     <Trigger Property="IsMouseOver" Value="True">
@@ -774,6 +783,7 @@
                                 <ListBoxItem Content="GPU" ToolTip="Apps that used the GPU" />
                                 <ListBoxItem Content="Windows data" ToolTip="Battery use of the last 24 hours as Windows recorded it. It counts differently, so the numbers differ from the other list." />
                                 <ListBoxItem Content="Live score" ToolTip="Processes and services ranked by CPU, GPU and battery watts since you last unplugged" />
+                                <ListBoxItem Content="Measured" ToolTip="What apps really cost, from tests and from busy apps you closed on battery" />
                             </ListBox>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsUsageListVisible, Converter={StaticResource Vis}}">
                             <CheckBox Content="On battery" IsChecked="{Binding UsageOnBatteryOnly}" FontSize="11" Margin="0,0,14,0" VerticalAlignment="Center" Visibility="{Binding IsRecordedView, Converter={StaticResource Vis}}" ToolTip="Rank apps by estimated battery use, counting only time without the charger" />
@@ -782,10 +792,11 @@
                         </DockPanel>
                         <Grid Grid.Row="1" Margin="0,8,0,6" Visibility="{Binding IsUsageListVisible, Converter={StaticResource Vis}}">
                             <DockPanel Visibility="{Binding IsRecordedView, Converter={StaticResource Vis}}">
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding UsageExtraTimeText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="12" FontWeight="SemiBold" Margin="12,0,0,0" ToolTip="How much longer the battery would last without this app, going by the last 10 minutes" />
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding UsageExtraTimeText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="12" FontWeight="SemiBold" Margin="12,0,0,0" ToolTip="The app that costs the most battery now, going by the last 10 minutes. Hover an app to see its own number." />
                                 <TextBlock Text="{Binding UsageSummaryText}" ToolTip="{Binding UsageSummaryToolTip}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" />
                             </DockPanel>
                             <TextBlock Text="{Binding WindowsBatteryUsageAuditText}" Visibility="{Binding IsWindowsView, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding WindowsBatteryUsageAuditText}" />
+                            <TextBlock Text="{Binding MeasuredAppsText}" Visibility="{Binding IsMeasuredView, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" />
                             <TextBlock Text="Since you last unplugged, by CPU, GPU and battery watts together." Visibility="{Binding IsLiveView, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
                         </Grid>
 
@@ -853,7 +864,7 @@
                                                                                 <ColumnDefinition Width="*" />
                                                                                 <ColumnDefinition Width="110" />
                                                                                 <ColumnDefinition Width="46" />
-                                                                                <ColumnDefinition Width="84" />
+                                                                                <ColumnDefinition Width="100" />
                                                                             </Grid.ColumnDefinitions>
                                                                             <StackPanel VerticalAlignment="Center">
                                                                                 <TextBlock x:Name="AppName" Text="{Binding Row.Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
@@ -863,7 +874,7 @@
                                                                             <TextBlock Grid.Column="2" Text="{Binding Row.ShareText}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                                                             <StackPanel Grid.Column="3" VerticalAlignment="Center">
                                                                                 <TextBlock Text="{Binding Row.EnergyText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" HorizontalAlignment="Right" />
-                                                                                <TextBlock Text="{Binding Row.ExtraTimeText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="10" HorizontalAlignment="Right" />
+                                                                                <TextBlock Text="{Binding Row.ExtraTimeText}" Style="{StaticResource AppCostStyle}" FontSize="10" HorizontalAlignment="Right" />
                                                                             </StackPanel>
                                                                         </Grid>
                                                                         <ControlTemplate.Triggers>
@@ -925,6 +936,30 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 </StackPanel>
+                                <ItemsControl ItemsSource="{Binding MeasuredApps}" Visibility="{Binding IsMeasuredView, Converter={StaticResource Vis}}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.ShowNowAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding App}" AutomationProperties.Name="{Binding App}" ToolTip="{Binding Text}" Cursor="Hand">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <DockPanel Background="Transparent" Height="40">
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding WattsText}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,4,0" />
+                                                            <StackPanel VerticalAlignment="Center">
+                                                                <TextBlock x:Name="AppName" Text="{Binding App}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Text="{Binding WhenText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,1,0,0" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="AppName" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                                 <StackPanel Visibility="{Binding IsLiveView, Converter={StaticResource Vis}}">
                                     <TextBlock Text="{Binding TopAppUsageEmptyText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" />
                                     <ItemsControl ItemsSource="{Binding EnergyImpactProcesses}">

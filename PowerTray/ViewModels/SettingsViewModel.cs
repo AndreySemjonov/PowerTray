@@ -53,6 +53,10 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableSleepDrainAlert;
     private bool _enableWeeklyReport;
     private int _saveBatteryBelowPercent;
+    private int _saveBatteryBrightness;
+    private bool _saveBatteryLowersRefreshRate;
+    private bool _saveBatterySlowsApps;
+    private bool _enableOpenShortcut;
     private int _slowBackgroundAppsBelowPercent;
     private int _batteryRefreshRate;
     private readonly HashSet<string> _removedEfficiencyApps = [];
@@ -105,6 +109,10 @@ public sealed class SettingsViewModel : ObservableObject
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
         _enableWeeklyReport = settings.EnableWeeklyReport;
         _saveBatteryBelowPercent = settings.SaveBatteryBelowPercent;
+        _saveBatteryBrightness = settings.SaveBatteryBrightness;
+        _saveBatteryLowersRefreshRate = settings.SaveBatteryLowersRefreshRate;
+        _saveBatterySlowsApps = settings.SaveBatterySlowsApps;
+        _enableOpenShortcut = settings.EnableOpenShortcut;
         _slowBackgroundAppsBelowPercent = settings.SlowBackgroundAppsBelowPercent;
         _batteryRefreshRate = settings.BatteryRefreshRate;
         EfficiencyApps = new ObservableCollection<string>(settings.EfficiencyModeAppsOnBattery.Order());
@@ -433,6 +441,30 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _saveBatteryBelowPercent, value);
     }
 
+    public int SaveBatteryBrightness
+    {
+        get => _saveBatteryBrightness;
+        set => SetProperty(ref _saveBatteryBrightness, value);
+    }
+
+    public bool SaveBatteryLowersRefreshRate
+    {
+        get => _saveBatteryLowersRefreshRate;
+        set => SetProperty(ref _saveBatteryLowersRefreshRate, value);
+    }
+
+    public bool SaveBatterySlowsApps
+    {
+        get => _saveBatterySlowsApps;
+        set => SetProperty(ref _saveBatterySlowsApps, value);
+    }
+
+    public bool EnableOpenShortcut
+    {
+        get => _enableOpenShortcut;
+        set => SetProperty(ref _enableOpenShortcut, value);
+    }
+
     public int SlowBackgroundAppsBelowPercent
     {
         get => _slowBackgroundAppsBelowPercent;
@@ -526,6 +558,12 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (SaveBatteryBrightness is < 10 or > 100)
+        {
+            Status = "Save battery: the screen brightness must be 10-100% of the brightness before.";
+            return;
+        }
+
         if (SlowBackgroundAppsBelowPercent is < 0 or > 100)
         {
             Status = "Slow background apps must be 0 (off) or 1-100% battery.";
@@ -609,6 +647,10 @@ public sealed class SettingsViewModel : ObservableObject
             LastWeeklyReport = _settingsService.Current.LastWeeklyReport,
             EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),
             SaveBatteryBelowPercent = SaveBatteryBelowPercent,
+            SaveBatteryBrightness = SaveBatteryBrightness,
+            SaveBatteryLowersRefreshRate = SaveBatteryLowersRefreshRate,
+            SaveBatterySlowsApps = SaveBatterySlowsApps,
+            EnableOpenShortcut = EnableOpenShortcut,
             SlowBackgroundAppsBelowPercent = SlowBackgroundAppsBelowPercent,
             BatteryRefreshRate = BatteryRefreshRate,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode,

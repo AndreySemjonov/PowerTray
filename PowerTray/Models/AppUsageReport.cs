@@ -21,6 +21,9 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public string? Note { get; init; }
     // How much longer the battery would last without this app.
     public TimeSpan ExtraTime { get; init; }
+    // Set while plugged in: what it would use on battery.
+    public double WattsOnBattery { get; init; }
+    public bool IsOnlyIfOnBattery => WattsOnBattery > 0;
 
     // CPU use before and since the app was slowed down; null until there is enough to compare.
     public SlowdownEffect? Effect { get; init; }
@@ -33,7 +36,8 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public string SlowToolTip => IsRemembered ? "Runs in Efficiency mode whenever the laptop is on battery. Click to stop that."
         : IsEfficient ? "Runs in Efficiency mode. Click for normal speed."
         : "Runs the app in Efficiency mode to save battery, until it closes or PowerTray closes. Right-click to do this always on battery.";
-    public string ExtraTimeText => ExtraTime >= TimeSpan.FromMinutes(1) ? $"+{FormatMinutes(ExtraTime)}" : string.Empty;
+    public string ExtraTimeText => ExtraTime < TimeSpan.FromMinutes(1) ? string.Empty
+        : IsOnlyIfOnBattery ? $"~{WattsOnBattery:N1} W, -{FormatMinutes(ExtraTime)}" : $"+{FormatMinutes(ExtraTime)}";
 
     public string CpuText => Note is not null ? Note
         : Effect is not null ? $"Eco: {Effect.CpuText}"
@@ -48,7 +52,9 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     {
         Name,
         Note ?? $"Average CPU: {AveragePercent:N1}%",
-        ExtraTime >= TimeSpan.FromMinutes(1) ? $"Closing it now: about {FormatMinutes(ExtraTime)} more on battery" : null,
+        ExtraTime < TimeSpan.FromMinutes(1) ? null
+            : IsOnlyIfOnBattery ? $"On battery it would use about {WattsOnBattery:N1} W: {FormatMinutes(ExtraTime)} less from the level now"
+            : $"Closing it now: about {FormatMinutes(ExtraTime)} more on battery",
         Effect is not null ? $"Since Efficiency mode: {Effect.Text}" : null,
         IsApp ? $"Highest CPU: {MaxPercent:N1}%" : null,
         IsApp ? $"Time above 1% CPU: {FormatDuration(ActiveTime)}" : null,

@@ -13,19 +13,23 @@ public static class BatteryTimeRules
     private static readonly TimeSpan ShortestSession = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan IgnoredPlugIn = TimeSpan.FromMinutes(2);
 
-    // How much longer the battery would last without each app, going by the last 10 minutes.
-    public static IReadOnlyDictionary<string, TimeSpan> ExtraTimes(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, double remainingWattHours, DrainModel model)
+    // What each app uses on battery, going by the last 10 minutes.
+    public static IReadOnlyDictionary<string, AppCost> Costs(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, double remainingWattHours, DrainModel model)
     {
         AppUsageReport report = AppUsageHistoryService.BuildReport(slices, now - AppUsageHistoryService.RecentPeriod, now, batteryOnly: true, model);
         if (report.BatteryDuration < MinTimeOnBattery || report.DrainWattHours <= 0 || remainingWattHours <= 0)
         {
-            return new Dictionary<string, TimeSpan>();
+            return new Dictionary<string, AppCost>();
         }
 
         double watts = report.DrainWattHours / report.BatteryDuration.TotalHours;
         return report.Rows.Where(row => row.IsApp).ToDictionary(
             row => row.Name,
-            row => TimeSpan.FromHours(remainingWattHours / (watts - row.WattHours / report.BatteryDuration.TotalHours) - remainingWattHours / watts),
+            row =>
+            {
+                double appWatts = row.WattHours / report.BatteryDuration.TotalHours;
+                return new AppCost(appWatts, TimeSpan.FromHours(remainingWattHours / (watts - appWatts) - remainingWattHours / watts));
+            },
             StringComparer.OrdinalIgnoreCase);
     }
 

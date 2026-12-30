@@ -303,7 +303,8 @@ public sealed partial class MainViewModel
     // Below the chosen battery level: busy apps that nobody uses at the moment.
     private void UpdateSlowedWhileLow(bool pluggedIn)
     {
-        int limit = IsSavingBattery ? 101 : _settingsService.Current.SlowBackgroundAppsBelowPercent;
+        bool saving = IsSavingBattery && _settingsService.Current.SaveBatterySlowsApps;
+        int limit = saving ? 101 : _settingsService.Current.SlowBackgroundAppsBelowPercent;
         if (pluggedIn || limit <= 0)
         {
             _slowedWhileLow.Clear();
@@ -336,7 +337,7 @@ public sealed partial class MainViewModel
         added = added.Where(_toldSlowedWhileLow.Add).ToArray(); // Once per app and time on battery.
         if (added.Length > 0)
         {
-            Notify($"{(IsSavingBattery ? "Saving battery" : $"Battery below {limit}%")}: {string.Join(", ", added)} now {(added.Length == 1 ? "runs" : "run")} in Efficiency mode while you are not using {(added.Length == 1 ? "it" : "them")}.");
+            Notify($"{(saving ? "Saving battery" : $"Battery below {limit}%")}: {string.Join(", ", added)} now {(added.Length == 1 ? "runs" : "run")} in Efficiency mode while you are not using {(added.Length == 1 ? "it" : "them")}.");
         }
     }
 
@@ -445,15 +446,18 @@ public sealed partial class MainViewModel
         AppUsageReport? lastWeek = isWeek && _usageSelectionTime is null
             ? AppUsageHistoryService.BuildReport(slices, from - SelectedUsagePeriod.Length, from, UsageOnBatteryOnly, history.DrainModel, allApps: true)
             : null;
-        IReadOnlyDictionary<string, TimeSpan> extraTimes = GetExtraTimes(now);
-        KeyValuePair<string, TimeSpan> best = BestToClose(extraTimes);
-        UsageExtraTimeText = best.Value >= MinExtraTime ? $"Close {best.Key}: about +{AppUsageRow.FormatMinutes(best.Value)}" : string.Empty;
+        IReadOnlyDictionary<string, AppCost> costs = GetAppCosts(now);
+        KeyValuePair<string, AppCost> best = costs.Where(app => !ProcessUsageInfo.IsSystemName(app.Key)).DefaultIfEmpty().MaxBy(app => app.Value.Time);
+        UsageExtraTimeText = best.Value.Time < MinExtraTime ? string.Empty
+            : Battery.IsPluggedIn ? $"On battery {best.Key} would use about {best.Value.Watts:N1} W"
+            : $"Close {best.Key}: about +{AppUsageRow.FormatMinutes(best.Value.Time)}";
         UpdateItems(UsageApps, report.Rows.Select(row => row with
         {
             IsEfficient = row.IsApp && _efficiencyMode.IsOn(row.Name),
             IsRemembered = row.IsApp && IsSlowedOnBattery(row.Name),
             Effect = row.IsApp ? GetEffect(row.Name, now) : null,
-            ExtraTime = row.IsApp ? extraTimes.GetValueOrDefault(row.Name) : TimeSpan.Zero,
+            ExtraTime = row.IsApp ? costs.GetValueOrDefault(row.Name).Time : TimeSpan.Zero,
+            WattsOnBattery = row.IsApp && Battery.IsPluggedIn ? costs.GetValueOrDefault(row.Name).Watts : 0,
             LastWeek = row.IsApp && lastWeek?.Duration >= MinLastWeek
                 ? lastWeek.Rows.FirstOrDefault(old => old.Name.Equals(row.Name, StringComparison.OrdinalIgnoreCase)) ?? new AppUsageRow(row.Name, 0, 0, TimeSpan.Zero, 0, 0, 0, true)
                 : null
@@ -509,18 +513,18 @@ public sealed partial class MainViewModel
             : "Background readings are off: only time with the dashboard open is recorded.";
     }
 
-    private static KeyValuePair<string, TimeSpan> BestToClose(IReadOnlyDictionary<string, TimeSpan> extraTimes) =>
-        extraTimes.Where(app => !ProcessUsageInfo.IsSystemName(app.Key)).DefaultIfEmpty().MaxBy(app => app.Value);
-
-    private IReadOnlyDictionary<string, TimeSpan> GetExtraTimes(DateTimeOffset now)
+    // While plugged in it is what they would use on battery, once the watts of this PC are known.
+    private IReadOnlyDictionary<string, AppCost> GetAppCosts(DateTimeOffset now)
     {
-        if (Battery.IsPluggedIn)
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        LearnedDrain? learned = Battery.IsPluggedIn ? history.DrainModel.Learned() : null;
+        if (Battery.IsPluggedIn && learned is null)
         {
-            return new Dictionary<string, TimeSpan>();
+            return new Dictionary<string, AppCost>();
         }
 
-        AppUsageHistoryService history = _processStatsService.UsageHistory;
-        return BatteryTimeRules.ExtraTimes(history.GetSlices(now - AppUsageHistoryService.RecentPeriod), now, RemainingWattHours, history.DrainModel);
+        IReadOnlyList<UsageSlice> slices = history.GetSlices(now - AppUsageHistoryService.RecentPeriod);
+        return BatteryTimeRules.Costs(learned is { } watts ? slices.Select(watts.AsOnBattery).ToArray() : slices, now, RemainingWattHours, history.DrainModel);
     }
 
     private double RemainingWattHours =>
@@ -563,7 +567,7 @@ public sealed partial class MainViewModel
             now - _lastAppDrainAlerts.GetValueOrDefault(app.Name) >= AppDrainAlertCooldown)
         {
             _lastAppDrainAlerts[app.Name] = now;
-            string message = AppDrainAlertRules.Describe(app, GetExtraTimes(now).GetValueOrDefault(app.Name));
+            string message = AppDrainAlertRules.Describe(app, GetAppCosts(now).GetValueOrDefault(app.Name).Time);
             LogService.Info(message);
             StatusMessage = message;
             AppAlertRequested?.Invoke(this, (message, app.Name));

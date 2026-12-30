@@ -11,18 +11,18 @@ public sealed class AppTest(string app, DateTimeOffset start)
     private static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan Block = TimeSpan.FromSeconds(20);
     private const double MinRecorded = 0.8;
-    private const double MaxOtherCpuChange = 5;
+    public const double MaxOtherCpuChange = 5;
     private const double MaxBrightnessChange = 2;
     private const double SmallestError = 0.1;
 
     private DateTimeOffset _from = start + SettleTime;
     private DateTimeOffset? _waitingSince;
-    private Part? _before;
+    private AppTestPart? _before;
     private string? _result;
 
     public string App => app;
     // Set after a test that worked: the result without what only holds for this moment.
-    public string? Measured { get; private set; }
+    public AppTestResult? Measured { get; private set; }
     public bool IsRunning => _result is null;
 
     public string Describe(DateTimeOffset now)
@@ -74,14 +74,17 @@ public sealed class AppTest(string app, DateTimeOffset start)
             return null;
         }
 
-        if (Measure(getSlices(_from), _from, _from + PartLength) is not { } part)
+        if (Measure(app, getSlices, _from) is not { } part)
         {
             return _result = "The test stopped: the screen went off, the PC slept or Windows reported no watts. Try again.";
         }
 
         if (_before is { } before)
         {
-            return _result = Compare(before, part, remainingWattHours);
+            (string text, double? watts) = Compare(app, before, part, MaxOtherCpuChange);
+            Measured = watts is { } saved ? new AppTestResult(app, now.LocalDateTime.Date, text, saved) : null;
+            TimeSpan extra = watts > 0 ? TimeSpan.FromHours(remainingWattHours / part.Watts - remainingWattHours / before.Watts) : TimeSpan.Zero;
+            return _result = extra >= TimeSpan.FromMinutes(1) ? $"{text} That is about {AppUsageRow.FormatMinutes(extra)} more from now." : text;
         }
 
         _before = part;
@@ -91,15 +94,16 @@ public sealed class AppTest(string app, DateTimeOffset start)
 
     private string CloseText => $"Now close {app}, also its icon in the tray. The test goes on by itself.";
 
-    // Null without steady readings.
-    private Part? Measure(IReadOnlyList<UsageSlice> slices, DateTimeOffset from, DateTimeOffset to)
+    // One part, from the given moment on. Null without steady readings.
+    public static AppTestPart? Measure(string app, Func<DateTimeOffset, IReadOnlyList<UsageSlice>> getSlices, DateTimeOffset from)
     {
+        DateTimeOffset to = from + PartLength;
         var blocks = new (double WattSeconds, double Seconds)[(int)(PartLength / Block)];
         double seconds = 0, otherCpu = 0, brightness = 0;
-        foreach (UsageSlice slice in slices)
+        foreach (UsageSlice slice in getSlices(from))
         {
             double overlap = AppUsageHistoryService.OverlapSeconds(slice, from, to);
-            if (overlap <= 0 || slice.Away || slice.DrainWattHours <= 0)
+            if (overlap <= 0 || slice.Away || slice.WattsEstimated || slice.DrainWattHours <= 0)
             {
                 continue;
             }
@@ -122,29 +126,28 @@ public sealed class AppTest(string app, DateTimeOffset start)
         double[] watts = blocks.Where(block => block.Seconds > 0).Select(block => block.WattSeconds / block.Seconds).ToArray();
         double average = watts.Average();
         double error = Math.Sqrt(watts.Sum(value => (value - average) * (value - average)) / (watts.Length - 1) / watts.Length);
-        return new Part(blocks.Sum(block => block.WattSeconds) / seconds, error, otherCpu / seconds, brightness / seconds);
+        return new AppTestPart(blocks.Sum(block => block.WattSeconds) / seconds, error, otherCpu / seconds, brightness / seconds);
     }
 
-    private string Compare(Part before, Part after, double remainingWattHours)
+    // The watts are 0 without a clear difference, and null when the two parts cannot be compared.
+    public static (string Text, double? Watts) Compare(string app, AppTestPart before, AppTestPart after, double maxOtherCpuChange)
     {
         double otherChange = after.OtherCpuPercent - before.OtherCpuPercent;
-        if (Math.Abs(otherChange) >= MaxOtherCpuChange)
+        if (Math.Abs(otherChange) >= maxOtherCpuChange)
         {
-            return $"No reliable result: the other apps used {Math.Abs(otherChange):N0}% CPU {(otherChange > 0 ? "more" : "less")} in the second part. Try again when the PC is quiet.";
+            return ($"No reliable result: the other apps used {Math.Abs(otherChange):N0}% CPU {(otherChange > 0 ? "more" : "less")} in the second part. Try again when the PC is quiet.", null);
         }
 
         if (Math.Abs(after.Brightness - before.Brightness) > MaxBrightnessChange)
         {
-            return "No reliable result: the screen brightness changed. Try again.";
+            return ("No reliable result: the screen brightness changed. Try again.", null);
         }
 
         double saved = before.Watts - after.Watts;
         double error = Math.Max(SmallestError, 2 * Math.Sqrt(before.Error * before.Error + after.Error * after.Error));
         string numbers = $"{before.Watts:N1} W with it, {after.Watts:N1} W without (± {error:N1} W)";
-        TimeSpan extra = TimeSpan.FromHours(remainingWattHours / after.Watts - remainingWattHours / before.Watts);
-        Measured = saved <= error ? $"{app} makes no clear difference: {numbers}." : $"Without {app}: {saved:N1} W less. {numbers}.";
-        return saved > error && extra >= TimeSpan.FromMinutes(1) ? $"{Measured} That is about {AppUsageRow.FormatMinutes(extra)} more from now." : Measured;
+        return saved <= error ? ($"{app} makes no clear difference: {numbers}.", 0) : ($"Without {app}: {saved:N1} W less. {numbers}.", saved);
     }
-
-    private readonly record struct Part(double Watts, double Error, double OtherCpuPercent, double Brightness);
 }
+
+public readonly record struct AppTestPart(double Watts, double Error, double OtherCpuPercent, double Brightness);

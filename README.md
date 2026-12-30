@@ -102,11 +102,13 @@ The custom ranges can be changed in Settings.
 
 **Lower refresh rate on battery** (off by default, *Screen refresh rate* under *Battery* in Settings): lowers the built-in screen to the rate you pick when you unplug, and goes back to your own rate when you plug in or close PowerTray. It never raises the rate. The screen can go dark for a moment. Windows keeps your own rate saved, so signing out also brings it back.
 
-<a id="save-battery-by-itself"></a>**Save battery by itself** (off by default, *Turn on Save battery below battery %* in Settings): below that level on battery, PowerTray turns on *Save battery* and tells you. The button or the charger puts everything back. If you turn it off by hand, it stays off until you plug in or restart PowerTray. It waits while an app test runs, and Wi-Fi profiles do not change the power plan while it is on. It needs background readings while the dashboard is closed.
+<a id="save-battery-by-itself"></a>**Save battery by itself** (off by default, *Save battery button* under *Battery* in Settings): below that level on battery, PowerTray turns on *Save battery* and tells you. The button or the charger puts everything back. If you turn it off by hand, it stays off until you plug in or restart PowerTray. It waits while an app test runs, and Wi-Fi profiles do not change the power plan while it is on. It needs background readings while the dashboard is closed.
 
 **Slow background apps when the battery is low** (off by default, *Slow background apps below battery %* in Settings): below that level, apps that averaged 5% CPU or more over the last 5 minutes run in Efficiency mode if you did not use them in that time. That includes long jobs you started yourself, such as a calculation or a backup. Apps that play or record sound are left alone. An app gets its normal speed back when you switch to it, when it plays sound, or when you plug in. Turning it off by hand for an app holds until you plug in. It needs background readings while the dashboard is closed.
 
 **Charger problem alert** (on by default, *Charger problems* in Settings): PowerTray notifies you when the charger drops out for up to 30 seconds twice within 30 minutes. It also notifies you when, for 10 minutes on the charger, the battery drains at 2 W or more, or charges at under 10 W while below 70%. The 10-minute checks need background readings while the dashboard is closed. It repeats at most every 3 hours.
+
+**Wrong watts**: on battery, PowerTray compares the reported watts with how fast the percentage falls. When the two do not fit, for example because the reading is stuck, it shows the watts that the percentage gives (*using about 14 W*). It notices after the battery has fallen about 4%, and goes back to the reported watts when they fit again.
 
 **Battery wear history**: PowerTray saves the battery's full-charge capacity once a day. *Battery health* on the History tab shows it over time.
 
@@ -117,7 +119,7 @@ Three tabs with a quick bar below them. The window always opens on **Now**.
 - **Now**, from top to bottom:
   - The battery. On battery: time left, watts, when it will be empty, and where you unplugged. On the charger: the percentage, whether it charges, and your Dell charge limits as marks on the bar.
   - One 10-minute chart with a switch for watts, CPU, GPU and temperature. It opens on watts when on battery and on CPU when plugged in. Temperature is there only when a sensor reports it. Click the chart for its details.
-  - The three apps that cost the most, each with a *Slow down* button. On battery you also see how much time you gain by closing one. Click an app for its history and test.
+  - The three apps that cost the most, each with a *Slow down* button. On battery you also see how much time you gain by closing one. Plugged in, you see in grey what each app would cost on battery, for example `~6.0 W, -1h 10m`: that much less time from the level the battery has now. This needs the watts PowerTray learns in about 2 hours on battery; until then the title shows how far it is. Click an app for its history and test.
 
   In the large watts chart, click a spike (or drag over a part) to see which apps were busy at that moment.
 - **Apps**: which apps use the CPU, the GPU and the battery. See [Apps Tab](#apps-tab).
@@ -126,7 +128,7 @@ Three tabs with a quick bar below them. The window always opens on **Now**.
 The **quick bar** stays at the bottom of every tab:
 
 - **Power plan**: Power efficiency, Balanced or Performance, one click each. This row is always there.
-- **Save battery**: one click sets the power plan to Power efficiency, halves the screen brightness (never below 20%), lowers the built-in screen to 60 Hz, and runs busy apps you are not using in Efficiency mode. Another click puts everything back, and so does plugging in the charger. What you changed yourself in between stays as you set it. External screens keep their brightness. The button is there only on battery. It can also turn on by itself: see [Save battery by itself](#save-battery-by-itself).
+- **Save battery**: one click sets the power plan to Power efficiency, halves the screen brightness (never below 20%), lowers the built-in screen to 60 Hz, and runs busy apps you are not using in Efficiency mode. *Save battery button* under *Battery* in Settings chooses how dark the screen gets, and whether it changes the refresh rate and slows apps. Another click puts everything back, and so does plugging in the charger. What you changed yourself in between stays as you set it. External screens keep their brightness. The button is there only on battery. It can also turn on by itself: see [Save battery by itself](#save-battery-by-itself).
 - **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets.
 - **Charging** and **Thermal**: the Dell charge mode and thermal profile. They need Dell Command | Configure.
 
@@ -144,10 +146,10 @@ The Apps tab shows which apps used the CPU, and roughly how much battery each on
 - **Test this app** measures what an app really costs. See [Test an App](#test-an-app).
 - **7 d** compares each app with the 7 days before, once those are recorded.
 - **Slow down** turns on Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you click the button again. After a few minutes its row shows CPU use before and since, and a notification sums it up after 10 minutes; the app may also simply have had less to do. Right-click the button or the app for *Always use Efficiency mode on battery*, which remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. Settings lists the remembered apps. It works for your own apps, not for parts of Windows or apps running as administrator.
-- The list has four views. **Apps** is by CPU and estimated battery use. **GPU** follows the same period and selection. **Windows data** is what Windows itself recorded per app; it needs the helper service or administrator access. **Live score** ranks apps by CPU, GPU and battery watts since you last unplugged.
+- The list has five views. **Apps** is by CPU and estimated battery use. **GPU** follows the same period and selection. **Windows data** is what Windows itself recorded per app; it needs the helper service or administrator access. **Live score** ranks apps by CPU, GPU and battery watts since you last unplugged. **Measured** lists what apps really cost, highest watts first: see [Test an App](#test-an-app).
 - **On battery** counts only time without the charger and ranks apps by estimated battery use in Wh. *Screen* appears once PowerTray has learned what the screen of your PC uses. *Other hardware* is the rest of the measured drain: Wi-Fi, idle hardware, and the GPU until PowerTray has learned its watts.
 - **Away** counts only time with the screen off or Windows locked, to find apps that keep running while nobody uses the PC. It fills up from version 0.9.10 on.
-- On battery, a green line names the app whose closing would gain the most time, for example `Close Python (train.py): about +45 min`. It goes by the last 10 minutes. Hover any app to see its own number.
+- On battery, a green line names the app whose closing would gain the most time, for example `Close Python (train.py): about +45 min`. It goes by the last 10 minutes. Hover any app to see its own number. Plugged in, the list shows in grey what each app would use on battery, once PowerTray has learned the watts of your PC.
 - The list includes Windows and other users' processes and adds up to the graph. *Other / short-lived* is CPU time of processes that ended between two readings, and of hardware interrupts.
 - Python processes show their script or module name, for example `Python (train.py)`.
 
@@ -162,6 +164,8 @@ The Wh and watts in the list are estimates. *Test this app* on the page of an ap
 3. It measures 3 minutes without the app and tells you the difference, for example `Without Teams: 3.1 W less`, and how much longer the battery lasts.
 
 Each part starts with 30 seconds to let the PC calm down. The last result of each app stays on its page with the date, also after a restart. PowerTray keeps the screen on during the test. It gives no number when the difference is smaller than the normal ups and downs, or when other apps or the screen brightness changed. The test stops when you plug in the charger.
+
+**Without a test**: when you close an app on battery that averaged 3% CPU or more, PowerTray compares the watts of the 3 minutes before and after by itself. It keeps the result only when the difference is clear and the other apps and the screen stayed the same, so often there is none. It never replaces the result of a real test. *Measured* on the Apps tab lists both kinds. It needs background readings while the dashboard is closed.
 
 <img src="assets/CPU_GPU_details.png" alt="CPU and GPU usage details" width="560">
 
@@ -182,6 +186,12 @@ The top of the page names the programs and drivers that keep the PC or its scree
 <img src="assets/Battery_usage_details.png" alt="Battery usage details" width="560">
 
 ## Advanced Sensors
+
+### Tray icon and shortcut
+
+Hover the tray icon for the time left on battery, or for whether the battery charges and why not, plus the power plan and the CPU temperature when a sensor reports it.
+
+*Open PowerTray with Ctrl+Alt+P* under *General* in Settings (off by default) opens the window from anywhere, and closes it when it is in front. Word and Visual Studio use the same keys; while this is on, PowerTray gets them.
 
 ### Background readings
 

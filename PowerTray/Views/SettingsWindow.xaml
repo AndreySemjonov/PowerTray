@@ -152,14 +152,21 @@
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding BatteryRefreshRates}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding BatteryRefreshRate}" AutomationProperties.Name="Screen refresh rate" />
                                     <TextBlock Text="Screen refresh rate" VerticalAlignment="Center" />
                                 </DockPanel>
-                                <DockPanel Margin="0,0,0,8" ToolTip="On battery below this level, Save battery turns on by itself: Power efficiency, half the screen brightness, 60 Hz and Efficiency mode for busy apps you are not using. The charger or the button puts everything back; after the button it stays off until you plug in. 0 turns it off.">
-                                    <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding SaveBatteryBelowPercent}" AutomationProperties.Name="Turn on Save battery below battery % (0 = off)" />
-                                    <TextBlock Text="Turn on Save battery below battery % (0 = off)" VerticalAlignment="Center" />
-                                </DockPanel>
                                 <DockPanel Margin="0,0,0,8" ToolTip="On battery below this level, apps that use 5% CPU or more while you are not using them run in Efficiency mode. Apps that play sound are left alone. They are restored when you use them or plug in. 0 turns it off. Needs background readings while the dashboard is closed.">
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding SlowBackgroundAppsBelowPercent}" AutomationProperties.Name="Slow background apps below battery % (0 = off)" />
                                     <TextBlock Text="Slow background apps below battery % (0 = off)" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <TextBlock Text="Save battery button" Style="{StaticResource GroupTitle}" />
+                                <DockPanel Margin="0,0,0,8" ToolTip="On battery below this level, Save battery turns on by itself. The charger or the button puts everything back; after the button it stays off until you plug in. 0 turns it off.">
+                                    <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding SaveBatteryBelowPercent}" AutomationProperties.Name="Turn on by itself below battery % (0 = off)" />
+                                    <TextBlock Text="Turn on by itself below battery % (0 = off)" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="0,0,0,8" ToolTip="50 halves the brightness you have. It never goes below 20% of the screen. 100 leaves the brightness alone.">
+                                    <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding SaveBatteryBrightness}" AutomationProperties.Name="Screen, % of the brightness before (100 = no change)" />
+                                    <TextBlock Text="Screen, % of the brightness before (100 = no change)" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <CheckBox Content="Lower the screen to 60 Hz" IsChecked="{Binding SaveBatteryLowersRefreshRate}" ToolTip="Only when no lower rate is chosen above. The screen can go dark for a moment." />
+                                <CheckBox Content="Slow busy apps you are not using" IsChecked="{Binding SaveBatterySlowsApps}" />
                                 <TextBlock Text="Always in Efficiency mode on battery" Style="{StaticResource GroupTitle}" />
                                 <TextBlock Text="{Binding EfficiencyAppsText}" Style="{StaticResource Note}" />
                                 <ItemsControl ItemsSource="{Binding EfficiencyApps}">
@@ -272,6 +279,7 @@
                                 <CheckBox Content="Start with Windows" IsChecked="{Binding StartWithWindows}" />
                                 <CheckBox Content="Start minimized to tray" IsChecked="{Binding StartMinimized}" />
                                 <CheckBox Content="Background readings" IsChecked="{Binding EnableBackgroundReadings}" ToolTip="Off pauses battery, sensor and process readings while hidden. Live readings resume when you open the dashboard." />
+                                <CheckBox Content="Open PowerTray with Ctrl+Alt+P" IsChecked="{Binding EnableOpenShortcut}" ToolTip="Works everywhere in Windows. Press it again to close the window. Word and Visual Studio use the same keys; while this is on, PowerTray gets them." />
                                 <TextBlock Text="Look" Style="{StaticResource GroupTitle}" />
                                 <DockPanel Margin="0,0,0,8">
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding Themes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Theme}" AutomationProperties.Name="Theme" />

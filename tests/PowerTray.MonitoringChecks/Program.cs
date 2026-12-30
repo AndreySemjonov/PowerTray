@@ -114,6 +114,15 @@ internal static class Program
             Check("hiding the open tab goes back to Now", !viewModel.ShowAppsTab && viewModel.IsNowPageVisible && viewModel.DashboardWindowHeight < fullHeight);
             settings.Current.ShowAppsTab = settings.Current.ShowTopDrain = true;
 
+            void Keep(string app, double watts, bool byItself) => typeof(MainViewModel).GetMethod("KeepMeasurement", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, [new AppTestResult(app, DateTime.Today, "", watts, byItself)]);
+            Keep("A", 1, true);
+            Keep("A", 2, true);
+            Keep("B", 3, false);
+            Keep("B", 9, true);
+            Check("measured apps: the newest of each, but a test wins", new SettingsService(settingsPath).Load().AppTestResults.Select(result => result.Watts).SequenceEqual([2.0, 3.0])
+                && System.Text.Json.JsonSerializer.Deserialize<AppTestResult>("{\"App\":\"C\",\"Date\":\"2026-12-30\",\"Text\":\"old\"}")!.WattsText == "" && viewModel.MeasuredApps[0].App == "B");
+            Check("the tray text fits in what Windows shows", viewModel.TrayText.StartsWith("PowerTray: ") && viewModel.TrayText.Length <= 127);
+
             // Saving from Settings uses the same live timer configuration.
             SetBusy(true);
             settings.Current.EnableBackgroundReadings = true;
@@ -168,7 +177,7 @@ internal static class Program
         service.Current.EnableScreenDimmer = service.Current.ExtendBrightnessKeysWithDimmer = true; // The second needs the first.
         service.Current.LastWeeklyReport = DateTimeOffset.Now;
         service.Current.BeforeSavingBattery = new BeforeSavingBattery(WindowsPowerMode.Balanced, 80, 40);
-        service.Current.AppTestResults = [new AppTestResult("App", new DateTime(2026, 12, 30), "Without App: 3 W less.")];
+        service.Current.AppTestResults = [new AppTestResult("App", new DateTime(2026, 12, 30), "Without App: 3 W less.", 3)];
         service.Current.StartWithWindows = false; // Read from Windows, not from the file.
         var window = new SettingsViewModel(service, new StartupService());
         AppSettings saved = (AppSettings)typeof(SettingsViewModel).GetMethod("BuildSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [service.Current.EncryptedBiosSetupPassword])!;
