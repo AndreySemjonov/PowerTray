@@ -19,7 +19,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableHwinfoAutoRestart;
     private bool _enableHwinfoPersonalRecoveryScript;
     private string _hwinfoPersonalRecoveryScriptPath;
-    private bool _enableLibreHardwareMonitorIntegration;
+    private bool _enableBuiltInSensors;
     private int _healthStart;
     private int _healthStop;
     private int _balancedStart;
@@ -77,7 +77,7 @@ public sealed class SettingsViewModel : ObservableObject
         _enableHwinfoAutoRestart = settings.EnableHwinfoAutoRestart;
         _enableHwinfoPersonalRecoveryScript = settings.EnableHwinfoPersonalRecoveryScript;
         _hwinfoPersonalRecoveryScriptPath = settings.HwinfoPersonalRecoveryScriptPath;
-        _enableLibreHardwareMonitorIntegration = settings.EnableLibreHardwareMonitorIntegration;
+        _enableBuiltInSensors = settings.EnableBuiltInSensors;
         _healthStart = settings.HealthStart;
         _healthStop = settings.HealthStop;
         _balancedStart = settings.BalancedStart;
@@ -207,10 +207,10 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _hwinfoPersonalRecoveryScriptPath, value);
     }
 
-    public bool EnableLibreHardwareMonitorIntegration
+    public bool EnableBuiltInSensors
     {
-        get => _enableLibreHardwareMonitorIntegration;
-        set => SetProperty(ref _enableLibreHardwareMonitorIntegration, value);
+        get => _enableBuiltInSensors;
+        set => SetProperty(ref _enableBuiltInSensors, value);
     }
 
     public int HealthStart
@@ -614,7 +614,7 @@ public sealed class SettingsViewModel : ObservableObject
             EnableHwinfoAutoRestart = EnableHwinfoAutoRestart,
             EnableHwinfoPersonalRecoveryScript = EnableHwinfoPersonalRecoveryScript,
             HwinfoPersonalRecoveryScriptPath = HwinfoPersonalRecoveryScriptPath,
-            EnableLibreHardwareMonitorIntegration = EnableLibreHardwareMonitorIntegration,
+            EnableBuiltInSensors = EnableBuiltInSensors,
             HealthStart = HealthStart,
             HealthStop = HealthStop,
             BalancedStart = BalancedStart,

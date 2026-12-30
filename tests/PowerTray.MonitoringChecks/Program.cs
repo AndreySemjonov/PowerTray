@@ -77,17 +77,17 @@ internal static class Program
             viewModel.ToggleBackgroundRecordingCommand.Execute(null);
             Check("turning background off preserves visible live readings", timer.IsEnabled && !viewModel.IsBackgroundRecordingEnabled);
 
-            // These real resources are unopened; releasing them must also reset their sampling baselines.
+            // Pausing must reset the sampling baselines.
             SetField(history, "_lastRecordTime", DateTimeOffset.Now.AddMinutes(-5));
-            var provider = Field(sensors, "_libreHardwareMonitorProvider")!;
-            SetField(provider, "_computer", new LibreHardwareMonitor.Hardware.Computer());
+            var provider = Field(sensors, "_builtInProvider")!;
+            SetField(provider, "_previousEnergy", (1L, 1L));
 #pragma warning disable CS0618 // The public way to get one reads live GPU counters, which CI machines may not have.
             SetField(processes, "_previousGpuSamples", new System.Diagnostics.InstanceDataCollection("fixture"));
 #pragma warning restore CS0618
             SetBusy(false);
             viewModel.IsDashboardVisible = false;
             Check("the dashboard always opens on the Now tab", viewModel.IsNowPageVisible && !viewModel.IsUsageDetailsVisible);
-            Check("pause releases sensor connection and GPU samples", Field(provider, "_computer") is null && Field(processes, "_previousGpuSamples") is null);
+            Check("pause clears sensor and GPU baselines", Field(provider, "_previousEnergy") is null && Field(processes, "_previousGpuSamples") is null);
             Check("pause clears battery activity baseline", Field(history, "_lastRecordTime") is null);
             Check("deliberate pause is marked as missing data instead of sleep", PausedGapIsMissing());
             Check("disabled preference survives restart", !new SettingsService(settingsPath).Load().EnableBackgroundReadings);

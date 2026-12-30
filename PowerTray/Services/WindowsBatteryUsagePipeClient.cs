@@ -51,16 +51,21 @@ public sealed class WindowsBatteryUsagePipeClient
         }
     }
 
+    public Task<CommandResult?> TryGetPowerRequestsAsync() => TryGetAsync(WindowsBatteryUsageIpc.PowerRequestsRequestType, WindowsBatteryUsageIpc.ResponseTimeout);
+
+    // It holds up the other readings, so it may not take long.
+    public Task<CommandResult?> TryGetCpuTemperatureAsync() => TryGetAsync(WindowsBatteryUsageIpc.CpuTemperatureRequestType, TimeSpan.FromSeconds(3));
+
     // Unsuccessful when the installed helper is older than this request.
-    public async Task<CommandResult?> TryGetPowerRequestsAsync()
+    private static async Task<CommandResult?> TryGetAsync(string requestType, TimeSpan timeout)
     {
         try
         {
-            return await SendRequestAsync<CommandResult>(new WindowsBatteryUsageRequest { RequestType = WindowsBatteryUsageIpc.PowerRequestsRequestType });
+            return await SendRequestAsync<CommandResult>(new WindowsBatteryUsageRequest { RequestType = requestType }, timeout).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            LogService.Info($"PowerTray helper power requests unavailable: {ex.Message}");
+            LogService.Info($"PowerTray helper {requestType} unavailable: {ex.Message}");
             return null;
         }
     }
@@ -98,7 +103,7 @@ public sealed class WindowsBatteryUsagePipeClient
         }
     }
 
-    private static async Task<T?> SendRequestAsync<T>(WindowsBatteryUsageRequest request)
+    private static async Task<T?> SendRequestAsync<T>(WindowsBatteryUsageRequest request, TimeSpan? timeout = null)
     {
         using var pipe = new NamedPipeClientStream(".", WindowsBatteryUsageIpc.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         using var connectTimeout = new CancellationTokenSource(WindowsBatteryUsageIpc.ConnectTimeout);
@@ -108,7 +113,7 @@ public sealed class WindowsBatteryUsagePipeClient
             throw new UnauthorizedAccessException("The helper pipe is not owned by Windows SYSTEM or Administrators.");
         }
 
-        using var responseTimeout = new CancellationTokenSource(WindowsBatteryUsageIpc.ResponseTimeout);
+        using var responseTimeout = new CancellationTokenSource(timeout ?? WindowsBatteryUsageIpc.ResponseTimeout);
         await WindowsBatteryUsageIpc.WriteMessageAsync(pipe, request, responseTimeout.Token);
 
         return await WindowsBatteryUsageIpc.ReadMessageAsync<T>(pipe, responseTimeout.Token);

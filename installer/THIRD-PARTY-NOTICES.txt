@@ -1,0 +1,19 @@
+PowerTray is licensed under the GNU General Public License v3.0 (see LICENSE).
+Its setup also contains these programs by others:
+
+PawnIO 2.2.0 - driver that lets the PowerTray helper service read the CPU temperature
+  Copyright (C) 2026 namazso
+  GNU General Public License, version 2 or (at your option) any later version, with a special exception for
+  programs that only use its device interface.
+  Source code: https://github.com/namazso/PawnIO (version 2.2.0)
+  Setup, unchanged: https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
+
+PawnIO modules - part of LibreHardwareMonitorLib
+  Copyright (C) 2025 namazso
+  GNU Lesser General Public License, version 2.1 or (at your option) any later version.
+  Source code: https://github.com/namazso/PawnIO.Modules
+
+LibreHardwareMonitorLib 0.9.6
+  Copyright (C) LibreHardwareMonitor and contributors
+  Mozilla Public License 2.0.
+  Source code: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6

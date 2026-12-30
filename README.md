@@ -1,6 +1,6 @@
 # PowerTray
 
-Lightweight Windows tray utility for laptop power, battery, thermal, and process monitoring. It can switch Dell BIOS battery charge settings through Dell Command | Configure `cctk.exe` when Dell hardware/tools are available, and it shows a compact live dashboard for battery, CPU, processes, power modes, and optional HWiNFO sensors.
+Lightweight Windows tray utility for laptop power, battery, thermal, and process monitoring. It can switch Dell BIOS battery charge settings through Dell Command | Configure `cctk.exe` when Dell hardware/tools are available, and it shows a compact live dashboard for battery, CPU, processes, power modes, CPU temperature and CPU watts.
 
 <img src="assets/main_view.png" alt="PowerTray main dashboard" width="560">
 
@@ -13,8 +13,8 @@ PowerTray is an early public beta. It was designed and tested on a Dell XPS 14 (
 - Windows 11 x64
 - .NET 10 Desktop Runtime (x64), or the .NET 10 SDK to build it
 - Dell Command | Configure Application is required for Dell BIOS battery charge setting changes. Download it from Dell: [Dell Command | Configure Application](https://www.dell.com/support/home/en-us/drivers/DriversDetails?driverId=F2V9N).
-- Optional: HWiNFO with Shared Memory Support enabled for the most reliable advanced sensors
-- Optional: built-in LibreHardwareMonitor sensor provider for advanced sensors without running HWiNFO
+- Optional: the [PawnIO](https://pawnio.eu) driver, to show the CPU temperature on Intel processors. The installer contains it.
+- Optional: HWiNFO with Shared Memory Support, if you want its sensors instead, for example for fan speeds
 
 Default `cctk.exe` paths checked automatically:
 
@@ -31,6 +31,8 @@ the dashboard.
 ## Install
 
 Use the installer from the release page. The installer requests administrator access because it registers the optional PowerTray battery-impact helper service.
+
+If the PawnIO driver is missing, the installer offers to install it, so PowerTray can show the CPU temperature. Untick it if you do not want a driver; everything else works without it. Other sensor tools use the same driver, so uninstalling PowerTray leaves it: remove *PawnIO* under Installed apps if nothing else needs it.
 
 The helper service lets the tray app read Windows battery impact data without running the full UI as Administrator. The dashboard, settings, power-plan switching, battery history, and basic monitoring work without running PowerTray as Administrator.
 
@@ -54,7 +56,7 @@ To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php
 .\installer\build-installer.ps1
 ```
 
-It publishes `PowerTray.exe` (with the app icon, precompiled with ReadyToRun for faster startup) and the helper service, then writes `.private\dist\PowerTraySetup.exe`. The version comes from `Directory.Build.props`. The installer stops with a download link if the .NET 10 Desktop Runtime is missing.
+It downloads the official PawnIO setup once (checked against a fixed hash), publishes `PowerTray.exe` (with the app icon, precompiled with ReadyToRun for faster startup) and the helper service, then writes `.private\dist\PowerTraySetup.exe`. The version comes from `Directory.Build.props`. The installer stops with a download link if the .NET 10 Desktop Runtime is missing.
 
 The checks in `tests\` are console apps; CI runs ThermalChecks and MonitoringChecks on every push:
 
@@ -223,14 +225,17 @@ PowerTray does not stop its own sensor polling.
 The dashboard tries advanced sensors in this order:
 
 1. HWiNFO shared memory, if enabled and available
-2. Built-in LibreHardwareMonitor provider, if enabled
+2. Built-in sensors, if enabled
 3. Windows fallback stats
 
-HWiNFO remains the most reliable source. Enable HWiNFO Shared Memory Support and keep the HWiNFO sensors window active when you want its exact sensor table.
+You do not need HWiNFO. The built-in sensors are:
 
-LibreHardwareMonitor runs inside this app, so you do not need a separate HWiNFO background process. It can expose CPU temperature, CPU package power, and fan RPM depending on hardware and permissions. Battery charge/discharge watts come from Windows itself. On some systems it may require administrator rights or may not expose every Dell sensor. If only some sensors are available, the dashboard shows `LHM partial` and logs the visible sensor list for troubleshooting.
+- **CPU use** and **CPU package watts**: from Windows itself, without administrator rights. The watts need a processor whose energy meter Windows supports.
+- **CPU temperature**: read by the helper service through the PawnIO driver, on Intel processors. Only administrators may use that driver, so the service reads the temperature and gives PowerTray only the number. Without the driver or the service the temperature stays empty, and the log says why.
 
-If HWiNFO shared memory is unavailable, the app keeps running with Windows fallback stats:
+There is no built-in source for fan speeds. Battery charge/discharge watts always come from Windows. To use HWiNFO instead, enable its Shared Memory Support and keep its sensors window active.
+
+With both sources off, the app keeps running with Windows fallback stats:
 
 - Battery percentage and AC status
 - Estimated battery time if Windows exposes it
@@ -238,7 +243,7 @@ If HWiNFO shared memory is unavailable, the app keeps running with Windows fallb
 - Memory totals
 - Top CPU and memory processes
 
-The app does not fake missing temperature, fan, package-power, or watt values. Unavailable chart panels show unavailable stats until HWiNFO, LibreHardwareMonitor, or Windows exposes the relevant sensor.
+The app does not fake missing temperature, fan, package-power, or watt values. Unavailable chart panels show unavailable stats until HWiNFO, the built-in sensors, or Windows expose the relevant sensor.
 
 ## Settings And Data
 
@@ -286,15 +291,16 @@ No telemetry or analytics. PowerTray goes online only when you turn on *Tell me 
 
 ## Known Limitations
 
-- HWiNFO and LibreHardwareMonitor sensor names vary by machine; matching is flexible but should be validated on each target laptop.
+- HWiNFO sensor names vary by machine; matching is flexible but should be validated on each target laptop.
+- The built-in CPU temperature works on Intel processors only.
 - Per-process battery drain is not available from Windows as exact watts. The "Estimated Energy Impact" view is an estimate based on accumulated CPU activity and battery discharge rate when available.
 - The energy history is persisted to `%AppData%\PowerTray\energy-history.json` and resets when a new discharging session begins.
-- Windows usually does not expose fan RPM or CPU package temperature without vendor/third-party sensors.
+- Windows does not expose fan RPM, and the CPU temperature only through a driver.
 - The installer registers the PowerTray battery-impact helper service so Windows battery impact can be read without running the tray UI as Administrator.
 
 ## License
 
-PowerTray is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+PowerTray is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE). The setup also contains PawnIO and LibreHardwareMonitorLib: see [THIRD-PARTY-NOTICES.txt](installer/THIRD-PARTY-NOTICES.txt).
 
 ## Support / Donations
 

@@ -675,14 +675,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         get
         {
-            if (HwinfoStatus.Contains("LibreHardwareMonitor", StringComparison.OrdinalIgnoreCase))
+            if (HwinfoStatus.Contains(BuiltInSensorProvider.StatusName, StringComparison.OrdinalIgnoreCase))
             {
-                if (HwinfoStatus.Contains("active", StringComparison.OrdinalIgnoreCase))
-                {
-                    return "LHM OK";
-                }
-
-                return HwinfoStatus.Contains("partial", StringComparison.OrdinalIgnoreCase) ? "LHM partial" : "LHM unavailable";
+                return HwinfoStatus.Contains("partial", StringComparison.OrdinalIgnoreCase) ? "Sensors: no CPU temperature" : "Sensors OK";
             }
 
             if (HwinfoStatus.Contains("Windows fallback", StringComparison.OrdinalIgnoreCase))

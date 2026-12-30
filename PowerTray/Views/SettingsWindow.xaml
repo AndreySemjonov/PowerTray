@@ -217,7 +217,7 @@
                                     <TextBlock Text="Seconds between readings" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <TextBlock Text="Sources" Style="{StaticResource GroupTitle}" />
-                                <CheckBox Content="Built-in LibreHardwareMonitor" IsChecked="{Binding EnableLibreHardwareMonitorIntegration}" />
+                                <CheckBox Content="Built-in sensors" IsChecked="{Binding EnableBuiltInSensors}" ToolTip="CPU use and CPU watts come from Windows. The CPU temperature needs an Intel processor, the PowerTray helper service and the PawnIO driver; setup installs both." />
                                 <CheckBox Content="HWiNFO shared memory" IsChecked="{Binding EnableHwinfoIntegration}" />
                                 <TextBlock Text="When HWiNFO shared memory disappears" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Restart HWiNFO" IsChecked="{Binding EnableHwinfoAutoRestart}" />

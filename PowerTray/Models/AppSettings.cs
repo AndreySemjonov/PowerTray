@@ -13,7 +13,9 @@ public sealed class AppSettings
     public bool EnableHwinfoAutoRestart { get; set; } = true;
     public bool EnableHwinfoPersonalRecoveryScript { get; set; }
     public string HwinfoPersonalRecoveryScriptPath { get; set; } = string.Empty;
-    public bool EnableLibreHardwareMonitorIntegration { get; set; } = true;
+    // The name in files from before 0.16.0, so the choice stays.
+    [JsonPropertyName("enableLibreHardwareMonitorIntegration")]
+    public bool EnableBuiltInSensors { get; set; } = true;
     public int HealthStart { get; set; } = 50;
     public int HealthStop { get; set; } = 80;
     public int BalancedStart { get; set; } = 70;

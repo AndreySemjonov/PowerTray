@@ -7,6 +7,7 @@
 #define ServiceName "PowerTrayBatteryImpact"
 #define ServiceDisplayName "PowerTray Battery Impact Helper"
 #define PublishDir "..\.private\installer-publish\PowerTray"
+#define PawnIoSetup "..\.private\pawnio\PawnIO_setup.exe"
 #define ServicePublishDir "..\.private\installer-publish\PowerTray.Service"
 
 [Setup]
@@ -33,6 +34,9 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "{#ServicePublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "install-service.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall-service.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PawnIoSetup}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Tasks: pawnio
 
 [Icons]
 Name: "{group}\PowerTray"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; IconFilename: "{app}\{#AppExe}"
@@ -40,6 +44,8 @@ Name: "{autodesktop}\PowerTray"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
+; Other sensor tools use the same driver, so it is only offered when it is missing, and it stays when PowerTray is removed.
+Name: "pawnio"; Description: "Install the PawnIO driver, to show the CPU temperature (Intel processors)"; GroupDescription: "Sensors:"; Check: not IsPawnIoInstalled
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch PowerTray"; Flags: nowait postinstall skipifsilent
@@ -48,7 +54,24 @@ Filename: "{app}\{#AppExe}"; Description: "Launch PowerTray"; Flags: nowait post
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "PowerTrayBatteryImpactService"
 
 [Code]
+const
+  RestartNeeded = 3010;
+
+var
+  PawnIoNeedsRestart: Boolean;
+
+function NeedRestart: Boolean;
+begin
+  Result := PawnIoNeedsRestart;
+end;
+
 // PowerTray and its helper service are framework-dependent .NET 10 apps; the Desktop Runtime includes both runtimes they need.
+function IsPawnIoInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO') or
+    RegKeyExists(HKLM32, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO');
+end;
+
 function IsDesktopRuntime10Installed: Boolean;
 var
   FindRec: TFindRec;
@@ -79,6 +102,16 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
+
+  if WizardIsTaskSelected('pawnio') then
+  begin
+    if not Exec(ExpandConstant('{tmp}\PawnIO_setup.exe'), '-install -silent', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or
+        ((ExitCode <> 0) and (ExitCode <> RestartNeeded)) then
+      SuppressibleMsgBox('PowerTray is installed, but the PawnIO driver could not be set up.' + #13#10#13#10 +
+          'PowerTray still works, only without the CPU temperature.', mbError, MB_OK, IDOK)
+    else
+      PawnIoNeedsRestart := ExitCode = RestartNeeded;
+  end;
 
   if not Exec('powershell.exe', ExpandConstant('-NoProfile -ExecutionPolicy Bypass -File "{app}\install-service.ps1" -InstallDir "{app}"'),
       '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then

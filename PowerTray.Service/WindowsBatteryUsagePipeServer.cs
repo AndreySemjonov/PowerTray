@@ -78,6 +78,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
                     WindowsBatteryUsageIpc.CctkReadbackRequestType => await GetCctkReadbackAsync(request),
                     WindowsBatteryUsageIpc.CctkWriteRequestType => await ApplyCctkWriteAsync(request),
                     WindowsBatteryUsageIpc.PowerRequestsRequestType => PowerRequests.Run(),
+                    WindowsBatteryUsageIpc.CpuTemperatureRequestType => CpuTemperatureReader.Read(),
                     _ when request?.RangeStart is { } start && request.RangeEnd is { } end => _batteryUsageService.GetSnapshot(start, end),
                     _ => _batteryUsageService.GetSnapshot()
                 };

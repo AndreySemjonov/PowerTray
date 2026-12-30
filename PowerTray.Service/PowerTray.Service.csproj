@@ -12,6 +12,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <!-- Not used here: the library brings an older one, and setup puts the app and the service into one folder. Keep it the same as in PowerTray.csproj. -->
+    <PackageReference Include="System.Management" Version="10.0.7" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
   </ItemGroup>
 
@@ -23,6 +26,7 @@
     <Compile Include="..\PowerTray\Services\IWindowsBatteryUsageService.cs" Link="Shared\Services\IWindowsBatteryUsageService.cs" />
     <Compile Include="..\PowerTray\Services\KnownProcessNames.cs" Link="Shared\Services\KnownProcessNames.cs" />
     <Compile Include="..\PowerTray\Services\LogService.cs" Link="Shared\Services\LogService.cs" />
+    <Compile Include="..\PowerTray\Services\CpuTemperature.cs" Link="Shared\Services\CpuTemperature.cs" />
     <Compile Include="..\PowerTray\Services\DellThermalCompatibility.cs" Link="Shared\Services\DellThermalCompatibility.cs" />
     <Compile Include="..\PowerTray\Services\CctkCommand.cs" Link="Shared\Services\CctkCommand.cs" />
     <Compile Include="..\PowerTray\Services\PowerRequests.cs" Link="Shared\Services\PowerRequests.cs" />

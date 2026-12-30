@@ -13,7 +13,7 @@ public sealed class SensorService
 
     private readonly SettingsService _settingsService;
     private readonly ISensorProvider _hwinfoProvider = new HwinfoSensorProvider();
-    private readonly ISensorProvider _libreHardwareMonitorProvider = new LibreHardwareMonitorSensorProvider();
+    private readonly ISensorProvider _builtInProvider = new BuiltInSensorProvider();
     private readonly ISensorProvider _windowsProvider = new WindowsSensorProvider();
     private readonly HwinfoRecoveryService _hwinfoRecoveryService = new();
     private double? _lastCpuTemperatureCelsius;
@@ -40,9 +40,9 @@ public sealed class SensorService
             }
         }
 
-        if (_settingsService.Current.EnableLibreHardwareMonitorIntegration)
+        if (_settingsService.Current.EnableBuiltInSensors)
         {
-            SensorReadings readings = RememberCpuSensors(_libreHardwareMonitorProvider.Read());
+            SensorReadings readings = RememberCpuSensors(_builtInProvider.Read());
             SensorReadings merged = MergeRecentCpuSensors(MergeStatus(readings, hwinfoReadings));
             if (merged.IsAvailable)
             {
@@ -55,7 +55,7 @@ public sealed class SensorService
         return MergeRecentCpuSensors(hwinfoReadings ?? _windowsProvider.Read());
     }
 
-    public void Suspend() => (_libreHardwareMonitorProvider as IDisposable)?.Dispose();
+    public void Suspend() => (_builtInProvider as IDisposable)?.Dispose();
 
     private static SensorReadings MergeStatus(SensorReadings readings, SensorReadings? primaryReadings)
     {

@@ -31,6 +31,20 @@ function Find-InnoCompiler {
     throw "Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 6, then rerun this script."
 }
 
+# The official PawnIO setup, unchanged. The fixed hash keeps any other file out of our setup.
+$pawnIoUrl = "https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe"
+$pawnIoHash = "1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032"
+$pawnIoPath = Join-Path $repoRoot ".private\pawnio\PawnIO_setup.exe"
+if (-not (Test-Path $pawnIoPath)) {
+    New-Item -ItemType Directory -Force (Split-Path $pawnIoPath) | Out-Null
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $pawnIoUrl -OutFile $pawnIoPath -UseBasicParsing
+}
+
+if ((Get-FileHash $pawnIoPath -Algorithm SHA256).Hash -ne $pawnIoHash) {
+    throw "$pawnIoPath is not the expected PawnIO 2.2.0 setup. Delete it and run this script again."
+}
+
 if (Test-Path $publishRoot) {
     Remove-Item -LiteralPath $publishRoot -Recurse -Force
 }
