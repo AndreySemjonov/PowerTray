@@ -89,7 +89,7 @@ public sealed partial class MainViewModel
         BatteryDrainPeaks = [];
         _sampleSeconds = [];
         ReplaceIfChanged(BatteryDrainEvents, [], AreBatteryDrainEventsEquivalent);
-        RefreshNowChart();
+        RefreshNowLanes();
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
         NotifyBatteryWattsDetailMetricsChanged();
     }
@@ -122,7 +122,7 @@ public sealed partial class MainViewModel
         ReplaceIfChanged(BatteryDrainEvents, BuildBatteryDrainEvents(_samples), AreBatteryDrainEventsEquivalent);
         OnPropertyChanged(nameof(BatteryDrainEventsEmptyText));
 
-        RefreshNowChart();
+        RefreshNowLanes();
         if (IsBatteryWattsDetailsVisible)
         {
             NotifyBatteryWattsDetailMetricsChanged();

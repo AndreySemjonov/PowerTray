@@ -8,18 +8,12 @@ using WindowsPoint = System.Windows.Point;
 
 namespace PowerTray.Controls;
 
+// One lane of the Now tab. The lanes share one time axis, so this draws only the line, and its peaks when there is room.
 public sealed class SparklineControl : FrameworkElement
 {
     private const double SmoothingTension = 0.42;
-
-    private static class Layout
-    {
-        public const double LeftPadding = 10;
-        public const double RightAxisWidth = 34;
-        public const double TopPadding = 4;
-        public const double BottomLabelHeight = 34;
-        public const double RightAxisLabelGap = 5;
-    }
+    private const double TopPadding = 4;
+    private const double PeakLabelsFromHeight = 100;
 
     public static readonly DependencyProperty ValuesProperty =
         DependencyProperty.Register(nameof(Values), typeof(IEnumerable<double?>), typeof(SparklineControl),
@@ -38,12 +32,12 @@ public sealed class SparklineControl : FrameworkElement
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty MinimumProperty =
-        DependencyProperty.Register(nameof(Minimum), typeof(double?), typeof(SparklineControl),
-            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        DependencyProperty.Register(nameof(Minimum), typeof(double), typeof(SparklineControl),
+            new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty MaximumProperty =
-        DependencyProperty.Register(nameof(Maximum), typeof(double?), typeof(SparklineControl),
-            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        DependencyProperty.Register(nameof(Maximum), typeof(double), typeof(SparklineControl),
+            new FrameworkPropertyMetadata(100d, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public IEnumerable<double?> Values
     {
@@ -70,99 +64,58 @@ public sealed class SparklineControl : FrameworkElement
         set => SetValue(FillProperty, value);
     }
 
-    public double? Minimum
+    public double Minimum
     {
-        get => (double?)GetValue(MinimumProperty);
+        get => (double)GetValue(MinimumProperty);
         set => SetValue(MinimumProperty, value);
     }
 
-    public double? Maximum
+    public double Maximum
     {
-        get => (double?)GetValue(MaximumProperty);
+        get => (double)GetValue(MaximumProperty);
         set => SetValue(MaximumProperty, value);
     }
 
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
-        double plotHeight = Math.Max(1, ActualHeight - Layout.TopPadding - Layout.BottomLabelHeight);
-        double plotWidth = Math.Max(1, ActualWidth - Layout.LeftPadding - Layout.RightAxisWidth);
+        double bottom = Math.Max(TopPadding + 1, ActualHeight - 2);
+        double width = Math.Max(1, ActualWidth);
         MediaBrush gridBrush = ResourceBrush("PanelBorder", MediaColor.FromArgb(80, 88, 92, 98), 0.75);
-        MediaBrush mutedBrush = ResourceBrush("MutedTextBrush", MediaColor.FromRgb(175, 178, 184));
-        MediaBrush textBrush = ResourceBrush("TextBrush", MediaColor.FromRgb(235, 238, 242));
-        MediaBrush tooltipBrush = ResourceBrush("TooltipBg", MediaColor.FromArgb(220, 24, 27, 31));
-        var gridPen = new MediaPen(gridBrush, 1);
-        for (int i = 1; i <= 3; i++)
-        {
-            double y = Layout.TopPadding + i * plotHeight / 4d;
-            drawingContext.DrawLine(gridPen, new WindowsPoint(Layout.LeftPadding, y), new WindowsPoint(Layout.LeftPadding + plotWidth, y));
-        }
+        drawingContext.DrawLine(new MediaPen(gridBrush, 1), new WindowsPoint(0, bottom), new WindowsPoint(width, bottom));
 
         (double[] values, double[] positions) = Visible(Values);
-        DrawTimeLabels(drawingContext, Layout.LeftPadding, plotWidth, Layout.TopPadding + plotHeight + 7, mutedBrush);
-        if (values.Length < 2 || ActualWidth <= 1 || ActualHeight <= 1)
+        if (values.Length < 2 || Maximum <= Minimum)
         {
-            var pen = new MediaPen(gridBrush, 1);
-            drawingContext.DrawLine(pen, new WindowsPoint(Layout.LeftPadding, Layout.TopPadding + plotHeight / 2), new WindowsPoint(Layout.LeftPadding + plotWidth, Layout.TopPadding + plotHeight / 2));
             return;
         }
 
-        double[] displayValues = SmoothValues(values);
-        double min = Minimum ?? displayValues.Min();
-        double max = Maximum ?? displayValues.Max();
-        bool isFlat = Math.Abs(max - min) < 0.001;
-        if (isFlat)
+        List<(WindowsPoint Point, double Value)> points = BuildPoints(SmoothValues(values), positions, Minimum, Maximum, width, bottom);
+        WindowsPoint[] line = points.Select(point => point.Point).ToArray();
+        StreamGeometry geometry = BuildCurveGeometry(line, closeToBottom: false, bottom);
+        StreamGeometry areaGeometry = BuildCurveGeometry(line, closeToBottom: true, bottom);
+        geometry.Freeze();
+        areaGeometry.Freeze();
+        if (Fill is not null)
         {
-            max = min + 1;
+            drawingContext.DrawGeometry(CreateAreaBrush(Fill, line, bottom), null, areaGeometry);
         }
 
-        List<(WindowsPoint Point, double Value)> points = BuildPoints(displayValues, positions, min, max, Layout.LeftPadding, plotWidth, Layout.TopPadding, plotHeight);
+        drawingContext.DrawGeometry(null, CreateCurvePen(Stroke), geometry);
 
-        bool flatZero = values.All(v => Math.Abs(v) < 0.05);
-        if (points.Count >= 2)
+        (WindowsPoint Point, double Value) highest = points.MaxBy(point => point.Value);
+        (WindowsPoint Point, double Value) lowest = points.MinBy(point => point.Value);
+        if (ActualHeight < PeakLabelsFromHeight || highest.Value - lowest.Value < 0.05)
         {
-            StreamGeometry geometry = BuildCurveGeometry(points.Select(p => p.Point).ToArray(), closeToBottom: false, Layout.TopPadding + plotHeight);
-            StreamGeometry areaGeometry = BuildCurveGeometry(points.Select(p => p.Point).ToArray(), closeToBottom: true, Layout.TopPadding + plotHeight);
-            geometry.Freeze();
-            areaGeometry.Freeze();
-            if (Fill is not null && !flatZero)
-            {
-                drawingContext.DrawGeometry(CreateAreaBrush(Fill, points.Select(point => point.Point).ToArray(), Layout.TopPadding + plotHeight), null, areaGeometry);
-            }
-
-            drawingContext.DrawGeometry(null, CreateCurvePen(Stroke), geometry);
+            return;
         }
 
-        var axisPen = new MediaPen(gridBrush, 1);
-        drawingContext.DrawLine(axisPen, new WindowsPoint(Layout.LeftPadding, Layout.TopPadding + plotHeight), new WindowsPoint(Layout.LeftPadding + plotWidth, Layout.TopPadding + plotHeight));
-        drawingContext.DrawLine(axisPen, new WindowsPoint(Layout.LeftPadding + plotWidth, Layout.TopPadding), new WindowsPoint(Layout.LeftPadding + plotWidth, Layout.TopPadding + plotHeight));
-
-        DrawLabel(drawingContext, max, mutedBrush, Layout.LeftPadding + plotWidth + Layout.RightAxisLabelGap, Layout.TopPadding - 1);
-        DrawLabel(drawingContext, (max + min) / 2d, mutedBrush, Layout.LeftPadding + plotWidth + Layout.RightAxisLabelGap, Layout.TopPadding + plotHeight / 2d - 7);
-        DrawLabel(drawingContext, min, mutedBrush, Layout.LeftPadding + plotWidth + Layout.RightAxisLabelGap, Layout.TopPadding + plotHeight - 14);
-
-        var plot = new Rect(Layout.LeftPadding, 0, plotWidth, Layout.TopPadding + plotHeight);
+        MediaBrush textBrush = ResourceBrush("TextBrush", MediaColor.FromRgb(235, 238, 242));
+        MediaBrush tooltipBrush = ResourceBrush("TooltipBg", MediaColor.FromArgb(220, 24, 27, 31));
+        var plot = new Rect(0, 0, width, bottom);
         var usedLabels = new List<Rect>();
-        if (points.Count > 2 && !isFlat)
-        {
-            int maxIndex = 0;
-            int minIndex = 0;
-            for (int i = 1; i < points.Count; i++)
-            {
-                if (points[i].Value > points[maxIndex].Value)
-                {
-                    maxIndex = i;
-                }
-
-                if (points[i].Value < points[minIndex].Value)
-                {
-                    minIndex = i;
-                }
-            }
-
-            DrawPeakLabel(drawingContext, points[maxIndex].Point, points[maxIndex].Value, Stroke, plot, usedLabels, true, textBrush, tooltipBrush);
-            DrawPeakLabel(drawingContext, points[minIndex].Point, points[minIndex].Value, Stroke, plot, usedLabels, false, textBrush, tooltipBrush);
-        }
+        DrawPeakLabel(drawingContext, highest.Point, highest.Value, Stroke, plot, usedLabels, true, textBrush, tooltipBrush);
+        DrawPeakLabel(drawingContext, lowest.Point, lowest.Value, Stroke, plot, usedLabels, false, textBrush, tooltipBrush);
     }
 
     private (double[] Values, double[] Positions) Visible(IEnumerable<double?>? values)
@@ -171,15 +124,13 @@ public sealed class SparklineControl : FrameworkElement
         return (visible.Select(item => item.Value!.Value).ToArray(), visible.Select(item => item.Position).ToArray());
     }
 
-    private static List<(WindowsPoint Point, double Value)> BuildPoints(double[] values, double[] positions, double min, double max, double leftPadding, double plotWidth, double topPadding, double plotHeight)
+    private static List<(WindowsPoint Point, double Value)> BuildPoints(double[] values, double[] positions, double min, double max, double width, double bottom)
     {
         var points = new List<(WindowsPoint Point, double Value)>(values.Length);
         for (int i = 0; i < values.Length; i++)
         {
-            double x = leftPadding + positions[i] * (plotWidth - 1);
             double normalized = Math.Clamp((values[i] - min) / (max - min), 0, 1);
-            double y = topPadding + plotHeight - normalized * (plotHeight - 4);
-            points.Add((new WindowsPoint(x, y), values[i]));
+            points.Add((new WindowsPoint(positions[i] * (width - 1), bottom - normalized * (bottom - TopPadding)), values[i]));
         }
 
         return points;
@@ -310,20 +261,6 @@ public sealed class SparklineControl : FrameworkElement
         return fallback;
     }
 
-    private static void DrawLabel(DrawingContext context, double value, MediaBrush brush, double x, double y)
-    {
-        string text = Math.Abs(value) >= 10 ? value.ToString("N0") : value.ToString("N1");
-        var formatted = new FormattedText(
-            text,
-            System.Globalization.CultureInfo.CurrentCulture,
-            System.Windows.FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"),
-            10,
-            brush,
-            1.0);
-        context.DrawText(formatted, new WindowsPoint(x, y));
-    }
-
     private static void DrawPeakLabel(DrawingContext context, WindowsPoint point, double value, MediaBrush accent, Rect plot, List<Rect> usedLabels, bool preferAbove, MediaBrush textBrush, MediaBrush backgroundBrush)
     {
         string text = Math.Abs(value) >= 10 ? value.ToString("N0") : value.ToString("N1");
@@ -332,7 +269,7 @@ public sealed class SparklineControl : FrameworkElement
             System.Globalization.CultureInfo.CurrentCulture,
             System.Windows.FlowDirection.LeftToRight,
             new Typeface("Segoe UI Semibold"),
-            8,
+            9,
             textBrush,
             1.0);
 
@@ -344,33 +281,6 @@ public sealed class SparklineControl : FrameworkElement
         usedLabels.Add(label);
         context.DrawRoundedRectangle(backgroundBrush, new MediaPen(accent, 1), label, 3, 3);
         context.DrawText(formatted, new WindowsPoint(label.X + 4, label.Y));
-    }
-
-    private static void DrawTimeLabels(DrawingContext context, double left, double width, double y, MediaBrush brush)
-    {
-        string[] labels = ["10m", "8m", "6m", "4m", "2m", "Now"];
-        for (int i = 0; i < labels.Length; i++)
-        {
-            double x = left + i * width / (labels.Length - 1);
-            var formatted = new FormattedText(
-                labels[i],
-                System.Globalization.CultureInfo.CurrentCulture,
-                System.Windows.FlowDirection.LeftToRight,
-                new Typeface("Segoe UI"),
-                10,
-                brush,
-                1.0);
-            if (i == labels.Length - 1)
-            {
-                x -= formatted.Width;
-            }
-            else if (i > 0)
-            {
-                x -= formatted.Width / 2;
-            }
-
-            context.DrawText(formatted, new WindowsPoint(x, y));
-        }
     }
 
     private MediaBrush ResourceBrush(string key, MediaColor fallback, double opacity = 1)

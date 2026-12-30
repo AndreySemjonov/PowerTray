@@ -180,6 +180,17 @@ public partial class DashboardWindow : Window
         OpenContextMenu(element);
     }
 
+    // The line follows the mouse; the view model finds the reading next to it.
+    private void Lanes_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        double x = e.GetPosition(LaneTimes).X;
+        bool isOverCharts = x >= 0 && x <= LaneTimes.ActualWidth;
+        ((TranslateTransform)MomentLine.RenderTransform).X = x;
+        _viewModel.NowPointer = isOverCharts ? x / LaneTimes.ActualWidth : null;
+    }
+
+    private void Lanes_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e) => _viewModel.NowPointer = null;
+
     private void OpenContextMenu(FrameworkElement owner)
     {
         if (owner.ContextMenu is null)

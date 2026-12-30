@@ -30,6 +30,7 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
     public long MemoryBytes { get; init; }
     // The programs that started it.
     public string Origin { get; init; } = string.Empty;
+    public string MemoryText => MemoryBytes > 0 ? AppProcess.FormatMemory(MemoryBytes) : string.Empty;
     public string RunningText => RunningCount == 0 ? "not running now" : $"{RunningCount} running, {AppProcess.FormatMemory(MemoryBytes)}";
 
     // CPU use before and since the app was slowed down; null until there is enough to compare.

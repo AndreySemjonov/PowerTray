@@ -28,8 +28,14 @@ public sealed class AppSettings
     public DellThermalProfile ManualBatteryThermalProfile { get; set; } = DellThermalProfile.Quiet;
     public bool UseBiosSetupPassword { get; set; }
     public string EncryptedBiosSetupPassword { get; set; } = string.Empty;
+    private bool? _showTemperatureLane;
+    private bool? _showGpuLane;
+
+    // The charts on the Now tab. The first two names are from when they were tiles; the second one hid three charts then, so the other two follow it until they are saved once.
     public bool ShowBatteryWattsTile { get; set; } = true;
     public bool ShowCpuGpuUsageTile { get; set; } = true;
+    public bool ShowTemperatureLane { get => _showTemperatureLane ?? ShowCpuGpuUsageTile; set => _showTemperatureLane = value; }
+    public bool ShowGpuLane { get => _showGpuLane ?? ShowCpuGpuUsageTile; set => _showGpuLane = value; }
     // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;

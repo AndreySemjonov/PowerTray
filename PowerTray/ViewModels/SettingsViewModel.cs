@@ -35,6 +35,8 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _hasSavedBiosSetupPassword;
     private bool _showBatteryWattsTile;
     private bool _showCpuGpuUsageTile;
+    private bool _showTemperatureLane;
+    private bool _showGpuLane;
     private bool _showBatteryUsageSection;
     private AppTheme _theme;
     private bool _enableScreenDimmer;
@@ -92,6 +94,8 @@ public sealed class SettingsViewModel : ObservableObject
         _hasSavedBiosSetupPassword = !string.IsNullOrWhiteSpace(settings.EncryptedBiosSetupPassword);
         _showBatteryWattsTile = settings.ShowBatteryWattsTile;
         _showCpuGpuUsageTile = settings.ShowCpuGpuUsageTile;
+        _showTemperatureLane = settings.ShowTemperatureLane;
+        _showGpuLane = settings.ShowGpuLane;
         _showBatteryUsageSection = settings.ShowBatteryUsageSection;
         _showAppsTab = settings.ShowAppsTab;
         _showTopDrain = settings.ShowTopDrain;
@@ -325,6 +329,18 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _showCpuGpuUsageTile;
         set => SetProperty(ref _showCpuGpuUsageTile, value);
+    }
+
+    public bool ShowTemperatureLane
+    {
+        get => _showTemperatureLane;
+        set => SetProperty(ref _showTemperatureLane, value);
+    }
+
+    public bool ShowGpuLane
+    {
+        get => _showGpuLane;
+        set => SetProperty(ref _showGpuLane, value);
     }
 
     public bool ShowBatteryUsageSection
@@ -629,6 +645,8 @@ public sealed class SettingsViewModel : ObservableObject
             EncryptedBiosSetupPassword = encryptedBiosSetupPassword,
             ShowBatteryWattsTile = ShowBatteryWattsTile,
             ShowCpuGpuUsageTile = ShowCpuGpuUsageTile,
+            ShowTemperatureLane = ShowTemperatureLane,
+            ShowGpuLane = ShowGpuLane,
             ShowBatteryUsageSection = ShowBatteryUsageSection,
             DashboardWindowBehavior = _settingsService.Current.DashboardWindowBehavior,
             Theme = Theme,

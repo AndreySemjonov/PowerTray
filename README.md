@@ -119,9 +119,9 @@ The custom ranges can be changed in Settings.
 Three tabs with a quick bar below them. The window always opens on **Now**.
 
 - **Now**, from top to bottom:
-  - The battery. On battery: time left, watts, when it will be empty, and where you unplugged. On the charger: the percentage, whether it charges, and your Dell charge limits as marks on the bar.
-  - One 10-minute chart with a switch for watts, CPU, GPU and temperature. It opens on watts when on battery and on CPU when plugged in. Temperature is there only when a sensor reports it. Click the chart for its details.
-  - The three apps that cost the most, each with a *Slow down* button. On battery you also see how much time you gain by closing one. Plugged in, you see in grey what each app would cost on battery, for example `~6.0 W, -1h 10m`: that much less time from the level the battery has now. This needs the watts PowerTray learns in about 2 hours on battery; until then the title shows how far it is, and *Learn now* does it in 15 minutes: see [Learn Now](#learn-now). Click an app for its processes, runs, history and test.
+  - The battery in one line. On battery: time left, watts, when it will be empty, and where you unplugged. On the charger: the percentage, whether it charges, and your Dell charge limits as marks on the bar. Point at it for more.
+  - Four charts of the last 10 minutes on one time axis: CPU, temperature, watts and GPU. So you can see what followed what, for example a busy CPU, then more watts, then more heat. The watts are those of the battery on battery and while charging, and those of the CPU otherwise. A chart is there only when something reports it. Move the mouse over the charts to see all values of that moment and the app that was busiest. Click a chart to make it larger, again to go back; *Details* in the large one opens its page.
+  - The five apps that cost the most, with their CPU use and memory, each with a *Slow down* button. On battery you also see how much time you gain by closing one. Plugged in, you see in grey what each app would cost on battery, for example `~6.0 W, -1h 10m`: that much less time from the level the battery has now. This needs the watts PowerTray learns in about 2 hours on battery; until then *Learn now* is next to the title, and it does it in 15 minutes: see [Learn Now](#learn-now). Click an app for its processes, runs, history and test.
 
   In the large watts chart, click a spike (or drag over a part) to see which apps were busy at that moment.
 - **Apps**: which apps use the CPU, the GPU and the battery. See [Apps Tab](#apps-tab).
@@ -132,11 +132,11 @@ The **quick bar** stays at the bottom of every tab:
 - **Power plan**: Power efficiency, Balanced or Performance, one click each. This row is always there.
 - **Save battery**: one click sets the power plan to Power efficiency, halves the screen brightness (never below 20%), lowers the built-in screen to 60 Hz, and runs busy apps you are not using in Efficiency mode. *Save battery button* under *Battery* in Settings chooses how dark the screen gets, and whether it changes the refresh rate and slows apps. Another click puts everything back, and so does plugging in the charger. What you changed yourself in between stays as you set it. External screens keep their brightness. The button is there only on battery. It can also turn on by itself: see [Save battery by itself](#save-battery-by-itself).
 - **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets.
-- **Charging** and **Thermal**: the Dell charge mode and thermal profile. They need Dell Command | Configure.
+- **Charge** and thermal: two small buttons for the Dell charge mode and thermal profile. They need Dell Command | Configure.
 
 The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), dark or light Windows, Wi-Fi profiles, and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
 
-**Hide what you do not use** under *What to show* in Settings: the *Save battery* button, the dimmer, the Dell row, each block of the Now tab, the Apps and History tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
+**Hide what you do not use** under *What to show* in Settings: the *Save battery* button, the dimmer, the Dell buttons, each chart and the apps of the Now tab, the Apps and History tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
 
 ## Apps Tab
 
@@ -188,7 +188,7 @@ Below the chart, **Sleep** lists every sleep of a minute or more that ended on t
 
 **3 months** shows one bar per day: the battery energy used that day, sleep included, going by the battery percentage. Hover a bar for the details, click it to open that day. The chart of a single day goes back 7 days.
 
-**Battery health** shows the full-charge capacity over time, compared with the capacity of a new battery.
+**Battery health** shows the full-charge capacity over time, compared with the capacity of a new battery. The health and the number of cycles are also next to the title of every history view.
 
 The top of the page names the programs and drivers that keep the PC or its screen awake at the moment. Windows shows those to administrators only, so this needs the helper service of version 0.9.10 or newer.
 

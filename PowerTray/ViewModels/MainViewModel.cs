@@ -14,12 +14,12 @@ public sealed partial class MainViewModel : ObservableObject
 {
     // They follow the fixed heights in DashboardWindow.xaml, margins included.
     // 2 more than the page needs: screen scaling rounds each height up, and that would show a scrollbar.
-    private const double NowBaseHeight = 192;
-    private const double NowAppsHeight = 154;
-    private const double NowChartHeight = 208;
+    private const double NowBaseHeight = 106;
+    private const double NowAppsHeight = 180;
+    private const double NowLanesHeight = 248;
+    private const double NowChartHeight = NowLanesHeight + 42;
     private const double QuickBarHeight = 53;
-    private const double DimmerRowHeight = 38;
-    private const double DellRowHeight = 40;
+    private const double ControlRowHeight = 38;
     private const double DashboardFullHeight = 870;
     private static readonly TimeSpan ProcessRefreshInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DiagnosticProcessRefreshInterval = TimeSpan.FromSeconds(1);
@@ -263,7 +263,8 @@ public sealed partial class MainViewModel : ObservableObject
                 }
 
                 ShowPage(DashboardPage.Now); // The next time it opens there.
-                _chosenNowChart = null;
+                _largeLane = null;
+                _nowPointer = null;
                 return;
             }
 
@@ -319,8 +320,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 if (chargerChanged)
                 {
-                    _chosenNowChart = null;
-                    RefreshNowChart();
+                    RefreshNowLanes();
                 }
 
                 OnPropertyChanged(nameof(BatterySummary));
@@ -712,8 +712,6 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsDellThermalControlVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode != DellThermalControlMode.Off;
     public bool IsDellThermalManualVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Manual;
     public bool IsDellThermalSyncVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode == DellThermalControlMode.SyncWithWindowsPowerPlan;
-    public bool ShowBatteryWattsTile => _settingsService.Current.ShowBatteryWattsTile;
-    public bool ShowCpuGpuUsageTile => _settingsService.Current.ShowCpuGpuUsageTile;
     public bool ShowHistoryTab => _settingsService.Current.ShowBatteryUsageSection;
     public bool ShowAppsTab => _settingsService.Current.ShowAppsTab;
     public bool ShowTopDrain => _settingsService.Current.ShowTopDrain;
@@ -724,14 +722,13 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsScreenDimmerEnabled => _settingsService.Current.EnableScreenDimmer;
     public bool IsDellRowVisible => IsDellChargeModeAvailable && _settingsService.Current.ShowDellControls;
     public string WindowsThemeToggleToolTip => WindowsThemeService.IsLightMode() ? "Switch Windows to dark mode" : "Switch Windows to light mode";
-    public bool IsDashboardGraphRowVisible => ShowBatteryWattsTile || ShowCpuGpuUsageTile;
+    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowGpuLane: true };
     public double DashboardWindowHeight => !IsNowPageVisible
         ? DashboardFullHeight
         : NowBaseHeight + QuickBarHeight +
           (ShowTopDrain ? NowAppsHeight : 0) +
           (IsDashboardGraphRowVisible ? NowChartHeight : 0) +
-          (IsScreenDimmerEnabled ? DimmerRowHeight : 0) +
-          (IsDellRowVisible ? DellRowHeight : 0);
+          (IsScreenDimmerEnabled || IsDellRowVisible ? ControlRowHeight : 0);
     public string CctkStatusText => _cctkService.IsConfigured ? "OK" : "missing";
     public string SampleIntervalText => $"Sample {_settingsService.Current.SensorSampleIntervalSeconds}s";
     public string PowerModeText => CurrentWindowsPowerMode is { } mode
@@ -1656,7 +1653,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         RefreshNowApps(DateTimeOffset.Now);
-        RefreshNowChart();
+        RefreshNowLanes();
     }
 
     private void NotifyBatteryPresetMenuTextChanged()

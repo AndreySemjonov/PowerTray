@@ -1,19 +1,23 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using PowerTray.Controls;
 using PowerTray.Models;
 using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-// The Now tab: the battery and why it does or does not charge, one chart, and the apps that cost the most.
+// The Now tab: the battery and why it does or does not charge, its charts on one time axis, and the apps that cost the most.
 public sealed partial class MainViewModel
 {
-    public const string WattsChart = "Watts", CpuChart = "CPU", GpuChart = "GPU", TemperatureChart = "Temperature";
-    private const int ShownNowApps = 3;
-    private string? _chosenNowChart;
+    private const string WattsLane = "Watts", CpuLane = "CPU", GpuLane = "GPU", TemperatureLane = "Temperature";
+    private const int ShownNowApps = 5;
+    private const double SmallLaneHeight = 42;
+    // Half a minute of the ten.
+    private const double PointerReach = 0.05;
+    private string? _largeLane;
+    private double? _nowPointer;
     private int? _unpluggedAtPercent;
-    private ICommand? _showNowChartCommand;
+    private ICommand? _toggleLaneCommand;
+    private ICommand? _showLaneDetailsCommand;
     private ICommand? _showNowAppCommand;
 
     private TimeSpan? BatteryTimeLeft => _averageBatteryTimeRemaining ?? Battery.EstimatedTimeRemaining;
@@ -47,106 +51,140 @@ public sealed partial class MainViewModel
         }.Where(text => text is not null))
     }.Where(line => !string.IsNullOrEmpty(line)));
 
-    public IReadOnlyList<BatteryMark> NowBatteryMarks =>
-        !Battery.IsPluggedIn ? _unpluggedAtPercent is { } percent ? [new(percent, $"Unplugged at {percent}%")] : []
-        : !IsChargeTopUpActive && DellChargeRules.TryParseCustomRange(DellChargeSetting, out int start, out int stop) ? [new(start, $"{start}%"), new(stop, $"{stop}%")]
+    private (int Start, int Stop)? ChargeLimits =>
+        !IsChargeTopUpActive && DellChargeRules.TryParseCustomRange(DellChargeSetting, out int start, out int stop) ? (start, stop) : null;
+
+    // Where it was unplugged, or the charge limits.
+    public IReadOnlyList<int> NowBatteryMarks =>
+        !Battery.IsPluggedIn ? _unpluggedAtPercent is { } percent ? [percent] : []
+        : ChargeLimits is { } limits ? [limits.Start, limits.Stop]
         : [];
+
+    public string NowBatteryText => !Battery.IsPluggedIn || ChargeLimits is not { } limits ? NowDetailText
+        : BatteryPowerWatts > DellChargeRules.ChargingWatts ? $"{NowDetailText}, stops at {limits.Stop}%"
+        : $"{NowDetailText}, limits {limits.Start}-{limits.Stop}%";
+
+    // The button is small, so the limits stand for the name of the mode.
+    public string ChargeButtonText => ChargeLimits is { } limits ? $"Charge {limits.Start}-{limits.Stop}%" : $"Charging: {ModeChipText}";
+
+    public string ChargeButtonToolTip => $"Dell charge mode: {ModeChipText}";
 
     private void NotifyTopCardsChanged()
     {
-        foreach (string property in new[] { nameof(NowTitleText), nameof(NowDetailText), nameof(NowHintText), nameof(NowBatteryMarks), nameof(TrayText) })
+        foreach (string property in new[] { nameof(NowTitleText), nameof(NowDetailText), nameof(NowHintText), nameof(NowBatteryMarks), nameof(NowBatteryText), nameof(ChargeButtonText), nameof(ChargeButtonToolTip), nameof(TrayText) })
         {
             OnPropertyChanged(property);
         }
     }
 
-    // Only charts with something to show.
-    public IReadOnlyList<string> NowCharts { get; private set; } = [];
+    public ObservableCollection<RowItem<NowLane>> NowLanes { get; } = [];
+    public bool HasNowLanes => NowLanes.Count > 0;
 
-    // Watts matter on battery, the CPU on the charger. A pick by hand holds until the window closes or the charger changes.
-    public string? SelectedNowChart
+    // The time below the pointer and the busiest app then; empty without a pointer.
+    public string NowMomentText { get; private set; } = string.Empty;
+
+    // Where the mouse is over the charts, 0 (10 minutes ago) to 1 (now). The numbers of all lanes are those of that moment.
+    public double? NowPointer
     {
-        get
-        {
-            string automatic = Battery.IsPluggedIn ? CpuChart : WattsChart;
-            return _chosenNowChart is not null && NowCharts.Contains(_chosenNowChart) ? _chosenNowChart
-                : NowCharts.Contains(automatic) ? automatic : NowCharts.FirstOrDefault();
-        }
+        get => _nowPointer;
         set
         {
-            if (value is not null && value != SelectedNowChart) // The list sends null while its items change.
+            bool isSameReading = NearestReading(GraphPositions, _nowPointer) == NearestReading(GraphPositions, value);
+            _nowPointer = value;
+            if (!isSameReading)
             {
-                _chosenNowChart = value;
-                RefreshNowChart();
+                RefreshNowLanes();
             }
         }
     }
 
-    // On battery the watts it uses point up, on the charger the watts it gets.
-    public IReadOnlyList<double?> NowChartValues => SelectedNowChart switch
+    // Null when there is no reading close to it.
+    public static int? NearestReading(IReadOnlyList<double> positions, double? pointer)
     {
-        WattsChart => Battery.IsPluggedIn ? BatteryWattsGraphValues : BatteryWattsGraphValues.Select(watts => 0 - watts).ToArray(),
-        CpuChart => CpuGraphValues,
-        GpuChart => GpuGraphValues,
-        TemperatureChart => TemperatureGraphValues,
-        _ => []
-    };
-
-    public double? NowChartMinimum => SelectedNowChart == TemperatureChart || NowChartValues.Any(value => value < 0) ? null : 0;
-
-    public string NowChartText
-    {
-        get
+        if (pointer is not { } at || positions.Count == 0)
         {
-            (string unit, string format) = SelectedNowChart switch { WattsChart => (" W", "N1"), TemperatureChart => (" °C", "N0"), _ => ("%", "N0") };
-            IReadOnlyList<double?> values = NowChartValues;
-            if (AverageOverTime(values, _sampleSeconds) is not { } average)
-            {
-                return "No readings yet";
-            }
-
-            string package = SelectedNowChart is CpuChart or TemperatureChart && CpuPackagePowerWatts is { } watts ? $", CPU package {watts:N1} W" : string.Empty;
-            return $"Now {Format(values.Last(value => value.HasValue))}, average {Format(average)}, highest {Format(values.Max())}{package}";
-
-            string Format(double? value) => value!.Value.ToString(format) + unit;
+            return null;
         }
+
+        int nearest = Enumerable.Range(0, positions.Count).MinBy(i => Math.Abs(positions[i] - at));
+        return Math.Abs(positions[nearest] - at) <= PointerReach ? nearest : null;
     }
 
-    public ICommand ShowNowChartCommand => _showNowChartCommand ??= new RelayCommand(() =>
+    // All lanes together always have the same height, so the window does not jump.
+    public static double LaneHeight(int count, bool isAnyLarge, bool isLarge) =>
+        !isAnyLarge ? NowLanesHeight / count : isLarge ? NowLanesHeight - SmallLaneHeight * (count - 1) : SmallLaneHeight;
+
+    private bool IsWattsLaneOfBattery => !Battery.IsPluggedIn || BatteryPowerWatts > DellChargeRules.ChargingWatts;
+
+    public ICommand ToggleLaneCommand => _toggleLaneCommand ??= new RelayCommand(parameter =>
     {
-        if (SelectedNowChart == WattsChart)
+        _largeLane = parameter as string == _largeLane ? null : parameter as string;
+        RefreshNowLanes();
+    });
+
+    public ICommand ShowLaneDetailsCommand => _showLaneDetailsCommand ??= new RelayCommand(parameter =>
+    {
+        if (parameter is WattsLane && IsWattsLaneOfBattery)
         {
             ShowPage(DashboardPage.Watts);
             return;
         }
 
-        SelectedUsageView = SelectedNowChart == GpuChart ? 1 : 0;
+        SelectedUsageView = parameter is GpuLane ? 1 : 0;
         ShowPage(DashboardPage.Apps);
     });
 
-    private void RefreshNowChart()
+    private void RefreshNowLanes()
     {
-        string[] charts = new[]
+        AppSettings settings = _settingsService.Current;
+        int? moment = NearestReading(GraphPositions, _nowPointer);
+        // On battery the watts it uses point up, on the charger the watts it gets.
+        IReadOnlyList<double?> watts = !IsWattsLaneOfBattery ? CpuPowerGraphValues : Battery.IsPluggedIn ? BatteryWattsGraphValues : BatteryWattsGraphValues.Select(value => 0 - value).ToArray();
+        NowLane[] lanes = new[]
         {
-            ShowBatteryWattsTile ? WattsChart : null,
-            ShowCpuGpuUsageTile ? CpuChart : null,
-            ShowCpuGpuUsageTile && GpuGraphValues.Any(value => value.HasValue) ? GpuChart : null,
-            ShowCpuGpuUsageTile && TemperatureGraphValues.Any(value => value.HasValue) ? TemperatureChart : null
-        }.OfType<string>().ToArray();
-        if (!charts.SequenceEqual(NowCharts))
-        {
-            NowCharts = charts;
-            OnPropertyChanged(nameof(NowCharts));
-        }
+            Lane(settings.ShowCpuGpuUsageTile, CpuLane, "CPU", CpuGraphValues, "%", "N0", 25),
+            Lane(settings.ShowTemperatureLane, TemperatureLane, "Temperature", TemperatureGraphValues, " °C", "N0", 20),
+            Lane(settings.ShowBatteryWattsTile, WattsLane, !IsWattsLaneOfBattery ? "CPU power" : Battery.IsPluggedIn ? "Charging" : "Battery", watts, " W", "N1", 10),
+            Lane(settings.ShowGpuLane, GpuLane, "GPU", GpuGraphValues, "%", "N0", 25)
+        }.OfType<NowLane>().ToArray();
+        bool isAnyLarge = lanes.Any(lane => lane.IsLarge);
+        UpdateItems(NowLanes, lanes.Select(lane => lane with { Height = LaneHeight(lanes.Length, isAnyLarge, lane.IsLarge) }));
+        NowMomentText = moment is { } at && at < _samples.Count ? DescribeMoment(at) : string.Empty;
+        OnPropertyChanged(nameof(HasNowLanes));
+        OnPropertyChanged(nameof(NowMomentText));
 
-        foreach (string property in new[] { nameof(SelectedNowChart), nameof(NowChartMinimum), nameof(NowChartValues), nameof(NowChartText) })
+        // The smallest range keeps noise from looking like a peak. Lanes without readings are left out, but not while the first ones are still coming.
+        NowLane? Lane(bool isShown, string kind, string name, IReadOnlyList<double?> values, string unit, string format, double smallestRange)
         {
-            OnPropertyChanged(property);
+            double[] known = values.OfType<double>().ToArray();
+            if (!isShown || (known.Length == 0 && (_samples.Count > 0 || NowLanes.All(item => item.Row.Kind != kind))))
+            {
+                return null;
+            }
+
+            double lowest = known.DefaultIfEmpty().Min();
+            double minimum = kind == TemperatureLane ? lowest : Math.Min(0, lowest);
+            double? shown = moment is { } index ? values.ElementAtOrDefault(index) : values.LastOrDefault(value => value.HasValue);
+            return new NowLane(kind, name, shown is { } number ? number.ToString(format) + unit : "--",
+                AverageOverTime(values, _sampleSeconds) is { } average ? $"avg {average.ToString(format)}{Environment.NewLine}max {known.Max().ToString(format)}" : string.Empty,
+                values, minimum, Math.Max(minimum + smallestRange, known.DefaultIfEmpty().Max()), 0, kind == _largeLane);
         }
+    }
+
+    // Apps are read less often than the sensors, so the name comes from the closest reading that has one.
+    private string DescribeMoment(int index)
+    {
+        string? app = _samples.Select((sample, i) => (sample.TopCpuProcessName, Distance: Math.Abs(i - index)))
+            .Where(item => item.TopCpuProcessName is not null && item.Distance <= 3)
+            .OrderBy(item => item.Distance)
+            .FirstOrDefault().TopCpuProcessName;
+        return $"{_samples[index].Timestamp:HH:mm:ss}{(app is null ? "" : $", busiest: {app}")}";
     }
 
     public ObservableCollection<RowItem<AppUsageRow>> NowApps { get; } = [];
     public string NowAppsTitle { get; private set; } = string.Empty;
+    public string NowAppsHint { get; private set; } = string.Empty;
+    public string NowAppsCostHeader { get; private set; } = string.Empty;
 
     public ICommand ShowNowAppCommand => _showNowAppCommand ??= new RelayCommand(parameter =>
     {
@@ -179,25 +217,25 @@ public sealed partial class MainViewModel
         }));
         NowAppsTitle = _lesson is { } lesson ? $"Learning this PC: {AppUsageRow.FormatMinutes(lesson.Left(now) + TimeSpan.FromMinutes(1))} left. Leave it alone."
             : NowApps.Count == 0 ? "No busy apps now"
-            : costs.Count == 0 ? $"Busiest apps now{(Battery.IsPluggedIn && RemainingWattHours > 0 ? $" (battery cost: {history.DrainModel.LearningText})" : "")}"
+            : costs.Count == 0 ? "Busiest apps now" : "Busiest apps, last 10 min";
+        NowAppsHint = costs.Count == 0 ? RemainingWattHours > 0 ? $"Battery cost: {history.DrainModel.LearningText}" : NowAppsTitle
             : Battery.IsPluggedIn ? "What the apps of the last 10 minutes would cost on battery"
             : "Most battery use in the last 10 minutes, and the time you gain by closing it";
+        NowAppsCostHeader = NowApps.Count == 0 || costs.Count == 0 ? "" : Battery.IsPluggedIn ? "On battery" : "You gain";
         OnPropertyChanged(nameof(NowAppsTitle));
+        OnPropertyChanged(nameof(NowAppsHint));
+        OnPropertyChanged(nameof(NowAppsCostHeader));
         OnPropertyChanged(nameof(IsLessonVisible));
         OnPropertyChanged(nameof(LessonButtonText));
     }
 
     // First the apps whose closing gains the most battery time, then the busiest. Parts of Windows cannot be closed, so they get no time.
-    public static IReadOnlyList<AppUsageRow> SelectNowApps(IEnumerable<AppUsageRow> rows, IReadOnlyDictionary<string, AppCost> costs)
-    {
-        AppUsageRow[] top = rows.Where(row => row.IsApp)
+    public static IReadOnlyList<AppUsageRow> SelectNowApps(IEnumerable<AppUsageRow> rows, IReadOnlyDictionary<string, AppCost> costs) =>
+        rows.Where(row => row.IsApp)
             .Select(row => row with { ExtraTime = row.CanSlow ? costs.GetValueOrDefault(row.Name).Time : TimeSpan.Zero })
             .Where(row => row.ExtraTime >= MinExtraTime || row.AveragePercent >= 1)
             .OrderByDescending(row => row.ExtraTime)
             .ThenByDescending(row => row.AveragePercent)
             .Take(ShownNowApps)
             .ToArray();
-        double highest = top.Select(row => row.AveragePercent).DefaultIfEmpty().Max();
-        return top.Select(row => row with { BarPercent = highest > 0 ? row.AveragePercent / highest * 100 : 0 }).ToArray();
-    }
 }

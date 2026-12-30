@@ -113,14 +113,16 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,8,0">
                                 <TextBlock Text="Hiding only takes it out of view: everything is still recorded." Style="{StaticResource Note}" />
-                                <TextBlock Text="Quick bar" Style="{StaticResource GroupTitle}" />
+                                <TextBlock Text="Quick bar" Style="{StaticResource GroupTitle}" Margin="0,8,0,8" />
                                 <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" ToolTip="It is only there on battery." />
                                 <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" ToolTip="Off also stops the dimming and the brightness keys below the minimum." />
                                 <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" ToolTip="Needs Dell Command | Configure." />
                                 <TextBlock Text="Now tab" Style="{StaticResource GroupTitle}" />
-                                <CheckBox Content="Top three apps" IsChecked="{Binding ShowTopDrain}" />
-                                <CheckBox Content="Battery watts chart" IsChecked="{Binding ShowBatteryWattsTile}" />
-                                <CheckBox Content="CPU, GPU and temperature charts" IsChecked="{Binding ShowCpuGpuUsageTile}" />
+                                <CheckBox Content="CPU chart" IsChecked="{Binding ShowCpuGpuUsageTile}" />
+                                <CheckBox Content="Temperature chart" IsChecked="{Binding ShowTemperatureLane}" ToolTip="Only there when a sensor gives the CPU temperature." />
+                                <CheckBox Content="Watts chart" IsChecked="{Binding ShowBatteryWattsTile}" ToolTip="On battery and while charging: the battery. Otherwise: the CPU." />
+                                <CheckBox Content="GPU chart" IsChecked="{Binding ShowGpuLane}" />
+                                <CheckBox Content="Busiest apps" IsChecked="{Binding ShowTopDrain}" />
                                 <TextBlock Text="Tabs" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Apps" IsChecked="{Binding ShowAppsTab}" />
                                 <CheckBox Content="History" IsChecked="{Binding ShowBatteryUsageSection}" />

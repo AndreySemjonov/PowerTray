@@ -125,6 +125,19 @@
                     </Setter.Value>
                 </Setter>
             </Style>
+            <!-- The whole lane is the button; the lane itself has no frame. -->
+            <Style x:Key="LaneButtonStyle" TargetType="Button">
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent">
+                                <ContentPresenter />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
             <!-- Green: time to win on battery. Grey: what it would cost while plugged in. -->
             <Style x:Key="AppCostStyle" TargetType="TextBlock" BasedOn="{StaticResource HiddenWhenEmpty}">
                 <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
@@ -214,80 +227,154 @@
             <!-- Now -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsNowPageVisible, Converter={StaticResource Vis}}">
             <StackPanel x:Name="NowPage" Margin="10,8,10,0">
-                <Border Style="{StaticResource CardStyle}" Height="126" Padding="16,10" Margin="0,0,0,8">
-                    <StackPanel>
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding BatteryHealthSummaryText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Top" Margin="10,8,0,0" ToolTipService.ShowDuration="60000">
-                                <TextBlock.ToolTip>
-                                    <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}" MaxWidth="360">
-                                        <StackPanel Width="330">
-                                            <TextBlock Text="{Binding BatteryHealthToolTip}" />
-                                            <TextBlock Text="Battery health over time" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Margin="0,10,0,2" />
-                                            <controls:BatteryHealthChartControl Points="{Binding BatteryHealthHistoryPoints}" Stroke="{DynamicResource BatteryAccentBrush}" Height="140" />
-                                            <TextBlock Text="{Binding BatteryHealthTrendText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                        </StackPanel>
-                                    </ToolTip>
-                                </TextBlock.ToolTip>
-                            </TextBlock>
-                            <TextBlock Text="{Binding NowTitleText}" FontSize="24" FontWeight="SemiBold" />
-                        </DockPanel>
-                        <TextBlock Text="{Binding NowDetailText}" FontSize="13" TextTrimming="CharacterEllipsis" />
-                        <controls:BatteryBarControl Percentage="{Binding BatteryLevelPercent}" Marks="{Binding NowBatteryMarks}" Fill="{DynamicResource AccentBrush}" Height="31" Margin="0,6,0,0" />
-                        <TextBlock Text="{Binding NowHintText}" ToolTip="{Binding NowHintText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource CardStyle}" Height="200" Padding="12,10" Margin="0,0,0,8" Visibility="{Binding IsDashboardGraphRowVisible, Converter={StaticResource Vis}}">
-                    <DockPanel>
-                        <DockPanel DockPanel.Dock="Top">
-                            <ListBox DockPanel.Dock="Left" ItemsSource="{Binding NowCharts}" SelectedItem="{Binding SelectedNowChart}" AutomationProperties.Name="Chart" Style="{StaticResource SegmentListStyle}" />
-                            <TextBlock Text="{Binding NowChartText}" ToolTip="{Binding NowChartText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="12,0,0,0" />
-                        </DockPanel>
-                        <Border Background="Transparent" Cursor="Hand" ToolTip="Open the details" Margin="0,8,0,0">
-                            <Border.InputBindings>
-                                <MouseBinding MouseAction="LeftClick" Command="{Binding ShowNowChartCommand}" />
-                            </Border.InputBindings>
-                            <controls:SparklineControl Values="{Binding NowChartValues}" Positions="{Binding GraphPositions}" Minimum="{Binding NowChartMinimum}">
-                                <controls:SparklineControl.Style>
-                                    <Style TargetType="controls:SparklineControl">
-                                        <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
-                                        <Setter Property="Fill" Value="{DynamicResource CpuGraphFill}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding SelectedNowChart}" Value="Watts">
-                                                <Setter Property="Stroke" Value="{DynamicResource BatteryAccentBrush}" />
-                                                <Setter Property="Fill" Value="{DynamicResource BatteryGraphFill}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding SelectedNowChart}" Value="GPU">
-                                                <Setter Property="Stroke" Value="{DynamicResource GpuAccentBrush}" />
-                                                <Setter Property="Fill" Value="{DynamicResource GpuGraphFill}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding SelectedNowChart}" Value="Temperature">
-                                                <Setter Property="Stroke" Value="{DynamicResource ThermalAccentBrush}" />
-                                                <Setter Property="Fill" Value="{DynamicResource ThermalGraphFill}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SparklineControl.Style>
-                            </controls:SparklineControl>
-                        </Border>
+                <Border Style="{StaticResource CardStyle}" Height="40" Padding="14,0" Margin="0,0,0,8">
+                    <Border.ToolTip>
+                        <TextBlock Text="{Binding NowHintText}" Style="{StaticResource HiddenWhenEmpty}" />
+                    </Border.ToolTip>
+                    <DockPanel Background="Transparent">
+                        <TextBlock Text="{Binding NowTitleText}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding NowBatteryText}" MaxWidth="330" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <controls:BatteryBarControl Percentage="{Binding BatteryLevelPercent}" Marks="{Binding NowBatteryMarks}" Fill="{DynamicResource AccentBrush}" Height="16" VerticalAlignment="Center" Margin="12,0" />
                     </DockPanel>
                 </Border>
 
-                <Border Style="{StaticResource CardStyle}" Height="146" Padding="16,10,12,6" Margin="0,0,0,8" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
+                <Border Style="{StaticResource CardStyle}" Height="282" Padding="14,6" Margin="0,0,0,8" Visibility="{Binding IsDashboardGraphRowVisible, Converter={StaticResource Vis}}">
+                    <Grid Background="Transparent" MouseMove="Lanes_MouseMove" MouseLeave="Lanes_MouseLeave">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="248" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <!-- The same columns as in a lane. -->
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="92" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="58" />
+                        </Grid.ColumnDefinitions>
+                        <ItemsControl Grid.ColumnSpan="3" ItemsSource="{Binding NowLanes}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Height="{Binding Row.Height}">
+                                        <Button Style="{StaticResource LaneButtonStyle}" Command="{Binding DataContext.ToggleLaneCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Row.Kind}">
+                                            <AutomationProperties.Name>
+                                                <MultiBinding StringFormat="{}{0} {1}, larger or smaller">
+                                                    <Binding Path="Row.Name" />
+                                                    <Binding Path="Row.ValueText" />
+                                                </MultiBinding>
+                                            </AutomationProperties.Name>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="58" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Row.Name}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                                    <TextBlock x:Name="LaneValue" Text="{Binding Row.ValueText}" Foreground="{DynamicResource AccentBrush}" FontSize="17" FontWeight="SemiBold" />
+                                                </StackPanel>
+                                                <controls:SparklineControl x:Name="LaneChart" Grid.Column="1" Margin="0,2" Values="{Binding Row.Values}" Minimum="{Binding Row.Minimum}" Maximum="{Binding Row.Maximum}" Positions="{Binding DataContext.GraphPositions, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource CpuGraphFill}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Row.StatsText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextAlignment="Right" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                        <TextBlock Visibility="{Binding Row.IsLarge, Converter={StaticResource Vis}}" FontSize="11" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,6">
+                                            <Hyperlink Command="{Binding DataContext.ShowLaneDetailsCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Row.Kind}" Foreground="{DynamicResource AccentBrush}" TextDecorations="None">Details</Hyperlink>
+                                        </TextBlock>
+                                    </Grid>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Row.Kind}" Value="Watts">
+                                            <Setter TargetName="LaneValue" Property="Foreground" Value="{DynamicResource BatteryAccentBrush}" />
+                                            <Setter TargetName="LaneChart" Property="Stroke" Value="{DynamicResource BatteryAccentBrush}" />
+                                            <Setter TargetName="LaneChart" Property="Fill" Value="{DynamicResource BatteryGraphFill}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Row.Kind}" Value="GPU">
+                                            <Setter TargetName="LaneValue" Property="Foreground" Value="{DynamicResource GpuAccentBrush}" />
+                                            <Setter TargetName="LaneChart" Property="Stroke" Value="{DynamicResource GpuAccentBrush}" />
+                                            <Setter TargetName="LaneChart" Property="Fill" Value="{DynamicResource GpuGraphFill}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Row.Kind}" Value="Temperature">
+                                            <Setter TargetName="LaneValue" Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
+                                            <Setter TargetName="LaneChart" Property="Stroke" Value="{DynamicResource ThermalAccentBrush}" />
+                                            <Setter TargetName="LaneChart" Property="Fill" Value="{DynamicResource ThermalGraphFill}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Grid.ColumnSpan="3" Text="No readings yet" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasNowLanes}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Border x:Name="MomentLine" Grid.Column="1" Width="1" HorizontalAlignment="Left" Background="{DynamicResource MutedTextBrush}" IsHitTestVisible="False">
+                            <Border.RenderTransform>
+                                <TranslateTransform />
+                            </Border.RenderTransform>
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding NowMomentText}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                        <Grid x:Name="LaneTimes" Grid.Row="1" Grid.Column="1">
+                            <TextBlock Text="{Binding NowMomentText}" Foreground="{DynamicResource TextBrush}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <Grid>
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding NowMomentText}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <TextBlock Text="10 min" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                <TextBlock Text="5 min" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <TextBlock Text="Now" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <Border Style="{StaticResource CardStyle}" Height="172" Padding="14,8,12,6" Margin="0,0,0,8" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
                     <StackPanel>
-                        <DockPanel Margin="0,0,0,4">
-                            <TextBlock DockPanel.Dock="Right" Visibility="{Binding IsLessonVisible, Converter={StaticResource Vis}}" FontSize="11" Margin="10,0,2,0" ToolTip="On battery: PowerTray learns the watts of this PC in 15 minutes instead of 2 hours. It changes the screen brightness and the CPU load by itself, so leave the PC alone.">
+                        <DockPanel Height="21">
+                            <!-- The same widths as in a row. -->
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,114,0">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding NowApps.Count}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="CPU" Width="44" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                <TextBlock Text="Memory" Width="70" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                <TextBlock Text="{Binding NowAppsCostHeader}" Width="116" TextAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding NowAppsTitle}" ToolTip="{Binding NowAppsHint}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Visibility="{Binding IsLessonVisible, Converter={StaticResource Vis}}" FontSize="11" Margin="10,0,0,0" ToolTip="On battery: PowerTray learns the watts of this PC in 15 minutes instead of 2 hours. It changes the screen brightness and the CPU load by itself, so leave the PC alone.">
                                 <Hyperlink Command="{Binding ToggleLessonCommand}" Foreground="{DynamicResource AccentBrush}" TextDecorations="None"><Run Text="{Binding LessonButtonText, Mode=OneWay}" /></Hyperlink>
                             </TextBlock>
-                            <TextBlock Text="{Binding NowAppsTitle}" ToolTip="{Binding NowAppsTitle}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
                         <ItemsControl ItemsSource="{Binding NowApps}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <DockPanel Height="35">
+                                    <DockPanel Height="27">
                                         <!-- The column stays, also for rows without a button. -->
                                         <Grid DockPanel.Dock="Right" Width="114">
-                                            <Button DataContext="{Binding Row}" Style="{StaticResource SlowButtonStyle}" HorizontalAlignment="Right" ContextMenuOpening="UsageApp_ContextMenuOpening" Command="{Binding DataContext.ToggleSlowCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                            <Button DataContext="{Binding Row}" Style="{StaticResource SlowButtonStyle}" Height="24" MinHeight="24" HorizontalAlignment="Right" ContextMenuOpening="UsageApp_ContextMenuOpening" Command="{Binding DataContext.ToggleSlowCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
                                                 <Button.ContextMenu>
                                                     <ContextMenu />
                                                 </Button.ContextMenu>
@@ -306,13 +393,13 @@
                                                                 <Grid Background="Transparent">
                                                                     <Grid.ColumnDefinitions>
                                                                         <ColumnDefinition Width="*" />
-                                                                        <ColumnDefinition Width="110" />
                                                                         <ColumnDefinition Width="44" />
+                                                                        <ColumnDefinition Width="70" />
                                                                         <ColumnDefinition Width="116" />
                                                                     </Grid.ColumnDefinitions>
                                                                     <TextBlock x:Name="AppName" Text="{Binding Row.Name}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                                                    <ProgressBar Grid.Column="1" Style="{StaticResource MiniBarStyle}" Value="{Binding Row.BarPercent, Mode=OneWay}" Maximum="100" Height="5" Margin="10,0,4,0" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-                                                                    <TextBlock Grid.Column="2" Text="{Binding Row.AveragePercent, StringFormat={}{0:N0}%}" ToolTip="CPU" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                                    <TextBlock Grid.Column="1" Text="{Binding Row.AveragePercent, StringFormat={}{0:N0}%}" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                                    <TextBlock Grid.Column="2" Text="{Binding Row.MemoryText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                                                     <TextBlock Grid.Column="3" Text="{Binding Row.ExtraTimeText}" Style="{StaticResource AppCostStyle}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                                                 </Grid>
                                                                 <ControlTemplate.Triggers>
@@ -577,6 +664,7 @@
                     <StackPanel>
                         <DockPanel LastChildFill="False">
                             <TextBlock Text="{Binding HistoryTitle}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding BatteryHealthSummaryText}" ToolTip="{Binding BatteryHealthToolTip}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="14,2,0,0" />
                             <ListBox DockPanel.Dock="Right" SelectedIndex="{Binding HistoryView}" AutomationProperties.Name="History of" Style="{StaticResource SegmentListStyle}">
                                 <ListBoxItem Content="Day" />
                                 <ListBoxItem Content="3 months" />
@@ -1109,74 +1197,63 @@
                     </Border>
                     </DockPanel>
 
-                    <DockPanel Height="30" Margin="0,8,0,0" Visibility="{Binding IsScreenDimmerEnabled, Converter={StaticResource Vis}}">
-                        <Button Content="&#xE706;" Command="{Binding Dimmer.ToggleCommand}" ContextMenuOpening="ContextMenu_Opening" ToolTip="{Binding Dimmer.ToggleToolTip}" AutomationProperties.Name="Screen dimmer on or off">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
-                                    <Setter Property="Height" Value="30" />
-                                    <Setter Property="MinHeight" Value="30" />
-                                    <Setter Property="Width" Value="34" />
-                                    <Setter Property="MinWidth" Value="34" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Dimmer.IsDimming}" Value="True">
-                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <Button.ContextMenu>
-                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext.Dimmer, RelativeSource={RelativeSource Self}}">
-                                    <MenuItem Header="Off" Command="{Binding SetPresetCommand}" CommandParameter="Off" />
-                                    <MenuItem Header="Low (20%)" Command="{Binding SetPresetCommand}" CommandParameter="Low" />
-                                    <MenuItem Header="Night (45%)" Command="{Binding SetPresetCommand}" CommandParameter="Night" />
-                                    <MenuItem Header="Dark (70%)" Command="{Binding SetPresetCommand}" CommandParameter="Dark" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
-                        <TextBlock Text="Dimmer" FontSize="12" VerticalAlignment="Center" Margin="4,0,12,0" />
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding Dimmer.DimLevelText}" FontSize="13" FontWeight="SemiBold" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
-                        <Slider Minimum="0" Maximum="90" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Value="{Binding Dimmer.DimLevel, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Screen dimmer" />
+                    <DockPanel LastChildFill="{Binding IsScreenDimmerEnabled}">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Height="30" Margin="12,8,0,0" Visibility="{Binding IsDellRowVisible, Converter={StaticResource Vis}}">
+                            <Button Height="28" MinHeight="28" MaxWidth="170" FontSize="12" Padding="10,0" Content="{Binding ChargeButtonText}" ContentTemplate="{StaticResource ButtonText}" ToolTip="{Binding ChargeButtonToolTip}" AutomationProperties.Name="{Binding ChargeButtonToolTip}" Click="ContextMenuButton_Click">
+                                <Button.ContextMenu>
+                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="{Binding HealthBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Health" />
+                                        <MenuItem Header="{Binding BalancedBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Balanced" />
+                                        <MenuItem Header="Charge to Full: Standard" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Standard" />
+                                        <MenuItem Header="{Binding ChargeToFullOnceMenuText}" Command="{Binding ChargeToFullOnceCommand}" ToolTip="Charge to 100% once, then switch back to the current mode when full or unplugged." />
+                                        <MenuItem Header="Primarily AC Use" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="PrimarilyAcUse" />
+                                        <MenuItem Header="Adaptive" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Adaptive" />
+                                        <Separator />
+                                        <MenuItem Header="Show Current Setting" Command="{Binding RefreshDellChargeCommand}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <Button Height="28" MinHeight="28" MaxWidth="140" Margin="8,0,0,0" FontSize="12" Padding="10,0" Content="{Binding DellThermalProfileText}" ContentTemplate="{StaticResource ButtonText}" ToolTip="{Binding DellThermalButtonToolTip}" AutomationProperties.Name="{Binding DellThermalButtonToolTip}" Click="ContextMenuButton_Click" Visibility="{Binding IsDellThermalControlVisible, Converter={StaticResource Vis}}">
+                                <Button.ContextMenu>
+                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="Follows the power plan (change this in Settings)" IsEnabled="False" Visibility="{Binding IsDellThermalSyncVisible, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="{Binding OptimizedThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Optimized" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="{Binding CoolThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Cool" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="{Binding QuietThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Quiet" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="{Binding UltraPerformanceThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="UltraPerformance" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                        </StackPanel>
+                        <DockPanel Height="30" Margin="0,8,0,0" Visibility="{Binding IsScreenDimmerEnabled, Converter={StaticResource Vis}}">
+                            <Button Content="&#xE706;" Command="{Binding Dimmer.ToggleCommand}" ContextMenuOpening="ContextMenu_Opening" ToolTip="{Binding Dimmer.ToggleToolTip}" AutomationProperties.Name="Screen dimmer on or off">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
+                                        <Setter Property="Height" Value="30" />
+                                        <Setter Property="MinHeight" Value="30" />
+                                        <Setter Property="Width" Value="34" />
+                                        <Setter Property="MinWidth" Value="34" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Dimmer.IsDimming}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <Button.ContextMenu>
+                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext.Dimmer, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="Off" Command="{Binding SetPresetCommand}" CommandParameter="Off" />
+                                        <MenuItem Header="Low (20%)" Command="{Binding SetPresetCommand}" CommandParameter="Low" />
+                                        <MenuItem Header="Night (45%)" Command="{Binding SetPresetCommand}" CommandParameter="Night" />
+                                        <MenuItem Header="Dark (70%)" Command="{Binding SetPresetCommand}" CommandParameter="Dark" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <TextBlock Text="Dimmer" FontSize="12" VerticalAlignment="Center" Margin="4,0,12,0" />
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Dimmer.DimLevelText}" FontSize="13" FontWeight="SemiBold" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
+                            <Slider Minimum="0" Maximum="90" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Value="{Binding Dimmer.DimLevel, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Screen dimmer" />
+                        </DockPanel>
                     </DockPanel>
-
-                    <Grid Height="32" Margin="0,8,0,0" Visibility="{Binding IsDellRowVisible, Converter={StaticResource Vis}}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Button FontSize="12" Padding="8,0" ToolTip="{Binding DellChargeSetting}" Click="ContextMenuButton_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Charging: " Foreground="{DynamicResource MutedTextBrush}" />
-                                <TextBlock Text="{Binding ModeChipText}" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <Button.ContextMenu>
-                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                    <MenuItem Header="{Binding HealthBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Health" />
-                                    <MenuItem Header="{Binding BalancedBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Balanced" />
-                                    <MenuItem Header="Charge to Full: Standard" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Standard" />
-                                    <MenuItem Header="{Binding ChargeToFullOnceMenuText}" Command="{Binding ChargeToFullOnceCommand}" ToolTip="Charge to 100% once, then switch back to the current mode when full or unplugged." />
-                                    <MenuItem Header="Primarily AC Use" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="PrimarilyAcUse" />
-                                    <MenuItem Header="Adaptive" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Adaptive" />
-                                    <Separator />
-                                    <MenuItem Header="Show Current Setting" Command="{Binding RefreshDellChargeCommand}" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
-                        <Button Grid.Column="1" Width="282" Margin="8,0,0,0" FontSize="12" Padding="8,0" ToolTip="{Binding DellThermalButtonToolTip}" Click="ContextMenuButton_Click" Visibility="{Binding IsDellThermalControlVisible, Converter={StaticResource Vis}}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Thermal: " Foreground="{DynamicResource MutedTextBrush}" />
-                                <TextBlock Text="{Binding DellThermalProfileText}" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <Button.ContextMenu>
-                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                    <MenuItem Header="Follows the power plan (change this in Settings)" IsEnabled="False" Visibility="{Binding IsDellThermalSyncVisible, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="{Binding OptimizedThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Optimized" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="{Binding CoolThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Cool" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="{Binding QuietThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Quiet" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="{Binding UltraPerformanceThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="UltraPerformance" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
-                    </Grid>
                 </StackPanel>
             </Border>
         </Grid>
