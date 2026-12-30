@@ -78,10 +78,10 @@ $answer = Read-HelperAnswer
 Assert-True "helper service answers" ($null -ne $answer)
 Write-Host ($answer | ConvertTo-Json -Compress -Depth 5)
 
-# 1 = ManualClose: the window stays open when another program comes to the front.
+# PowerTray starts in the tray by default. 1 = ManualClose: the window stays open when another program comes to the front.
 $settingsDir = Join-Path $env:APPDATA "PowerTray"
 New-Item -ItemType Directory -Force $settingsDir | Out-Null
-'{ "dashboardWindowBehavior": 1 }' | Set-Content (Join-Path $settingsDir "settings.json")
+'{ "startMinimized": false, "dashboardWindowBehavior": 1 }' | Set-Content (Join-Path $settingsDir "settings.json")
 
 $running = Start-Process $app -PassThru
 Start-Sleep -Seconds 25
