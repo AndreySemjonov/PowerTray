@@ -2,10 +2,9 @@ namespace PowerTray.Services;
 
 public sealed record PastAlert(DateTimeOffset At, string Title, string Text);
 
-// What PowerTray told by itself, for whoever missed it.
-public sealed class AlertLog(string path)
+// What PowerTray told by itself, for whoever missed it. A second one holds what only marks the graphs.
+public sealed class AlertLog(string path, int kept = 100)
 {
-    private const int Kept = 100;
     private readonly JsonLinesFile<PastAlert> _file = new(path);
     private List<PastAlert>? _alerts;
 
@@ -15,7 +14,7 @@ public sealed class AlertLog(string path)
     {
         List<PastAlert> alerts = Load();
         alerts.Add(alert);
-        alerts.RemoveRange(0, Math.Max(0, alerts.Count - Kept));
+        alerts.RemoveRange(0, Math.Max(0, alerts.Count - kept));
         try
         {
             _file.Append([alert], alerts);
@@ -32,7 +31,7 @@ public sealed class AlertLog(string path)
         {
             try
             {
-                _alerts = _file.Load().Where(alert => alert.Text is not null).TakeLast(Kept).ToList();
+                _alerts = _file.Load().Where(alert => alert.Text is not null).TakeLast(kept).ToList();
             }
             catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
             {

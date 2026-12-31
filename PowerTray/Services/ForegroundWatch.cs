@@ -21,6 +21,8 @@ public sealed class ForegroundWatch : IDisposable
 
     public DateTimeOffset Started { get; } = DateTimeOffset.Now;
     public event EventHandler<int>? Changed;
+    // The program that is in front now. More than one when Windows hosts its window.
+    public IReadOnlyCollection<int> InFront => _current;
 
     // The programs that are in front now or were within this time, up to two hours.
     public IReadOnlyCollection<int> UsedWithin(TimeSpan time)

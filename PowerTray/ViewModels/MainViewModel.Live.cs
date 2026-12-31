@@ -283,7 +283,7 @@ public sealed partial class MainViewModel
         }
 
         LiveFacts = SelectedLiveCard is { } card ? DescribeCard(card.Row).Where(fact => fact.Text.Length > 0).ToArray() : [];
-        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveHintText), nameof(LiveFacts), nameof(SavesPower), nameof(IsLastUntilVisible) })
+        foreach (string property in new[] { nameof(IsFullByVisible), nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveHintText), nameof(LiveFacts), nameof(SavesPower), nameof(IsLastUntilVisible) })
         {
             OnPropertyChanged(property);
         }

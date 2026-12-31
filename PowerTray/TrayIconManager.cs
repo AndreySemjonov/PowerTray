@@ -35,6 +35,8 @@ public sealed class TrayIconManager : IDisposable
     private DimmerWindow? _dimmerWindow;
     private WindowsThemeSettingsWindow? _windowsThemeSettingsWindow;
     private AppAlertWindow? _appAlertWindow;
+    private readonly List<(DateTime At, Alert Alert)> _heldAlerts = [];
+    private readonly DispatcherTimer _heldAlertsTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private SmallWindow? _smallWindow;
     private bool _hasOpenShortcut;
     private bool _isUpdateBalloon;
@@ -53,6 +55,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.NotificationRequested += ViewModel_NotificationRequested;
         _viewModel.AlertRequested += ViewModel_AlertRequested;
         _viewModel.UpdateFound += ViewModel_UpdateFound;
+        _heldAlertsTimer.Tick += (_, _) => ShowHeldAlerts();
         _appIcon = LoadTrayIcon();
         _notifyIcon = CreateNotifyIcon();
         UpdateTrayStatus();
@@ -248,6 +251,7 @@ public sealed class TrayIconManager : IDisposable
         _viewModel.NotificationRequested -= ViewModel_NotificationRequested;
         _viewModel.AlertRequested -= ViewModel_AlertRequested;
         _viewModel.UpdateFound -= ViewModel_UpdateFound;
+        _heldAlertsTimer.Stop();
         _appAlertWindow?.Close();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
@@ -275,7 +279,12 @@ public sealed class TrayIconManager : IDisposable
         ToolStripMenuItem healthItem = AddPreset(_viewModel.HealthBatteryPresetMenuText, BatteryPreset.Health);
         ToolStripMenuItem balancedItem = AddPreset(_viewModel.BalancedBatteryPresetMenuText, BatteryPreset.Balanced);
         AddPreset("Charge to Full: Standard", BatteryPreset.Standard);
-        AddItem(contextMenu.Items, "Charge to Full Once", () => _viewModel.IsChargeTopUpActive, () => RunAndReport(_viewModel.ChargeToFullOnceAsync, "Changing the battery mode..."));
+        AddItem(contextMenu.Items, "Charge to Full Once", () => _viewModel.IsChargeTopUpActive, () => RunAndReport(() => _viewModel.ChargeToFullOnceAsync(), "Changing the battery mode..."));
+        ToolStripMenuItem fullByItem = AddItem(contextMenu.Items, "Charge to Full by a Time...", () => _viewModel.IsFullBySet, () =>
+        {
+            ShowDashboard();
+            _viewModel.ShowFullByCommand.Execute(null);
+        });
         AddPreset("Primarily AC Use", BatteryPreset.PrimarilyAcUse);
         AddPreset("Adaptive", BatteryPreset.Adaptive);
         contextMenu.Items.Add("Show Current Dell Charge Setting", null, (_, _) => RunAndReport(_viewModel.RefreshDellChargeAsync));
@@ -302,6 +311,7 @@ public sealed class TrayIconManager : IDisposable
             _viewModel.RefreshCurrentWindowsPowerMode();
             healthItem.Text = _viewModel.HealthBatteryPresetMenuText;
             balancedItem.Text = _viewModel.BalancedBatteryPresetMenuText;
+            (fullByItem.Text, fullByItem.Available) = (_viewModel.FullByMenuText.TrimStart('✓', ' '), _viewModel.CanSetFullBy);
             saveBatteryItem.Available = _viewModel.IsSaveBatteryVisible;
             thermalMenu.Available = _viewModel.IsDellThermalControlVisible;
             thermalMenu.Text = _viewModel.IsDellThermalSyncVisible ? "Dell Thermal Profile (until next power change)" : "Dell Thermal Profile";
@@ -394,16 +404,36 @@ public sealed class TrayIconManager : IDisposable
             return;
         }
 
-        if (!AppAlertWindow.CanShowNow())
+        bool isFullScreen = AppAlertWindow.IsFullScreen();
+        if (isFullScreen && !alert.IsUrgent && _viewModel.HoldsAlertsInFullScreen)
         {
-            // During a full-screen game or presentation Windows decides what happens with the balloon.
+            _heldAlerts.Add((DateTime.Now, alert));
+            _heldAlertsTimer.Start();
+        }
+        else if (isFullScreen ? alert.IsUrgent : alert.Buttons.Count > 0 && AppAlertWindow.CanShowNow())
+        {
+            _appAlertWindow?.Close();
+            _appAlertWindow = new AppAlertWindow(alert, ShowDashboard);
+            _appAlertWindow.Show();
+        }
+        else
+        {
+            // Windows decides what happens with the balloon, for example while the PC is locked.
             ViewModel_NotificationRequested(sender, alert.PlainText);
+        }
+    }
+
+    private void ShowHeldAlerts()
+    {
+        if (AppAlertWindow.IsFullScreen())
+        {
             return;
         }
 
-        _appAlertWindow?.Close();
-        _appAlertWindow = new AppAlertWindow(alert, ShowDashboard);
-        _appAlertWindow.Show();
+        _heldAlertsTimer.Stop();
+        Alert alert = Alert.Combine(_heldAlerts, _viewModel.ShowPastAlertsButton);
+        _heldAlerts.Clear();
+        ViewModel_AlertRequested(this, alert);
     }
 
     private void UpdateOpenShortcut()

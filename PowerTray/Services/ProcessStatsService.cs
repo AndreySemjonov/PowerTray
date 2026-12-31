@@ -189,11 +189,12 @@ public sealed class ProcessStatsService
                     : null,
                 Started = process.StartFileTime > 0 ? DateTime.FromFileTime(process.StartFileTime) : default,
                 Origin = snapshot.Origin,
-                Starter = snapshot.Starter
+                Starter = snapshot.Starter,
+                Part = snapshot.Part
             });
         }
 
-        Processes = usage.ToLookup(process => process.Name, process => new AppProcess(process.ProcessId, process.CpuPercent, process.MemoryBytes, process.Started, process.Origin), StringComparer.OrdinalIgnoreCase);
+        Processes = usage.ToLookup(process => process.Name, process => new AppProcess(process.ProcessId, process.CpuPercent, process.MemoryBytes, process.Started, process.Origin) { Part = process.Part }, StringComparer.OrdinalIgnoreCase);
         // What a process did between the last reading and its end would otherwise have no name. A process that lived only in between still has none.
         foreach ((int id, ProcessCpuSnapshot ended) in _previousProcesses.Where(process => !current.TryGetValue(process.Key, out ProcessCpuSnapshot now) || now.StartFileTime != process.Value.StartFileTime))
         {
@@ -201,7 +202,7 @@ public sealed class ProcessStatsService
             {
                 double cpuPercent = Math.Clamp((ticks - ended.CpuTicks) / tickSpan * 100d, 0, 100);
                 processCpu += cpuPercent;
-                usage.Add(new ProcessUsageInfo { ProcessId = id, Name = ended.Name, CpuPercent = cpuPercent, Starter = ended.Starter });
+                usage.Add(new ProcessUsageInfo { ProcessId = id, Name = ended.Name, CpuPercent = cpuPercent, Starter = ended.Starter, Part = ended.Part });
             }
 
             ended.Handle?.Dispose();
@@ -295,7 +296,11 @@ public sealed class ProcessStatsService
             .SelectMany(app => app.Where(process => process.Name != app.Key).Select(process => (process.Name, app.Key)))
             .DistinctBy(script => script.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(script => script.Name, script => script.Key, StringComparer.OrdinalIgnoreCase);
-        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent, WattsEstimated: battery.IsWattsEstimated, AppDiskMegabytes: diskApps, Starters: starters.Count > 0 ? starters : null, AppMemory: memory);
+        ILookup<string, ProcessUsageInfo> parts = usage.Where(process => process.Part.Length > 0).ToLookup(process => BrowserParts.KeyOf(process.Name, process.Part), StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, double>? PartsOf(Func<ProcessUsageInfo, double> amount) => parts.Count == 0 ? null : parts
+            .Select(part => (part.Key, Used: Math.Min(100, part.Sum(amount)) * seconds)).Where(part => part.Used > 0).ToDictionary(part => part.Key, part => part.Used, StringComparer.OrdinalIgnoreCase);
+        return new UsageSlice(start, seconds, !battery.IsPluggedIn, overallCpu, gpuPercent, drainWattHours, apps, gpuApps, ScreenBrightness.Percent, WattsEstimated: battery.IsWattsEstimated, AppDiskMegabytes: diskApps, Starters: starters.Count > 0 ? starters : null, AppMemory: memory,
+            PartCpuSeconds: PartsOf(process => process.CpuPercent), PartGpuSeconds: PartsOf(process => process.GpuPercent));
     }
 
     // The running processes behind one name in the lists, with their start time because Windows reuses process numbers.
@@ -316,6 +321,9 @@ public sealed class ProcessStatsService
         .Order(StringComparer.OrdinalIgnoreCase));
 
     public string? FindName(int processId) => _previousProcesses.TryGetValue(processId, out ProcessCpuSnapshot process) ? process.Name : null;
+
+    // Also while nothing is read in the background.
+    public string? ReadName(int processId) => FindName(processId) ?? (ProcessReader.ReadImagePath(processId) is { } path ? GetFriendlyProcessName(NormalizeProcessName(Path.GetFileName(path)), processId) : null);
 
     private Dictionary<int, GpuProcessUsage> SampleGpuUsageByPid()
     {
@@ -627,6 +635,7 @@ public sealed class ProcessStatsService
             isPlainHost || isSilent,
             host is null ? string.Empty : starter,
             host is null && !isSilent ? name : starter,
+            BrowserParts.IsBrowser(rawName) ? ProcessReader.ReadBrowserPart(rawName, process.Id) : string.Empty,
             ProcessReader.Open(process.Id));
     }
 
@@ -746,7 +755,7 @@ public sealed class ProcessStatsService
     }
 
     // App: the nearest one at or above it that is no script and no part of Windows.
-    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, string Name, string Origin, bool IsSilent, string Starter, string App, SafeProcessHandle? Handle);
+    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, string Name, string Origin, bool IsSilent, string Starter, string App, string Part, SafeProcessHandle? Handle);
 
     private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent);
 

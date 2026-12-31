@@ -1,0 +1,89 @@
+<Window x:Class="PowerTray.Views.GuideWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Welcome to PowerTray"
+        Width="520"
+        Height="370"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Foreground="{DynamicResource TextBrush}">
+    <Window.Resources>
+        <Style x:Key="StepTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style x:Key="StepText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,0,14" />
+        </Style>
+    </Window.Resources>
+    <Border Background="{DynamicResource WindowBg}"
+            BorderBrush="{DynamicResource PanelBorder}"
+            BorderThickness="1"
+            CornerRadius="11"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="42" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Border Background="{DynamicResource TopBarBg}"
+                    BorderBrush="{DynamicResource PanelBorder}"
+                    BorderThickness="0,0,0,1"
+                    CornerRadius="10,10,0,0"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <DockPanel LastChildFill="False">
+                    <TextBlock Text="Welcome to PowerTray" VerticalAlignment="Center" Margin="16,0,0,0" FontSize="14" FontWeight="SemiBold" />
+                    <Button DockPanel.Dock="Right" Content="X" Style="{StaticResource TitleCloseButtonStyle}" AutomationProperties.Name="Close" Click="CloseButton_Click" />
+                </DockPanel>
+            </Border>
+
+            <Grid x:Name="Steps" Grid.Row="1" Margin="24,20,24,0">
+                <StackPanel>
+                    <TextBlock Text="Keep reading in the background?" Style="{StaticResource StepTitle}" />
+                    <TextBlock Text="PowerTray sits next to the clock. With background readings it also writes down which apps use your battery while its window is closed. Alerts, History and rules for apps need this. Everything stays on this PC." Style="{StaticResource StepText}" />
+                    <CheckBox Content="Background readings" IsChecked="{Binding EnableBackgroundReadings}" />
+                    <CheckBox Content="Start with Windows" IsChecked="{Binding StartWithWindows}" />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="Learn what this PC uses" Style="{StaticResource StepTitle}" />
+                    <TextBlock x:Name="LearnText" Style="{StaticResource StepText}" />
+                    <CheckBox x:Name="LearnBox" Content="Learn now, when I finish this guide" />
+                    <TextBlock x:Name="LearnLaterText" Style="{StaticResource StepText}" />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="What do you want to see?" Style="{StaticResource StepTitle}" />
+                    <TextBlock Text="Hiding only takes it out of view. You can change all of it later in Settings." Style="{StaticResource StepText}" />
+                    <UniformGrid Columns="2">
+                        <CheckBox Content="Apps tab" IsChecked="{Binding ShowAppsTab}" />
+                        <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" />
+                        <CheckBox Content="History tab" IsChecked="{Binding ShowBatteryUsageSection}" />
+                        <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" />
+                        <CheckBox Content="System tab" IsChecked="{Binding ShowSystemTab}" />
+                        <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" />
+                        <CheckBox Content="Process list" IsChecked="{Binding ShowTopDrain}" />
+                        <CheckBox Content="Small window button" IsChecked="{Binding ShowSmallWindowButton}" />
+                    </UniformGrid>
+                    <DockPanel Margin="0,8,0,0">
+                        <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding Themes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Theme}" AutomationProperties.Name="Theme" />
+                        <TextBlock Text="Theme" VerticalAlignment="Center" />
+                    </DockPanel>
+                </StackPanel>
+            </Grid>
+
+            <DockPanel Grid.Row="2" Margin="24,12,24,20" LastChildFill="False">
+                <TextBlock x:Name="StepText" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" />
+                <Button x:Name="NextButton" DockPanel.Dock="Right" IsDefault="True" Width="96" Height="32" Margin="8,0,0,0" Click="NextButton_Click" />
+                <Button x:Name="BackButton" DockPanel.Dock="Right" Content="Back" Width="96" Height="32" Click="BackButton_Click" />
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

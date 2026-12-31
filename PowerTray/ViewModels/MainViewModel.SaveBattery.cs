@@ -42,7 +42,7 @@ public sealed partial class MainViewModel
         if (!IsSavingBattery && !_isSwitchingSaveBattery && !IsMeasuring && !Battery.IsPluggedIn &&
             BatteryTimeRules.ShouldSaveBattery(status.IsPluggedIn, status.Percentage, limit, _saveBatteryTurnedOff))
         {
-            Warn("Save battery", $"Battery below {limit}%: Save battery is on. The \"Saving battery\" button or the charger puts everything back.");
+            Warn("Save battery", $"Battery below {limit}%: Save battery is on. The \"Saving battery\" button or the charger puts everything back.", isUrgent: true);
             _ = StartSavingBatteryAsync();
         }
     }
@@ -125,6 +125,7 @@ public sealed partial class MainViewModel
 
     private void SaveBeforeSavingBattery(BeforeSavingBattery? before)
     {
+        MarkOnGraphs(before is null ? "Save battery off" : "Save battery on");
         _settingsService.Current.BeforeSavingBattery = before;
         _settingsService.Save(_settingsService.Current);
         foreach (string property in new[] { nameof(IsSavingBattery), nameof(IsSaveBatteryVisible), nameof(SaveBatteryText), nameof(SaveBatteryToolTip), nameof(TrayText) })

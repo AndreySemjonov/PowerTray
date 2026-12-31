@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using PowerTray.Models;
 using WinForms = System.Windows.Forms;
 
 namespace PowerTray.Services;
@@ -45,6 +46,8 @@ public sealed class ScreenDimmerService : IDisposable
     private readonly DispatcherTimer _topmostTimer;
     private HwndSource? _rawInputSource;
     private bool _rawInputRegistered;
+    private readonly DispatcherTimer _scheduleTimer;
+    private int _eveningLevel;
     private bool _disposed;
 
     public ScreenDimmerService(SettingsService settingsService)
@@ -55,6 +58,8 @@ public sealed class ScreenDimmerService : IDisposable
             Interval = TimeSpan.FromMilliseconds(400)
         };
         _topmostTimer.Tick += TopmostTimer_Tick;
+        _scheduleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _scheduleTimer.Tick += (_, _) => FollowSchedule();
         SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
     }
 
@@ -64,15 +69,58 @@ public sealed class ScreenDimmerService : IDisposable
     public bool ExtendBrightnessKeys => _settingsService.Current.ExtendBrightnessKeysWithDimmer;
     public double DimLevel => Math.Clamp(_settingsService.Current.ScreenDimmerLevel, 0, MaximumDimLevel);
     public bool IsDimming => IsFeatureEnabled && DimLevel > 0.1;
-    public string StatusText => IsFeatureEnabled
-        ? IsDimming
-            ? $"Screen dimmed by {DimLevel:N0}% | Overlay active."
-            : "Screen dimmer is ready."
-        : "Screen dimmer is disabled in Settings.";
+    public string StatusText => !IsFeatureEnabled ? "Screen dimmer is disabled in Settings."
+        : IsDimming && PausedFor is { } app ? $"Off while {app} is in front."
+        : $"{(IsDimming ? $"Screen dimmed by {DimLevel:N0}%." : "Screen dimmer is ready.")}{(_settingsService.Current.EnableDimmerSchedule ? $" By itself from {TimeText(_settingsService.Current.DimmerEveningStart)} to {TimeText(_settingsService.Current.DimmerEveningEnd)}." : "")}";
+
+    // The app in front that is not to be dimmed. The level stays as it is meanwhile.
+    public string? PausedFor
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                UpdateDimming();
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+    }
+
+    public static string TimeText(int minuteOfDay) => TimeOnly.MinValue.AddMinutes(minuteOfDay).ToString("HH:mm");
+
+    // Over midnight as well.
+    public static bool IsEvening(int minuteOfDay, int start, int end) => start <= end ? minuteOfDay >= start && minuteOfDay < end : minuteOfDay >= start || minuteOfDay < end;
+
+    // Changes the level only in the evening and in the morning, so what the user sets in between stays.
+    private void FollowSchedule()
+    {
+        AppSettings settings = _settingsService.Current;
+        bool isEvening = IsFeatureEnabled && settings.EnableDimmerSchedule && IsEvening((int)DateTime.Now.TimeOfDay.TotalMinutes, settings.DimmerEveningStart, settings.DimmerEveningEnd);
+        bool isOtherLevel = isEvening && _eveningLevel > 0 && _eveningLevel != settings.DimmerEveningLevel;
+        _eveningLevel = isEvening ? settings.DimmerEveningLevel : 0;
+        if (isEvening == (settings.DimmerLevelBeforeEvening is not null))
+        {
+            if (isOtherLevel)
+            {
+                SetDimLevel(settings.DimmerEveningLevel);
+            }
+
+            return;
+        }
+
+        double level = isEvening ? Math.Max(DimLevel, settings.DimmerEveningLevel) : settings.DimmerLevelBeforeEvening!.Value;
+        settings.DimmerLevelBeforeEvening = isEvening ? DimLevel : null;
+        settings.ScreenDimmerLevel = level;
+        SaveAndApply();
+    }
 
     public void ApplySettings()
     {
         _settingsService.Current.ScreenDimmerLevel = Math.Clamp(_settingsService.Current.ScreenDimmerLevel, 0, MaximumDimLevel);
+        FollowSchedule();
+        _scheduleTimer.IsEnabled = IsFeatureEnabled && _settingsService.Current.EnableDimmerSchedule;
         UpdateDimming();
         UpdateKeyboardHook();
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -129,6 +177,7 @@ public sealed class ScreenDimmerService : IDisposable
         _disposed = true;
         SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
         _topmostTimer.Stop();
+        _scheduleTimer.Stop();
         DisposeRawInputSource();
         CloseOverlays();
     }
@@ -149,7 +198,7 @@ public sealed class ScreenDimmerService : IDisposable
             return;
         }
 
-        if (!IsDimming)
+        if (!IsDimming || PausedFor is not null)
         {
             _topmostTimer.Stop();
             CloseOverlays();
@@ -505,6 +554,8 @@ public sealed class ScreenDimmerService : IDisposable
             nint handle = new WindowInteropHelper(this).Handle;
             int style = GetWindowLong(handle, GwlExStyle);
             SetWindowLong(handle, GwlExStyle, style | WsExTransparent | WsExToolWindow | WsExNoActivate);
+            // Otherwise Windows takes it for a full-screen app and holds back every notification while the screen is dimmed.
+            SetProp(handle, "NonRudeHWND", 1);
         }
 
         private static SolidColorBrush CreateBrush(double opacity) =>
@@ -534,6 +585,9 @@ public sealed class ScreenDimmerService : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SetProp(nint hWnd, string name, nint value);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);

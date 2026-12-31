@@ -290,6 +290,21 @@ public partial class DashboardWindow : Window
             AddChoice(plans, plan is { } mode ? Services.WindowsPowerModeService.ToDisplayName(mode) : "Do not change", rule.Plan == plan, () => _viewModel.SetPlanWhileRunning(app.Name, plan));
         }
 
+        MenuItem budget = AddMenu("Battery budget a day", _viewModel.BudgetToolTip(app.Name));
+        foreach (int wattHours in MainViewModel.BudgetChoices.Prepend(0))
+        {
+            AddChoice(budget, wattHours == 0 ? "None" : _viewModel.BudgetText(wattHours), rule.Budget == wattHours, () => _viewModel.SetBudget(app.Name, wattHours, rule.SlowsOverBudget));
+        }
+
+        budget.Items.Add(new Separator());
+        AddChoice(budget, "Slow it down from then on", rule.SlowsOverBudget, () => _viewModel.SetBudget(app.Name, rule.Budget, !rule.SlowsOverBudget));
+        ((MenuItem)budget.Items[^1]!).IsEnabled = rule.Budget > 0;
+        AddSwitch("Don't warn me about it", "No alerts that this app is busy, was left running, heats the CPU or got worse with an update.", rule.IsQuiet, () => _viewModel.SetQuiet(app.Name, !rule.IsQuiet));
+        if (_viewModel.IsScreenDimmerEnabled || rule.HasNoDimmer)
+        {
+            AddSwitch("No screen dimmer while it is in front", "For photos and films: the dimmer comes back when you go to another window.", rule.HasNoDimmer, () => _viewModel.SetNoDimmer(app.Name, !rule.HasNoDimmer));
+        }
+
         var tell = new MenuItem
         {
             Header = $"{(_viewModel.IsWatched(app.Name, process) ? "✓ " : "")}Tell me when {(process is { IsProcess: true } ? $"process {process.ProcessId}" : app.Name)} is done",
@@ -322,6 +337,13 @@ public partial class DashboardWindow : Window
             var menu = new MenuItem { Header = header, ToolTip = toolTip };
             element.ContextMenu.Items.Add(menu);
             return menu;
+        }
+
+        void AddSwitch(string header, string toolTip, bool isOn, Action toggle)
+        {
+            var item = new MenuItem { Header = $"{(isOn ? "✓ " : "")}{header}", ToolTip = toolTip };
+            item.Click += (_, _) => toggle();
+            element.ContextMenu.Items.Add(item);
         }
 
         static void AddChoice(MenuItem menu, string header, bool isChosen, Action choose)

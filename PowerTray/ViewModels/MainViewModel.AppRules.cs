@@ -3,7 +3,7 @@ using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-// What the user set for single apps: how many processors they get, the power plan while they run, and a message when they are done.
+// What the user set for single apps: how many processors they get, the power plan while they run, a battery budget, no warnings, no dimmer, and a message when they are done.
 public sealed partial class MainViewModel
 {
     private const string NeedsReadings = "Needs background readings while this window is closed.";
@@ -12,6 +12,10 @@ public sealed partial class MainViewModel
     private readonly AppPowerPlan _appPowerPlan;
     // shortcut: forgotten when PowerTray restarts, save them if that bothers anyone.
     private readonly List<DoneWatch> _doneWatches = [];
+    // The day on which each app used up its budget.
+    // shortcut: forgotten when PowerTray restarts, so it tells once more that day.
+    private readonly Dictionary<string, DateTime> _overBudget = new(StringComparer.OrdinalIgnoreCase);
+    private DateTimeOffset _lastBudgetCheck;
 
     // All of them, three quarters, five eighths, half and a quarter.
     public static IReadOnlyList<int> ProcessorChoices { get; } = new[] { 8, 6, 5, 4, 2 }.Select(part => Math.Max(1, Environment.ProcessorCount * part / 8)).Distinct().ToArray();
@@ -41,6 +45,81 @@ public sealed partial class MainViewModel
         Notify(plan is { } mode ? $"{WindowsPowerModeService.ToDisplayName(mode)} while {app} runs, then your own power plan again.{ReadingsHint}" : $"{app} no longer changes the power plan.");
         _ = UpdateAppPlanAsync();
     }
+
+    private HashSet<string> QuietApps => _settingsService.Current.AppRules.Where(rule => rule.IsQuiet).Select(rule => rule.App).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public void SetQuiet(string app, bool isQuiet)
+    {
+        SaveRule(RuleOf(app) with { IsQuiet = isQuiet });
+        Notify(isQuiet ? $"No more warnings about {app}. Right-click it in a list, or open Settings > Apps, to get them back." : $"PowerTray warns you about {app} again.");
+    }
+
+    // In watt-hours of the battery per day.
+    public static IReadOnlyList<int> BudgetChoices { get; } = [2, 5, 10, 20, 40];
+
+    public string BudgetText(double wattHours) => $"{wattHours:N0} Wh{(FullWattHours > 0 ? $" ({wattHours / FullWattHours * 100:N0}% of a full battery)" : "")}";
+
+    public string BudgetToolTip(string app) => $"Tells you when {app} has used this much of the battery in one day. Today so far: {WattHoursToday(app, DateTimeOffset.Now):N1} Wh. {NeedsReadings}";
+
+    private double? FullWattHours => (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours) / 1000d;
+
+    public void SetBudget(string app, double wattHours, bool slows)
+    {
+        SaveRule(RuleOf(app) with { Budget = wattHours, SlowsOverBudget = slows && wattHours > 0 });
+        _overBudget.Remove(app);
+        _lastBudgetCheck = default;
+        Notify(wattHours <= 0 ? $"{app} has no battery budget any more." : $"PowerTray tells you when {app} has used {wattHours:N0} Wh of the battery in a day{(slows ? ", and slows it down from then on" : "")}.{ReadingsHint}");
+        UpdateEfficiencyMode(Battery.IsPluggedIn);
+    }
+
+    private double WattHoursToday(string app, DateTimeOffset now)
+    {
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        var midnight = new DateTimeOffset(now.LocalDateTime.Date);
+        return AppUsageHistoryService.BuildReport(GroupedFor(app, history.GetSlices(midnight)), midnight, now, batteryOnly: true, history.DrainModel, allApps: true).Rows
+            .FirstOrDefault(row => row.IsApp && row.Name.Equals(app, StringComparison.OrdinalIgnoreCase))?.WattHours ?? 0;
+    }
+
+    private IEnumerable<string> SlowedOverBudget => _settingsService.Current.AppRules
+        .Where(rule => rule.SlowsOverBudget && !_keptFast.Contains(rule.App) && _overBudget.GetValueOrDefault(rule.App) == DateTime.Today).Select(rule => rule.App);
+
+    private void CheckBudgets(bool pluggedIn, DateTimeOffset now)
+    {
+        if (pluggedIn || (now - _lastBudgetCheck).Duration() < TimeSpan.FromMinutes(1))
+        {
+            return;
+        }
+
+        _lastBudgetCheck = now;
+        // One at a time: two cards would hide each other.
+        if (_settingsService.Current.AppRules.FirstOrDefault(rule => rule.Budget > 0 && _overBudget.GetValueOrDefault(rule.App) != DateTime.Today && WattHoursToday(rule.App, now) >= rule.Budget) is not { } over)
+        {
+            return;
+        }
+
+        _overBudget[over.App] = DateTime.Today;
+        UpdateEfficiencyMode(pluggedIn);
+        if (!over.IsQuiet)
+        {
+            ShowAlert(AlertAbout(over.App, "Battery budget used up", $"{over.App} has used {BudgetText(over.Budget)} today.{(over.SlowsOverBudget && _efficiencyMode.IsOn(over.App) ? " From now on it runs in Efficiency mode on battery, until tomorrow." : "")}", TimeSpan.FromMinutes(1)));
+        }
+    }
+
+    public void SetNoDimmer(string app, bool hasNoDimmer)
+    {
+        SaveRule(RuleOf(app) with { HasNoDimmer = hasNoDimmer });
+        Notify(hasNoDimmer ? $"The screen dimmer stays off while {app} is in front." : $"The screen dimmer works with {app} too.");
+        PauseDimmerForApp();
+    }
+
+    private void PauseDimmerForApp()
+    {
+        string[] apps = _settingsService.Current.AppRules.Where(rule => rule.HasNoDimmer).Select(rule => rule.App).ToArray();
+        _screenDimmerService.PausedFor = apps.Length == 0 ? null
+            : _foreground?.InFront.Select(_processStatsService.ReadName).FirstOrDefault(name => apps.Contains(name, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private AlertButton QuietButton(string app) => new("Don't warn again", $"No more warnings about {app}", () => SetQuiet(app, true));
 
     // Otherwise the rule would seem broken as soon as the window is closed.
     private string ReadingsHint => IsBackgroundRecordingEnabled ? "" : " Turn on background readings in Settings, so it also works while this window is closed.";
@@ -156,8 +235,7 @@ public sealed partial class MainViewModel
             // What a single process used is not in the history, only its name.
             AppUsageRow? use = watch.Process is not null ? null
                 : AppUsageHistoryService.BuildReport(history.GetSlices(watch.Started), watch.Started, now, batteryOnly: false, history.DrainModel, allApps: true).Rows.FirstOrDefault(row => row.Name.Equals(watch.App, StringComparison.OrdinalIgnoreCase));
-            double? full = (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours) / 1000d;
-            ShowAlert(new Alert($"{watch.App} is done", DescribeDone(now - watch.Started, use, full), DoneShownFor, [new("Show", "Open the Apps tab", () => ShowAppUsage(watch.App), OpensDashboard: true)]));
+            ShowAlert(new Alert($"{watch.App} is done", DescribeDone(now - watch.Started, use, FullWattHours), DoneShownFor, [new("Show", "Open the Apps tab", () => ShowAppUsage(watch.App), OpensDashboard: true)]));
             KeepsReadingChanged();
         }
     }

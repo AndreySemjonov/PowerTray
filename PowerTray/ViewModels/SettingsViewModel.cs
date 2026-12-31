@@ -60,10 +60,15 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showSmallWindowButton;
     private bool _showSmallWindowGraphs;
     private bool _showBatteryForecast;
+    private bool _showGraphMarks;
     private bool _keepWindowReady;
     private bool _showWifiProfilesButton;
     private bool _showWindowsThemeToggle;
     private bool _extendBrightnessKeysWithDimmer;
+    private bool _enableDimmerSchedule;
+    private int _dimmerEveningStart;
+    private int _dimmerEveningEnd;
+    private int _dimmerEveningLevel;
     private int _drainAlertWatts;
     private int _appDrainAlertPercent;
     private int _forgottenAppMinutes;
@@ -72,8 +77,10 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableHeatAlert;
     private bool _enableBatterySummary;
     private bool _enableBatteryChangeAlert;
+    private bool _enableAppUpdateAlert;
     private bool _enableSleepDrainAlert;
     private bool _enableWeeklyReport;
+    private bool _holdAlertsInFullScreen;
     private int _saveBatteryBelowPercent;
     private int _saveBatteryBrightness;
     private bool _saveBatteryLowersRefreshRate;
@@ -138,12 +145,17 @@ public sealed class SettingsViewModel : ObservableObject
         _showSmallWindowButton = settings.ShowSmallWindowButton;
         _showSmallWindowGraphs = settings.ShowSmallWindowGraphs;
         _showBatteryForecast = settings.ShowBatteryForecast;
+        _showGraphMarks = settings.ShowGraphMarks;
         _keepWindowReady = settings.KeepWindowReady;
         _showWifiProfilesButton = settings.ShowWifiProfilesButton;
         _showWindowsThemeToggle = settings.ShowWindowsThemeToggle;
         _theme = settings.Theme;
         _enableScreenDimmer = settings.EnableScreenDimmer;
         _extendBrightnessKeysWithDimmer = settings.ExtendBrightnessKeysWithDimmer;
+        _enableDimmerSchedule = settings.EnableDimmerSchedule;
+        _dimmerEveningStart = settings.DimmerEveningStart;
+        _dimmerEveningEnd = settings.DimmerEveningEnd;
+        _dimmerEveningLevel = settings.DimmerEveningLevel;
         _drainAlertWatts = settings.DrainAlertWatts;
         _appDrainAlertPercent = settings.AppDrainAlertPercent;
         _forgottenAppMinutes = settings.ForgottenAppMinutes;
@@ -152,8 +164,10 @@ public sealed class SettingsViewModel : ObservableObject
         _enableHeatAlert = settings.EnableHeatAlert;
         _enableBatterySummary = settings.EnableBatterySummary;
         _enableBatteryChangeAlert = settings.EnableBatteryChangeAlert;
+        _enableAppUpdateAlert = settings.EnableAppUpdateAlert;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
         _enableWeeklyReport = settings.EnableWeeklyReport;
+        _holdAlertsInFullScreen = settings.HoldAlertsInFullScreen;
         _saveBatteryBelowPercent = settings.SaveBatteryBelowPercent;
         _saveBatteryBrightness = settings.SaveBatteryBrightness;
         _saveBatteryLowersRefreshRate = settings.SaveBatteryLowersRefreshRate;
@@ -178,7 +192,10 @@ public sealed class SettingsViewModel : ObservableObject
         AppRules = new ObservableCollection<AppRuleOption>(settings.AppRules.OrderBy(rule => rule.App).Select(rule => new AppRuleOption(rule.App, string.Join(", ", new[]
         {
             rule.Processors > 0 ? $"{rule.Processors} of {Environment.ProcessorCount} processors" : null,
-            rule.Plan is { } plan ? $"{WindowsPowerModeService.ToDisplayName(plan)} while it runs" : null
+            rule.Plan is { } plan ? $"{WindowsPowerModeService.ToDisplayName(plan)} while it runs" : null,
+            rule.Budget > 0 ? $"{rule.Budget:N0} Wh a day on battery{(rule.SlowsOverBudget ? ", then slower" : "")}" : null,
+            rule.IsQuiet ? "no warnings" : null,
+            rule.HasNoDimmer ? "no dimmer in front" : null
         }.Where(text => text is not null)))));
         RemoveAppRuleCommand = new RelayCommand(parameter =>
         {
@@ -193,6 +210,10 @@ public sealed class SettingsViewModel : ObservableObject
         BrowseHwinfoRecoveryScriptCommand = new RelayCommand(BrowseHwinfoRecoveryScript);
         ClearBiosSetupPasswordCommand = new RelayCommand(ClearBiosSetupPassword);
         SaveCommand = new RelayCommand(Save);
+        ExportCommand = new RelayCommand(Export);
+        ImportCommand = new RelayCommand(Import);
+        TimesOfDay = Enumerable.Range(0, 48).Select(half => half * 30).Append(_dimmerEveningStart).Append(_dimmerEveningEnd).Distinct().Order()
+            .Select(minute => new TimeOption(minute, ScreenDimmerService.TimeText(minute))).ToArray();
     }
 
     public event EventHandler? Saved;
@@ -458,6 +479,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showBatteryForecast, value);
     }
 
+    public bool ShowGraphMarks
+    {
+        get => _showGraphMarks;
+        set => SetProperty(ref _showGraphMarks, value);
+    }
+
     public bool KeepWindowReady
     {
         get => _keepWindowReady;
@@ -560,6 +587,30 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
+    public int DimmerEveningLevel
+    {
+        get => _dimmerEveningLevel;
+        set => SetProperty(ref _dimmerEveningLevel, value);
+    }
+
+    public int DimmerEveningEnd
+    {
+        get => _dimmerEveningEnd;
+        set => SetProperty(ref _dimmerEveningEnd, value);
+    }
+
+    public int DimmerEveningStart
+    {
+        get => _dimmerEveningStart;
+        set => SetProperty(ref _dimmerEveningStart, value);
+    }
+
+    public bool EnableDimmerSchedule
+    {
+        get => _enableDimmerSchedule;
+        set => SetProperty(ref _enableDimmerSchedule, value);
+    }
+
     public bool ExtendBrightnessKeysWithDimmer
     {
         get => _extendBrightnessKeysWithDimmer;
@@ -610,6 +661,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _enableBatterySummary, value);
     }
 
+    public bool EnableAppUpdateAlert
+    {
+        get => _enableAppUpdateAlert;
+        set => SetProperty(ref _enableAppUpdateAlert, value);
+    }
+
     public bool EnableBatteryChangeAlert
     {
         get => _enableBatteryChangeAlert;
@@ -620,6 +677,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _enableSleepDrainAlert;
         set => SetProperty(ref _enableSleepDrainAlert, value);
+    }
+
+    public bool HoldAlertsInFullScreen
+    {
+        get => _holdAlertsInFullScreen;
+        set => SetProperty(ref _holdAlertsInFullScreen, value);
     }
 
     public bool EnableWeeklyReport
@@ -683,7 +746,7 @@ public sealed class SettingsViewModel : ObservableObject
     public string EfficiencyAppsText => EfficiencyApps.Count == 0 ? "None yet. Right-click an app on the Apps tab to add it." : string.Empty;
     public ICommand RemoveEfficiencyAppCommand { get; }
     public ObservableCollection<AppRuleOption> AppRules { get; }
-    public string AppRulesText => AppRules.Count == 0 ? "None yet. Right-click an app in a list to give it fewer processors or another power plan." : string.Empty;
+    public string AppRulesText => AppRules.Count == 0 ? "None yet. Right-click an app in a list to set its processors, power plan, battery budget, warnings or dimmer." : string.Empty;
     public ICommand RemoveAppRuleCommand { get; }
 
     public string Status
@@ -696,6 +759,64 @@ public sealed class SettingsViewModel : ObservableObject
     public ICommand BrowseHwinfoRecoveryScriptCommand { get; }
     public ICommand ClearBiosSetupPasswordCommand { get; }
     public ICommand SaveCommand { get; }
+    public ICommand ExportCommand { get; }
+    public ICommand ImportCommand { get; }
+    // Every half hour.
+    public IReadOnlyList<TimeOption> TimesOfDay { get; }
+
+    private const string SettingsFilter = "PowerTray settings (*.json)|*.json";
+
+    private void Export()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog { Filter = SettingsFilter, FileName = "PowerTray settings.json", Title = "Save the settings to a file" };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            _settingsService.Export(dialog.FileName);
+            Status = "Saved to the file, without the BIOS password.";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Could not write the file: {ex.Message}";
+        }
+    }
+
+    private void Import()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = SettingsFilter, Title = "Load settings from a file", CheckFileExists = true };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            AppSettings settings = _settingsService.Import(dialog.FileName);
+            if (System.Windows.MessageBox.Show("Replace your settings with the ones in this file?\n\nThe BIOS password, the path of cctk.exe and your own recovery script stay as they are.", "PowerTray", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Question) != System.Windows.MessageBoxResult.OK)
+            {
+                return;
+            }
+
+            if (System.IO.File.Exists(_settingsService.SettingsPath))
+            {
+                System.IO.File.Copy(_settingsService.SettingsPath, _settingsService.SettingsPath + ".old", overwrite: true);
+            }
+
+            _settingsService.Save(settings);
+            _startupService.SetEnabled(settings.StartWithWindows);
+        }
+        catch (Exception ex)
+        {
+            Status = $"Could not load the file: {ex.Message}";
+            return;
+        }
+
+        Saved?.Invoke(this, EventArgs.Empty);
+    }
 
     private void Browse()
     {
@@ -784,6 +905,12 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (DimmerEveningLevel is < 5 or > 90)
+        {
+            Status = "Screen dimmer in the evening must be 5-90%.";
+            return;
+        }
+
         string encryptedBiosSetupPassword = _settingsService.Current.EncryptedBiosSetupPassword;
         if (!string.IsNullOrEmpty(BiosSetupPassword))
         {
@@ -863,6 +990,7 @@ public sealed class SettingsViewModel : ObservableObject
             ShowSmallWindowButton = ShowSmallWindowButton,
             ShowSmallWindowGraphs = ShowSmallWindowGraphs,
             ShowBatteryForecast = ShowBatteryForecast,
+            ShowGraphMarks = ShowGraphMarks,
             KeepWindowReady = KeepWindowReady,
             CardOrder = _settingsService.Current.CardOrder,
             ShowWifiProfilesButton = ShowWifiProfilesButton,
@@ -873,7 +1001,12 @@ public sealed class SettingsViewModel : ObservableObject
             EnableScreenDimmer = EnableScreenDimmer,
             ScreenDimmerLevel = _settingsService.Current.ScreenDimmerLevel,
             ScreenDimmerLastLevel = _settingsService.Current.ScreenDimmerLastLevel,
+            DimmerLevelBeforeEvening = _settingsService.Current.DimmerLevelBeforeEvening,
             ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
+            EnableDimmerSchedule = EnableDimmerSchedule,
+            DimmerEveningStart = DimmerEveningStart,
+            DimmerEveningEnd = DimmerEveningEnd,
+            DimmerEveningLevel = DimmerEveningLevel,
             DrainAlertWatts = DrainAlertWatts,
             AppDrainAlertPercent = AppDrainAlertPercent,
             ForgottenAppMinutes = ForgottenAppMinutes,
@@ -883,9 +1016,11 @@ public sealed class SettingsViewModel : ObservableObject
             EnableHeatAlert = EnableHeatAlert,
             EnableBatterySummary = EnableBatterySummary,
             EnableBatteryChangeAlert = EnableBatteryChangeAlert,
+            EnableAppUpdateAlert = EnableAppUpdateAlert,
             LastBatteryChange = _settingsService.Current.LastBatteryChange,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
             EnableWeeklyReport = EnableWeeklyReport,
+            HoldAlertsInFullScreen = HoldAlertsInFullScreen,
             LastWeeklyReport = _settingsService.Current.LastWeeklyReport,
             EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),
             AppRules = _settingsService.Current.AppRules.Where(rule => !_removedAppRules.Contains(rule.App)).ToList(),
@@ -900,6 +1035,7 @@ public sealed class SettingsViewModel : ObservableObject
             SlowBackgroundAppsBelowPercent = SlowBackgroundAppsBelowPercent,
             BatteryRefreshRate = BatteryRefreshRate,
             ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode,
+            FullChargeBy = _settingsService.Current.FullChargeBy,
             BeforeSavingBattery = _settingsService.Current.BeforeSavingBattery,
             BrightnessBeforeLesson = _settingsService.Current.BrightnessBeforeLesson,
             AppTestResults = _settingsService.Current.AppTestResults
@@ -917,6 +1053,11 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     public sealed record AppRuleOption(string App, string Text);
+
+    public sealed record TimeOption(int Value, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
 
     public sealed record RefreshRateOption(int Value, string DisplayName)
     {

@@ -24,7 +24,9 @@ public sealed record UsageSlice(
     double? Temperature = null, // Of the CPU.
     double SlowedSeconds = 0, // How long the CPU slowed itself down because of the heat.
     double? MemoryPercent = null,
-    Dictionary<string, double>? AppMemory = null); // Megabytes x seconds, only of apps with LeastMemory or more.
+    Dictionary<string, double>? AppMemory = null, // Megabytes x seconds, only of apps with LeastMemory or more.
+    Dictionary<string, double>? PartCpuSeconds = null, // Of browsers, see BrowserParts.
+    Dictionary<string, double>? PartGpuSeconds = null);
 
 public sealed class AppUsageHistoryService
 {
@@ -479,7 +481,9 @@ public sealed class AppUsageHistoryService
             Average(a.Temperature, b.Temperature),
             a.SlowedSeconds + b.SlowedSeconds,
             Average(a.MemoryPercent, b.MemoryPercent),
-            a.AppMemory is null ? b.AppMemory : b.AppMemory is null ? a.AppMemory : Add(a.AppMemory, b.AppMemory));
+            a.AppMemory is null ? b.AppMemory : b.AppMemory is null ? a.AppMemory : Add(a.AppMemory, b.AppMemory),
+            a.PartCpuSeconds is null ? b.PartCpuSeconds : b.PartCpuSeconds is null ? a.PartCpuSeconds : Add(a.PartCpuSeconds, b.PartCpuSeconds),
+            a.PartGpuSeconds is null ? b.PartGpuSeconds : b.PartGpuSeconds is null ? a.PartGpuSeconds : Add(a.PartGpuSeconds, b.PartGpuSeconds));
 
         double? Average(double? first, double? second) =>
             first is { } x && second is { } y ? (x * a.Seconds + y * b.Seconds) / seconds : first ?? second;
@@ -555,13 +559,18 @@ public sealed class AppUsageHistoryService
         return slice with
         {
             AppCpuSeconds = apps,
-            AppGpuSeconds = slice.AppGpuSeconds?.Where(app => app.Value >= smallest).ToDictionary(app => app.Key, app => Math.Round(app.Value, 3), StringComparer.OrdinalIgnoreCase),
+            AppGpuSeconds = WithoutSmall(slice.AppGpuSeconds),
+            PartCpuSeconds = WithoutSmall(slice.PartCpuSeconds),
+            PartGpuSeconds = WithoutSmall(slice.PartGpuSeconds),
             AppDiskMegabytes = slice.AppDiskMegabytes?.Where(app => app.Value >= SmallestMegabytes).ToDictionary(app => app.Key, app => Math.Round(app.Value, 2), StringComparer.OrdinalIgnoreCase),
             Temperature = slice.Temperature is { } degrees ? Math.Round(degrees, 1) : null,
             SlowedSeconds = Math.Round(slice.SlowedSeconds, 1),
             MemoryPercent = slice.MemoryPercent is { } memory ? Math.Round(memory, 1) : null,
             AppMemory = slice.AppMemory?.ToDictionary(app => app.Key, app => Math.Round(app.Value), StringComparer.OrdinalIgnoreCase)
         };
+
+        Dictionary<string, double>? WithoutSmall(Dictionary<string, double>? amounts) =>
+            amounts?.Where(app => app.Value >= smallest).ToDictionary(app => app.Key, app => Math.Round(app.Value, 3), StringComparer.OrdinalIgnoreCase);
     }
 
     private void Save(DateTimeOffset now)

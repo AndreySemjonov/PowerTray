@@ -193,6 +193,24 @@ public sealed partial class MainViewModel
     public bool IsAppRunsView => AppPageView == 1;
     public bool IsAppHistoryView => AppPageView == 2;
 
+    // Of a browser: what its processes were for, in the time of the graph.
+    public IReadOnlyList<LiveFact> AppParts { get; private set; } = [];
+    public string AppPartsText { get; private set; } = string.Empty;
+
+    private void RefreshAppParts(string? app, IReadOnlyList<UsageSlice> slices, DateTimeOffset from, DateTimeOffset to)
+    {
+        IReadOnlyList<BrowserPart> parts = app is null ? [] : BrowserParts.Use(slices, app, from, to, _processStatsService.UsageHistory.DrainModel);
+        double whole = parts.Sum(BrowserParts.Amount);
+        AppParts = whole <= 0 ? [] : parts.Select((part, i) => new LiveFact(part.Name, $"{(part.Watts >= 0.05 ? $"{part.Watts:N1} W, " : "")}{BrowserParts.Amount(part) / whole * 100:N0}%")
+        {
+            Share = BrowserParts.Amount(part),
+            Shade = 1 - 0.85 * i / parts.Count
+        }).ToArray();
+        AppPartsText = AppParts.Count == 0 ? string.Empty : BrowserParts.Describe(parts);
+        OnPropertyChanged(nameof(AppParts));
+        OnPropertyChanged(nameof(AppPartsText));
+    }
+
     private void RefreshAppProcesses(string app)
     {
         AppProcess[] all = _processStatsService.Processes[app].Concat(ScriptsOf(app).SelectMany(script => _processStatsService.Processes[script].Select(process => process with { Script = script }))).OrderByDescending(process => process.CpuPercent).ThenByDescending(process => process.MemoryBytes).ToArray();

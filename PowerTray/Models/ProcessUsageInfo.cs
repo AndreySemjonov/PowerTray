@@ -59,6 +59,8 @@ public sealed class ProcessUsageInfo
     public string Origin { get; init; } = string.Empty;
     // For PowerShell, Python, Node.js and so on: the terminal, editor or other app it was started in. Empty for all others.
     public string Starter { get; init; } = string.Empty;
+    // For browsers: what this process is for. Empty for all others.
+    public string Part { get; init; } = string.Empty;
     public double EstimatedEnergyImpact { get; init; }
     public double EstimatedEnergyImpactBarPercent { get; init; }
     public double EstimatedEnergyPercent { get; init; }

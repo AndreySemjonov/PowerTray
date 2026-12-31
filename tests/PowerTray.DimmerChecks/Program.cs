@@ -53,9 +53,10 @@ internal static class Program
             service.ApplySettings();
             Pump();
             var expected = GetMonitorBounds();
-            var overlays = ((IEnumerable)typeof(ScreenDimmerService)
+            Window[] CurrentOverlays() => ((IEnumerable)typeof(ScreenDimmerService)
                 .GetField("_overlays", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .GetValue(service)!).Cast<Window>().ToArray();
+            var overlays = CurrentOverlays();
             var actual = overlays.Select(GetBounds).ToArray();
             foreach (var overlay in overlays)
                 Console.WriteLine($"WPF size={overlay.Width}x{overlay.Height}; DPI={GetDpiForWindow(new WindowInteropHelper(overlay).Handle)}");
@@ -108,6 +109,37 @@ internal static class Program
             Console.WriteLine($"{(toggled ? "PASS" : "FAIL")} the dimmer button goes back to the last level");
             if (!toggled) failures++;
 
+            overlays = CurrentOverlays(); // New ones since the button.
+            bool isNotFullScreen = overlays.Length > 0 && overlays.All(window => GetProp(new WindowInteropHelper(window).Handle, "NonRudeHWND") != 0);
+            Console.WriteLine($"{(isNotFullScreen ? "PASS" : "FAIL")} Windows does not take the overlay for a full-screen app");
+            if (!isNotFullScreen) failures++;
+
+            service.PausedFor = "Photos";
+            Pump();
+            bool paused = overlays.All(window => !window.IsVisible) && service.DimLevel == 10;
+            service.PausedFor = null;
+            overlays = CurrentOverlays();
+            paused &= overlays.Length == expected.Count && overlays.All(window => window.IsVisible);
+            Console.WriteLine($"{(paused ? "PASS" : "FAIL")} no overlay while an app without dimmer is in front, and the level stays");
+            if (!paused) failures++;
+
+            int minute = (int)DateTime.Now.TimeOfDay.TotalMinutes, hourAgo = (minute + 1380) % 1440, inAnHour = (minute + 60) % 1440;
+            settings.Current.DimmerEveningLevel = 20;
+            (settings.Current.DimmerEveningStart, settings.Current.DimmerEveningEnd) = (hourAgo, inAnHour);
+            settings.Current.EnableDimmerSchedule = true;
+            service.ApplySettings();
+            bool evening = service.DimLevel == 20;
+            service.SetDimLevel(5);
+            service.ApplySettings();
+            evening &= service.DimLevel == 5; // What the user sets in the evening stays.
+            (settings.Current.DimmerEveningStart, settings.Current.DimmerEveningEnd) = (inAnHour, hourAgo);
+            service.ApplySettings();
+            evening &= service.DimLevel == 10 && settings.Current.DimmerLevelBeforeEvening is null;
+            evening &= ScreenDimmerService.IsEvening(60, 1200, 420) && ScreenDimmerService.IsEvening(1200, 1200, 420) && !ScreenDimmerService.IsEvening(420, 1200, 420) && ScreenDimmerService.IsEvening(60, 30, 90) && !ScreenDimmerService.IsEvening(90, 30, 90) && !ScreenDimmerService.IsEvening(60, 60, 60);
+            Console.WriteLine($"{(evening ? "PASS" : "FAIL")} dims in the evening, keeps what the user sets, and goes back in the morning");
+            if (!evening) failures++;
+            settings.Current.EnableDimmerSchedule = false;
+
             settings.Current.ScreenDimmerLevel = 0;
             service.ApplySettings();
             bool closed = overlays.All(window => !window.IsVisible);
@@ -152,6 +184,9 @@ internal static class Program
     private record struct NativeRect(int Left, int Top, int Right, int Bottom);
     private delegate bool MonitorCallback(nint monitor, nint dc, ref NativeRect rect, nint data);
     private delegate bool WindowCallback(nint hwnd, nint data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint GetProp(nint hwnd, string name);
+
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(WindowCallback callback, nint data);
     [DllImport("user32.dll")]

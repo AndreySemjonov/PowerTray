@@ -353,6 +353,7 @@
                 <Setter Property="Marks" Value="{Binding Marks}" />
                 <Setter Property="Peaks" Value="{Binding Peaks}" />
                 <Setter Property="Bands" Value="{Binding Bands}" />
+                <Setter Property="Events" Value="{Binding Events}" />
                 <Setter Property="OverlayValues" Value="{Binding Overlay}" />
                 <Setter Property="OverlayStroke" Value="{DynamicResource ThermalAccentBrush}" />
                 <Setter Property="Forecast" Value="{Binding Forecast}" />
@@ -627,6 +628,7 @@
                                         <MenuItem Header="{Binding BalancedBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Balanced" />
                                         <MenuItem Header="Charge to Full: Standard" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Standard" />
                                         <MenuItem Header="{Binding ChargeToFullOnceMenuText}" Command="{Binding ChargeToFullOnceCommand}" ToolTip="Charge to 100% once, then switch back to the current mode when full or unplugged." />
+                                        <MenuItem Header="{Binding FullByMenuText}" Command="{Binding ShowFullByCommand}" ToolTip="The battery stays at its limit and reaches 100% just before a time you pick." Visibility="{Binding CanSetFullBy, Converter={StaticResource Vis}}" />
                                         <MenuItem Header="Primarily AC Use" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="PrimarilyAcUse" />
                                         <MenuItem Header="Adaptive" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Adaptive" />
                                         <Separator />
@@ -893,9 +895,14 @@
                                     <controls:BatteryBarControl Percentage="{Binding BatteryLevelPercent}" Marks="{Binding NowBatteryMarks}" Fill="{DynamicResource BatteryAccentBrush}" Height="14" VerticalAlignment="Center" Margin="12,0" />
                                 </DockPanel>
                                 <DockPanel MinHeight="30" Margin="0,4,0,0" Visibility="{Binding IsLastUntilVisible, Converter={StaticResource Vis}}">
-                                    <TextBlock Text="Make it last until" FontSize="12" VerticalAlignment="Center" />
+                                    <TextBlock Text="Make it last until" Width="92" FontSize="12" VerticalAlignment="Center" />
                                     <ComboBox Width="104" Height="28" MinHeight="28" FontSize="12" Margin="8,0,10,0" ItemsSource="{Binding LastUntilChoices}" SelectedItem="{Binding LastUntilChoice}" AutomationProperties.Name="Make the battery last until" />
                                     <TextBlock Text="{Binding LastUntilText}" ToolTip="{Binding LastUntilText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                                <DockPanel MinHeight="30" Margin="0,4,0,0" Visibility="{Binding IsFullByVisible, Converter={StaticResource Vis}}">
+                                    <TextBlock Text="Have it full by" Width="92" FontSize="12" VerticalAlignment="Center" ToolTip="Easier on the battery than charging it to 100% in the evening. Once: tomorrow you pick a time again. Afterwards the charge limit comes back." />
+                                    <ComboBox Width="104" Height="28" MinHeight="28" FontSize="12" Margin="8,0,10,0" ItemsSource="{Binding FullByChoices}" SelectedItem="{Binding FullByChoice}" AutomationProperties.Name="Have the battery full by" />
+                                    <TextBlock Text="{Binding FullByText}" ToolTip="{Binding FullByText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" />
                                 </DockPanel>
                             </StackPanel>
                             <ContentControl x:Name="LargeGraph" Grid.Row="2" Margin="0,6,0,6" Focusable="False" DataContext="{Binding SelectedLiveCard}" Style="{StaticResource KindStyle}">
@@ -1627,6 +1634,7 @@
                         <DockPanel LastChildFill="False">
                             <ListBox SelectedIndex="{Binding SelectedUsageView}" AutomationProperties.Name="List" Style="{StaticResource SegmentListStyle}">
                                 <ListBoxItem Content="Apps" ToolTip="What the apps used in this time, measured by PowerTray" />
+                                <ListBoxItem Content="What to do" ToolTip="Up to five changes that would save the most battery, going by the last 7 days" />
                                 <ListBoxItem Content="Windows data" ToolTip="Battery use of the last 24 hours as Windows recorded it. It counts differently, so the numbers differ from the other list." />
                                 <ListBoxItem Content="Live score" ToolTip="Processes and services ranked by CPU, GPU and battery watts since you last unplugged" />
                                 <ListBoxItem Content="Measured" ToolTip="What apps really cost, from tests and from busy apps you closed on battery" />
@@ -1642,6 +1650,7 @@
                                 <TextBlock Text="{Binding UsageSummaryText}" ToolTip="{Binding UsageSummaryToolTip}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" />
                             </DockPanel>
                             <TextBlock Text="{Binding WindowsBatteryUsageAuditText}" Visibility="{Binding IsWindowsView, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding WindowsBatteryUsageAuditText}" />
+                            <TextBlock Text="{Binding TipsText}" Visibility="{Binding IsTipsView, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding MeasuredAppsText}" Visibility="{Binding IsMeasuredView, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" />
                             <TextBlock Text="Since you last unplugged, by CPU, GPU and battery watts together." Visibility="{Binding IsLiveView, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
                         </Grid>
@@ -1665,6 +1674,11 @@
                                 <Button DockPanel.Dock="Right" Content="{Binding AppTestButtonText}" Command="{Binding ToggleAppTestCommand}" IsEnabled="{Binding CanTestApp}" Width="104" Height="28" FontSize="11" Padding="4,0" Margin="10,0,0,0" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding AppTestText}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </DockPanel>
+                            <StackPanel DockPanel.Dock="Top" ToolTip="What the processes of the browser were for, in the time of the graph above. In watts: about what they use on battery.">
+                                <controls:SharesControl Facts="{Binding AppParts}" Fill="{DynamicResource MemoryAccentBrush}" Margin="0,8,0,4" />
+                                <ItemsControl Style="{StaticResource FactsStyle}" MinHeight="0" ItemsSource="{Binding AppParts}" />
+                                <TextBlock Text="{Binding AppPartsText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
                             <ListBox DockPanel.Dock="Top" SelectedIndex="{Binding AppPageView}" HorizontalAlignment="Left" Margin="0,10,0,0" AutomationProperties.Name="About this app" Style="{StaticResource SegmentListStyle}">
                                 <ListBoxItem Content="Running now" ToolTip="Every process of this app, and what started it" />
                                 <ListBoxItem Content="Runs" ToolTip="When it was busy, for how long, and what that cost" />
@@ -1741,6 +1755,27 @@
                                     <TextBlock Text="{Binding WindowsBatteryUsageEmptyText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap" />
                                     <ItemsControl ItemsSource="{Binding WindowsBatteryUsageProcesses}" ItemTemplate="{StaticResource WindowsAppTemplate}" Focusable="False" />
                                 </StackPanel>
+                                <ItemsControl ItemsSource="{Binding Tips}" Focusable="False" Visibility="{Binding IsTipsView, Converter={StaticResource Vis}}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel MinHeight="46" Margin="0,0,4,4">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource ListButtonStyle}" Content="{Binding Button.Text}" ToolTip="{Binding Button.ToolTip}" MinWidth="112" VerticalAlignment="Center" Command="{Binding DataContext.RunTipCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Button}">
+                                                    <AutomationProperties.Name>
+                                                        <MultiBinding StringFormat="{}{0}: {1}">
+                                                            <Binding Path="Button.Text" />
+                                                            <Binding Path="Title" />
+                                                        </MultiBinding>
+                                                    </AutomationProperties.Name>
+                                                </Button>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding GainText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,8,0" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                                    <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,0" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                                 <ItemsControl ItemsSource="{Binding MeasuredApps}" Visibility="{Binding IsMeasuredView, Converter={StaticResource Vis}}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>

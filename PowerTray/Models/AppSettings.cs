@@ -54,6 +54,8 @@ public sealed class AppSettings
     public bool SeparateBackground { get; set; } = true;
     // The dashed line on today's battery graph.
     public bool ShowBatteryForecast { get; set; } = true;
+    // Alerts, updates and power plan changes on the graphs of the Apps and History tabs.
+    public bool ShowGraphMarks { get; set; } = true;
     // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;
@@ -84,6 +86,13 @@ public sealed class AppSettings
     // What the dimmer button goes back to.
     public double ScreenDimmerLastLevel { get; set; } = 45;
     public bool ExtendBrightnessKeysWithDimmer { get; set; }
+    public bool EnableDimmerSchedule { get; set; }
+    // Both in minutes after midnight.
+    public int DimmerEveningStart { get; set; } = 20 * 60;
+    public int DimmerEveningEnd { get; set; } = 7 * 60;
+    public int DimmerEveningLevel { get; set; } = 45;
+    // Set while the schedule dims: what comes back in the morning.
+    public double? DimmerLevelBeforeEvening { get; set; }
     public int DrainAlertWatts { get; set; }
     public int AppDrainAlertPercent { get; set; } = 20;
     // 0 = off.
@@ -99,6 +108,8 @@ public sealed class AppSettings
     public DateTimeOffset? LastWeeklyReport { get; set; }
     public bool EnableBatteryChangeAlert { get; set; } = true;
     public DateTimeOffset? LastBatteryChange { get; set; }
+    public bool EnableAppUpdateAlert { get; set; } = true;
+    public bool HoldAlertsInFullScreen { get; set; } = true;
     // Off, because it goes online.
     public bool EnableUpdateCheck { get; set; }
     public DateTimeOffset? LastUpdateCheck { get; set; }
@@ -117,6 +128,8 @@ public sealed class AppSettings
     public int SlowBackgroundAppsBelowPercent { get; set; }
     public int BatteryRefreshRate { get; set; }
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
+    // Set while a charge to full waits for its time.
+    public DateTimeOffset? FullChargeBy { get; set; }
     // Set while "Save battery" is on.
     public BeforeSavingBattery? BeforeSavingBattery { get; set; }
     // Set while PowerTray learns the watts of this PC.
@@ -136,11 +149,11 @@ public sealed record AppTestResult(string App, DateTime Date, string Text, doubl
     public string WattsText => Watts is null ? "" : Watts > 0 ? $"{Watts:N1} W" : "none";
 }
 
-// What the user set for one app. No processors: all of them. No plan: the app does not change it.
-public sealed record AppRule(string App, int Processors = 0, WindowsPowerMode? Plan = null)
+// What the user set for one app. No processors: all of them. No plan: the app does not change it. Budget: watt-hours of the battery per day, 0 = none.
+public sealed record AppRule(string App, int Processors = 0, WindowsPowerMode? Plan = null, bool IsQuiet = false, double Budget = 0, bool SlowsOverBudget = false, bool HasNoDimmer = false)
 {
     [JsonIgnore]
-    public bool IsNeeded => Processors > 0 || Plan is not null;
+    public bool IsNeeded => Processors > 0 || Plan is not null || IsQuiet || Budget > 0 || HasNoDimmer;
 }
 
 // The app, the plan it got, and what comes back when it closes.

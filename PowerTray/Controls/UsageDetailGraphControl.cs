@@ -15,6 +15,8 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     private const double HeadroomMultiplier = 1.08;
     private const double LeftPadding = 4, TopPadding = 8, RightAxisWidth = 45, BottomLabelHeight = 28;
     private const double StripHeight = 4;
+    private const double EventWidth = 10;
+    private const int ShownEvents = 5;
 
     public static readonly DependencyProperty ValuesProperty = Register<IReadOnlyList<double?>>(nameof(Values), []);
     // One per value: a red line below those that are true.
@@ -22,6 +24,8 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     public static readonly DependencyProperty PeaksProperty = Register<IReadOnlyList<UsagePeakInfo>>(nameof(Peaks), []);
     // Times with something special behind the line: sleep, or the charger.
     public static readonly DependencyProperty BandsProperty = Register<IReadOnlyList<GraphBand>>(nameof(Bands), []);
+    // Moments worth a small mark: an alert, another power plan.
+    public static readonly DependencyProperty EventsProperty = Register<IReadOnlyList<GraphEvent>>(nameof(Events), []);
     public static readonly DependencyProperty StrokeProperty = Register<MediaBrush>(nameof(Stroke), MediaBrushes.DeepSkyBlue);
     public static readonly DependencyProperty MaxPointsProperty = Register(nameof(MaxPoints), 300);
     // The time of the left edge, and how long one value stands for.
@@ -51,6 +55,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     // The chosen time and the point under the mouse. They change often, the graph behind them does not.
     private readonly DrawingVisual _front = new();
     private IReadOnlyList<IReadOnlyList<WindowsPoint>> _runs = [];
+    private IReadOnlyList<(double X, GraphEvent[] Events)> _eventMarks = [];
     private (double Minimum, double Maximum) _scale;
     private double? _dragStartX;
     private double _dragX;
@@ -61,6 +66,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     public IReadOnlyList<bool> Marks { get => (IReadOnlyList<bool>)GetValue(MarksProperty); set => SetValue(MarksProperty, value); }
     public IReadOnlyList<UsagePeakInfo> Peaks { get => (IReadOnlyList<UsagePeakInfo>)GetValue(PeaksProperty); set => SetValue(PeaksProperty, value); }
     public IReadOnlyList<GraphBand> Bands { get => (IReadOnlyList<GraphBand>)GetValue(BandsProperty); set => SetValue(BandsProperty, value); }
+    public IReadOnlyList<GraphEvent> Events { get => (IReadOnlyList<GraphEvent>)GetValue(EventsProperty); set => SetValue(EventsProperty, value); }
     public MediaBrush Stroke { get => (MediaBrush)GetValue(StrokeProperty); set => SetValue(StrokeProperty, value); }
     public int MaxPoints { get => (int)GetValue(MaxPointsProperty); set => SetValue(MaxPointsProperty, value); }
     public DateTimeOffset Start { get => (DateTimeOffset)GetValue(StartProperty); set => SetValue(StartProperty, value); }
@@ -147,7 +153,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     protected override void OnRender(DrawingContext context)
     {
         base.OnRender(context);
-        _runs = [];
+        (_runs, _eventMarks) = ([], []);
         if (ActualWidth > 1 && ActualHeight > 1)
         {
             // Empty areas take the mouse only when something is drawn there.
@@ -155,6 +161,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             _scale = Maximum > Minimum ? (Minimum, Maximum) : CalculateScale(Values, IsSigned);
             DrawBack(context);
             DrawBands(context);
+            DrawEvents(context);
             DrawLines(context);
         }
 
@@ -226,6 +233,65 @@ public sealed class UsageDetailGraphControl : FrameworkElement
                 context.DrawText(text, new WindowsPoint((left + right - text.Width) / 2, plot.Top + 5));
             }
         }
+    }
+
+    private void DrawEvents(DrawingContext context)
+    {
+        if (Events.Count == 0 || Slot <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        Rect plot = Plot;
+        _eventMarks = GroupEvents(Events.Select(item => (X((item.At - Start) / Slot - 0.5), item)).Where(item => item.Item1 >= plot.Left && item.Item1 <= plot.Right));
+        MediaBrush brush = Resource("MutedTextBrush");
+        var line = new MediaPen(GraphCurve.Fade(brush, 0.45), 1) { DashStyle = DashStyles.Dot };
+        foreach ((double x, _) in _eventMarks)
+        {
+            context.DrawLine(line, new WindowsPoint(x, plot.Top), new WindowsPoint(x, plot.Bottom));
+            var flag = new StreamGeometry();
+            using (StreamGeometryContext shape = flag.Open())
+            {
+                shape.BeginFigure(new WindowsPoint(x - EventWidth / 2, plot.Top - 7), true, true);
+                shape.PolyLineTo([new WindowsPoint(x + EventWidth / 2, plot.Top - 7), new WindowsPoint(x, plot.Top)], false, false);
+            }
+
+            context.DrawGeometry(brush, null, flag);
+        }
+    }
+
+    // Marks that would cover each other are one, at the first of them.
+    public static IReadOnlyList<(double X, GraphEvent[] Events)> GroupEvents(IEnumerable<(double X, GraphEvent Event)> events)
+    {
+        var groups = new List<(double X, List<GraphEvent> Events)>();
+        foreach ((double x, GraphEvent item) in events.OrderBy(item => item.X))
+        {
+            if (groups.Count == 0 || x - groups[^1].X >= EventWidth)
+            {
+                groups.Add((x, []));
+            }
+
+            groups[^1].Events.Add(item);
+        }
+
+        return groups.Select(group => (group.X, group.Events.ToArray())).ToArray();
+    }
+
+    private void DrawEventText(DrawingContext context, Rect plot, bool isBelow)
+    {
+        (double x, GraphEvent[] events) = _eventMarks.Where(mark => Math.Abs(mark.X - _dragX) <= EventWidth * 0.75).OrderBy(mark => Math.Abs(mark.X - _dragX)).FirstOrDefault();
+        if (events is null)
+        {
+            return;
+        }
+
+        string time = Slot * Count > TimeSpan.FromDays(1) ? "ddd HH:mm" : "HH:mm";
+        string more = events.Length > ShownEvents ? $"\nand {events.Length - ShownEvents} more" : "";
+        FormattedText text = GraphCurve.Text(this, string.Join("\n", events.Take(ShownEvents).Select(item => $"{item.At.ToLocalTime().ToString(time)}  {item.Text}")) + more, Resource("TextBrush"));
+        text.MaxTextWidth = Math.Max(40, plot.Width - 12);
+        double left = Math.Clamp(x - text.Width / 2 - 6, plot.Left, Math.Max(plot.Left, plot.Right - text.Width - 12)), top = isBelow ? Math.Max(plot.Top, plot.Bottom - text.Height - 12) : plot.Top + 4;
+        context.DrawRoundedRectangle(Resource("TooltipBg"), new MediaPen(Resource("MutedTextBrush"), 1), new Rect(left, top, text.Width + 12, text.Height + 6), 4, 4);
+        context.DrawText(text, new WindowsPoint(left + 6, top + 3));
     }
 
     private void DrawLines(DrawingContext context)
@@ -311,7 +377,15 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             context.DrawRectangle(GraphCurve.Fade(Resource("SelectionBrush"), 0.45), new MediaPen(Stroke, 1), new Rect(X(selection.First), plot.Top, Math.Max(2, X(selection.Last) - X(selection.First)), plot.Height));
         }
 
-        if (!IsMouseOver || _dragStartX is not null || _runs.Select(run => GraphCurve.HeightAt(run, _dragX)).FirstOrDefault(height => height is not null) is not { } height)
+        if (!IsMouseOver || _dragStartX is not null)
+        {
+            return;
+        }
+
+        double? line = _runs.Select(run => GraphCurve.HeightAt(run, _dragX)).FirstOrDefault(height => height is not null);
+        // Away from the value, which is beside the line.
+        DrawEventText(context, plot, isBelow: line < (plot.Top + plot.Bottom) / 2);
+        if (line is not { } height)
         {
             return;
         }

@@ -80,7 +80,7 @@ When the helper service is installed, it applies these Dell changes for the tray
 
 Windows battery impact data also needs elevated access. The installer registers a local helper service named `PowerTrayBatteryImpact` for this, so the tray UI can stay unelevated. If the helper service is not installed or not running, PowerTray shows a message in the battery impact panel instead of silently failing.
 
-The app does not repeatedly write BIOS settings. It writes the battery charge mode only when you choose one, and when **Charge to Full Once** switches back to your earlier mode. It writes the thermal profile when you choose one, or when a thermal rule you turned on (power source, power plan, or Wi-Fi) calls for a change.
+The app does not repeatedly write BIOS settings. It writes the battery charge mode only when you choose one, when **Have it full by** starts at its time, and when **Charge to Full Once** or **Have it full by** switches back to your earlier mode. It writes the thermal profile when you choose one, or when a thermal rule you turned on (power source, power plan, or Wi-Fi) calls for a change.
 
 ## Uninstall
 
@@ -100,6 +100,12 @@ The custom ranges can be changed in Settings.
 
 **Charge to Full Once** (battery menu and tray menu) switches to `Standard` for one charge, then switches back to the mode you had: when the battery reaches 100% on the charger, or when the charger has been unplugged for more than a minute. Picking any mode by hand cancels it. The switch back runs through the helper service, or through one UAC prompt without it; if it fails, PowerTray says so and leaves the mode for you to pick.
 
+**Have it full by** (the *Battery* card of the Live tab, and *Charge to Full by a Time...* in the battery menu and tray menu) keeps the battery at its limit and reaches 100% just before a time you pick within the next 24 hours. That is easier on the battery than being full all night. It works once: pick a time again the next day. Afterwards your earlier mode comes back, as with *Charge to Full Once*.
+
+- PowerTray learns how fast this PC charges from the last 7 days and starts half an hour earlier than that needs.
+- It needs the helper service, because nobody is there at night to answer an administrator question.
+- On the charger it keeps the PC awake until the charge starts; the screen may turn off. Leave the lid open and do not put the PC to sleep: Windows then stops PowerTray, and the charge starts only after waking. Once it is charging, the PC may sleep.
+
 **Drain alert**: set *Drain alert watts* in Settings to get a notification when the battery drains at least that much on average for 5 minutes, with the busiest CPU process named. It needs background readings while the dashboard is closed, and repeats at most every 30 minutes.
 
 **App alert** (on by default at 20%, *App alert CPU %* in Settings, 0 turns it off): names an app that used at least that much of the whole CPU on average for 10 minutes on battery. It says how much longer the battery would last without the app, and has two buttons: *Slow it down* (Efficiency mode) and *Show* (the Apps tab with that app). It needs background readings while the dashboard is closed, and repeats at most every 2 hours per app.
@@ -115,6 +121,12 @@ The custom ranges can be changed in Settings.
 **Weekly report** (on by default): once a week, from Monday on, a small window lists the five apps that used the most battery in the last 7 days, and how much more or less that is than in the 7 days before. *Show* opens the Apps tab with the same numbers. It needs at least an hour on battery in those days, recorded with background readings on or the dashboard open.
 
 **Battery lasts shorter** (on by default, *Battery lasts shorter than before* in Settings): tells you, at most once a week, when the last 3 days on battery used at least 25% more watts than the 11 days before, and what the likely reason is: a new app, an app that does more, or a brighter screen. It needs an hour on battery in the last 3 days and 3 hours before that, and counts only time with the screen on.
+
+**App got busier with an update** (on by default): PowerTray remembers the version of each app. When a new version uses at least half as much CPU or GPU again as the one before, it tells you once, with both numbers. It compares the time the app was running, and needs three hours with the old version and two with the new one. A higher number can also come from doing more with the app.
+
+**Do not warn me about this app**: *Don't warn again* on an alert, or *Don't warn me about it* when you right-click the app. *Apps* in Settings lists these apps and takes them back. The memory alert still comes, because it is about the whole PC.
+
+**Quiet during full screen** (on by default, *Wait until a film, game or presentation is over* in Settings): alerts wait while an app fills the whole screen and come together afterwards. Messages about a low battery come at once.
 
 Missed one? *Alerts* on the History tab keeps the last 100 messages.
 
@@ -168,7 +180,7 @@ The **quick bar** stays at the top of every tab:
 
 - **Power plan**: Efficiency, Balanced or Performance, one click each. These are always there.
 - **Save battery**: one click sets the power plan to Power efficiency, halves the screen brightness (never below 20%), lowers the built-in screen to 60 Hz, and runs busy apps you are not using in Efficiency mode. *Save battery button* under *Battery* in Settings chooses how dark the screen gets, and whether it changes the refresh rate and slows apps. Another click puts everything back, and so does plugging in the charger. What you changed yourself in between stays as you set it. External screens keep their brightness. The button is there only on battery. It can also turn on by itself: see [Save battery by itself](#save-battery-by-itself).
-- **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets.
+- **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets. *Dim by itself in the evening* under *General* in Settings (off by default) darkens the screen between two times and then goes back to your level; what you change by hand in between stays. For photos or films, right-click the app and choose *No screen dimmer while it is in front*.
 - **Charge** and thermal: two small buttons for the Dell charge mode and thermal profile. They need Dell Command | Configure.
 
 The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), [small window](#small-window), dark or light Windows, Wi-Fi profiles, and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
@@ -200,12 +212,14 @@ The Apps tab shows which apps used the PC, and roughly how much battery each one
 - **Test this app** measures what an app really costs. See [Test an App](#test-an-app).
 - **7 d** compares each app with the 7 days before, once those are recorded.
 - **Slow down** turns on Windows' Efficiency mode: the app runs slower and uses less power until it closes, PowerTray closes, or you click the button again. After a few minutes its row shows CPU use before and since, and a notification sums it up after 10 minutes; the app may also simply have had less to do. Right-click the button or the app for *Always use Efficiency mode on battery*, which remembers the app: it is slowed whenever the laptop is unplugged and restored when the charger is back. Settings lists the remembered apps. It works for your own apps, not for parts of Windows or apps running as administrator.
-- The list has four views. **Apps** is the table with battery, CPU, GPU, memory, disk and more for the period or the selection. **Windows data** is what Windows itself recorded per app; it needs the helper service or administrator access. **Live score** ranks apps by CPU, GPU and battery watts since you last unplugged. **Measured** lists what apps really cost, highest watts first: see [Test an App](#test-an-app).
+- The list has five views. **Apps** is the table with battery, CPU, GPU, memory, disk and more for the period or the selection. **What to do** shows up to five changes that would save the most battery, by your last 7 days, each with a button; the weekly report has a button for it too. **Windows data** is what Windows itself recorded per app; it needs the helper service or administrator access. **Live score** ranks apps by CPU, GPU and battery watts since you last unplugged. **Measured** lists what apps really cost, highest watts first: see [Test an App](#test-an-app).
 - **On battery** counts only time without the charger and ranks apps by estimated battery use in Wh. *Screen* appears once PowerTray has learned what the screen of your PC uses. *Other hardware* is the rest of the measured drain: Wi-Fi, idle hardware, and the GPU until PowerTray has learned its watts.
 - **Away** counts only time with the screen off or Windows locked, to find apps that keep running while nobody uses the PC. It fills up from version 0.9.10 on.
 - On battery, a green line names the app whose closing would gain the most time, for example `Close Python (train.py): about +45 min`. It goes by the last 10 minutes. Hover any app to see its own number. A `✓` means the watts come from a test instead of an estimate; they are used while the app is about as busy as usual. Plugged in, the list shows in grey what each app would use on battery, once PowerTray has learned the watts of your PC.
 - The list includes Windows and other users' processes and adds up to the graph. *Hardware interrupts* is work of drivers, which Windows charges to no program. *Other / short-lived* is what is left: processes that started and ended between two readings.
 - Programs that run scripts show which one, for example `Python (train.py)`, `PowerShell (nightly.ps1)` or `Node.js (server.mjs)`. Without a script they show what started them, for example `PowerShell (from Windows Terminal)`. Only the file name is shown and saved, never the rest of the command line. The second line of each app says how many processes it has and how much memory they use.
+- The page of a browser (Chrome, Edge, Brave, Opera, Vivaldi, Firefox and Edge WebView2) shows what its processes were for in the time of the graph, with about how many watts: pages, extensions, graphics and video, network, sound and the browser itself. That tells whether an extension is the problem. Which page or extension it is, only the browser knows: press Shift+Esc there. In Firefox, extensions count as pages. Open a browser in the process list to see the kind of each process. It is recorded from now on, so older days have no split.
+- **Marks** at the top of the graphs, here and on the History tab, show alerts, app updates, *Save battery* and power plan changes. Point at one to read what happened. *Marks for alerts, updates and power plan changes* under *What to show* in Settings turns them off.
 
 Longer periods need background readings, otherwise only time with the dashboard open is recorded. The Wh numbers split the measured battery drain by CPU use. PowerTray learns how many watts your PC uses when idle, per 1% CPU, per 1% GPU and for the screen from about 2 hours on battery with varying use and brightness; until then it uses a rule of thumb (2% of the drain per 1% CPU). Hover the line above the list to see what it has learned. External screens and other devices blur the result: good for finding the apps that drain the battery most, not an exact measurement.
 
@@ -215,9 +229,11 @@ Right-click an app on the Live or Apps tab. The rules hold every time the app ru
 
 - **Processors**: the app gets only some of them, for example 10 of 16. It takes longer, but the PC stays quick and cooler. On processors with fast and slow cores it gets the slow ones first, so the fast ones stay free for you. It gets all of them back when you choose *All* or close PowerTray. Programs with another name that the app started meanwhile keep the limit until they close.
 - **Power plan while it runs**: for example Performance for a long calculation, and your own plan again when it closes. When several such apps run, the strongest plan wins. A plan that you click meanwhile stays until the app is started again. *Save battery* goes before it, and a Wi-Fi profile waits until the app is done.
+- **Battery budget a day**: PowerTray tells you when the app has used 2, 5, 10, 20 or 40 Wh of the battery in one day. With *Slow it down from then on* it also runs in Efficiency mode on battery until midnight.
+- **Don't warn me about it** and **No screen dimmer while it is in front**.
 - **Tell me when it is done**: a message when the app closes, with how long it ran, its CPU use, and about how much battery it used. In an opened app on the Live tab you can also pick one process. PowerTray keeps reading until then, also with the dashboard closed. It is meant for one time, and forgotten when PowerTray closes.
 
-The first two need background readings while the dashboard is closed. Windows does not let PowerTray change programs that run as administrator.
+Processors, power plan and budget need background readings while the dashboard is closed. Windows does not let PowerTray change programs that run as administrator.
 
 ### Learn Now
 
@@ -330,6 +346,10 @@ The app does not fake missing temperature, fan, package-power, or watt values. U
 
 ## Settings And Data
 
+Type a word into *Search* at the top of the Settings window (Ctrl+F) to see only the lines with it, on all tabs. *Guide* opens the three steps from the first start again.
+
+**New PC or fresh start** under *General* saves all settings to one file and loads them again. The BIOS password, the path of `cctk.exe`, your own HWiNFO recovery script and window places are never in the file, and loading one does not change them. The file holds the names of your Wi-Fi networks if you made Wi-Fi profiles. Loading keeps your old settings as `settings.json.old`.
+
 Settings:
 
 ```text
@@ -370,10 +390,22 @@ What programs used in the first minutes after the last sign-in (file paths and n
 %AppData%\PowerTray\startup-costs.json
 ```
 
+The version of each app (file name and number):
+
+```text
+%AppData%\PowerTray\app-versions.json
+```
+
 The last 100 alerts:
 
 ```text
 %AppData%\PowerTray\alerts.jsonl
+```
+
+The last 500 power plan changes, app updates and switches of *Save battery*, for the marks on the graphs:
+
+```text
+%AppData%\PowerTray\events.jsonl
 ```
 
 Logs:

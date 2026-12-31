@@ -20,6 +20,9 @@ public sealed class SettingsService
 
     public string SettingsPath { get; }
 
+    // Nothing was ever saved here.
+    public bool IsNew { get; private set; }
+
     public AppSettings Current { get; private set; } = new();
 
     public AppSettings Load()
@@ -27,7 +30,8 @@ public sealed class SettingsService
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            if (File.Exists(SettingsPath))
+            IsNew = !File.Exists(SettingsPath);
+            if (!IsNew)
             {
                 Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath), JsonOptions) ?? new AppSettings();
             }
@@ -44,11 +48,76 @@ public sealed class SettingsService
             Current.CctkPath = CctkService.FindDefaultCctkPath() ?? string.Empty;
         }
 
-        Current.SensorSampleIntervalSeconds = Math.Clamp(Current.SensorSampleIntervalSeconds, 1, 60);
-        Current.ScreenDimmerLevel = Math.Clamp(Current.ScreenDimmerLevel, 0, 90);
-        Current.WindowsThemeWifiRules ??= [];
+        Repair(Current);
         ApplyFeatureLogging(Current);
         return Current;
+    }
+
+    // Files can be changed by hand.
+    private static void Repair(AppSettings settings)
+    {
+        settings.SensorSampleIntervalSeconds = Math.Clamp(settings.SensorSampleIntervalSeconds, 1, 60);
+        settings.ScreenDimmerLevel = Math.Clamp(settings.ScreenDimmerLevel, 0, 90);
+        settings.DimmerEveningLevel = Math.Clamp(settings.DimmerEveningLevel, 5, 90);
+        settings.DimmerEveningStart = Math.Clamp(settings.DimmerEveningStart, 0, 24 * 60 - 1);
+        settings.DimmerEveningEnd = Math.Clamp(settings.DimmerEveningEnd, 0, 24 * 60 - 1);
+        settings.WindowsThemeWifiRules ??= [];
+        settings.CardOrder ??= [];
+        settings.EfficiencyModeAppsOnBattery ??= [];
+        settings.AppRules ??= [];
+        settings.AppTestResults ??= [];
+    }
+
+    // The settings for another PC, without what belongs only to this one.
+    public void Export(string path)
+    {
+        AppSettings copy = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(Current, JsonOptions), JsonOptions)!;
+        KeepOwn(copy, new AppSettings());
+        WriteAllTextAtomic(path, JsonSerializer.Serialize(copy, JsonOptions));
+    }
+
+    // Reads such a file without saving it. What belongs to this PC stays as it is.
+    public AppSettings Import(string path)
+    {
+        string text = File.ReadAllText(path);
+        using (JsonDocument file = JsonDocument.Parse(text))
+        {
+            if (file.RootElement.ValueKind != JsonValueKind.Object || !file.RootElement.TryGetProperty("healthStart", out _))
+            {
+                throw new JsonException("It holds no settings of PowerTray.");
+            }
+        }
+
+        AppSettings settings = JsonSerializer.Deserialize<AppSettings>(text, JsonOptions)!;
+        KeepOwn(settings, Current);
+        Repair(settings);
+        return settings;
+    }
+
+    // Secrets, paths, measurements, window places, and everything PowerTray only remembers to put it back later. The recovery script too: a file from elsewhere must not make PowerTray run something.
+    private static void KeepOwn(AppSettings settings, AppSettings own)
+    {
+        settings.UseBiosSetupPassword = own.UseBiosSetupPassword;
+        settings.EncryptedBiosSetupPassword = own.EncryptedBiosSetupPassword;
+        settings.CctkPath = own.CctkPath;
+        settings.EnableHwinfoPersonalRecoveryScript = own.EnableHwinfoPersonalRecoveryScript;
+        settings.HwinfoPersonalRecoveryScriptPath = own.HwinfoPersonalRecoveryScriptPath;
+        settings.AppTestResults = own.AppTestResults;
+        settings.DashboardPlace = own.DashboardPlace;
+        settings.SmallWindowPlace = own.SmallWindowPlace;
+        settings.IsSmallWindowOpen = own.IsSmallWindowOpen;
+        settings.LastDellThermalSetting = own.LastDellThermalSetting;
+        settings.LastWeeklyReport = own.LastWeeklyReport;
+        settings.LastBatteryChange = own.LastBatteryChange;
+        settings.LastUpdateCheck = own.LastUpdateCheck;
+        settings.LearnReminderShown = own.LearnReminderShown;
+        settings.ScreenDimmerLevel = own.ScreenDimmerLevel;
+        settings.DimmerLevelBeforeEvening = own.DimmerLevelBeforeEvening;
+        settings.BeforeAppPlan = own.BeforeAppPlan;
+        settings.BeforeSavingBattery = own.BeforeSavingBattery;
+        settings.BrightnessBeforeLesson = own.BrightnessBeforeLesson;
+        settings.ChargeTopUpRestoreMode = own.ChargeTopUpRestoreMode;
+        settings.FullChargeBy = own.FullChargeBy;
     }
 
     public void Save(AppSettings settings)
@@ -56,9 +125,7 @@ public sealed class SettingsService
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            settings.SensorSampleIntervalSeconds = Math.Clamp(settings.SensorSampleIntervalSeconds, 1, 60);
-            settings.ScreenDimmerLevel = Math.Clamp(settings.ScreenDimmerLevel, 0, 90);
-            settings.WindowsThemeWifiRules ??= [];
+            Repair(settings);
             Current = settings;
             ApplyFeatureLogging(Current);
             if (_loadFailed && File.Exists(SettingsPath))

@@ -81,15 +81,29 @@ public partial class App : System.Windows.Application
         _windowsThemeAutomationService = new WindowsThemeAutomationService(settingsService);
 
         _mainViewModel = new MainViewModel(settingsService, cctkService, batteryService, sensorService, processStatsService, windowsPowerModeService, batteryUsageService, windowsBatteryUsageService, _screenDimmerService, _windowsThemeAutomationService);
-        _trayIconManager = new TrayIconManager(_mainViewModel, () =>
+        SettingsViewModel CreateSettings()
         {
             var settingsViewModel = new SettingsViewModel(settingsService, startupService);
-            var window = new SettingsWindow(settingsViewModel);
             settingsViewModel.Saved += (_, _) =>
             {
                 ThemeService.Apply(settingsService.Current.Theme);
                 _screenDimmerService.ApplySettings();
                 _mainViewModel.ReloadSettings();
+            };
+            return settingsViewModel;
+        }
+
+        GuideWindow CreateGuide(SettingsViewModel settings) => new(settings, () => _mainViewModel.ToggleLessonCommand.Execute(null));
+
+        _trayIconManager = new TrayIconManager(_mainViewModel, () =>
+        {
+            SettingsViewModel settingsViewModel = CreateSettings();
+            var window = new SettingsWindow(settingsViewModel);
+            window.GuideRequested += (_, _) =>
+            {
+                GuideWindow guide = CreateGuide(settingsViewModel);
+                guide.Owner = window;
+                guide.ShowDialog();
             };
             return window;
         }, () => new DimmerWindow(new DimmerViewModel(_screenDimmerService)), () =>
@@ -112,7 +126,19 @@ public partial class App : System.Windows.Application
         _mainViewModel.Start(allowStartupElevation: !isBackgroundLaunch);
         _ = Task.Run(StartupCosts.WatchAsync);
 
-        if (!settingsService.Current.StartMinimized && !forceMinimized)
+        if (settingsService.IsNew)
+        {
+            SettingsViewModel firstSettings = CreateSettings();
+            firstSettings.EnableBackgroundReadings = true;
+            GuideWindow guide = CreateGuide(firstSettings);
+            guide.Closed += (_, _) =>
+            {
+                settingsService.Save(settingsService.Current); // Also when it was skipped: it comes only once.
+                _trayIconManager?.ShowDashboard();
+            };
+            guide.Show();
+        }
+        else if (!settingsService.Current.StartMinimized && !forceMinimized)
         {
             _trayIconManager.ShowDashboard();
         }

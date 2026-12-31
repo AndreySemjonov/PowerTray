@@ -65,6 +65,8 @@ public sealed partial class MainViewModel
     private string? _selectedUsageApp;
     private DateTimeOffset _nextWeeklyReportCheck;
     private DateTimeOffset _nextBatteryChangeCheck;
+    private DateTimeOffset _nextAppVersionCheck;
+    private readonly AppVersions _appVersions = new(System.IO.Path.Combine(LogService.AppDataRoot, "app-versions.json"));
     private static readonly TimeSpan AppDrainAlertCooldown = TimeSpan.FromHours(2);
     private readonly Dictionary<string, DateTimeOffset> _lastAppDrainAlerts = new(StringComparer.OrdinalIgnoreCase);
     private readonly EfficiencyModeService _efficiencyMode = new();
@@ -176,7 +178,8 @@ public sealed partial class MainViewModel
         {
             Notify($"{app.Name} keeps its normal speed on battery.");
         }
-        else if (WhyNotSlowDown(app.Name) is { } reason)
+        // An app that is closed now can still be slowed the next time.
+        else if (WhyNotSlowDown(app.Name) is { } reason && (ProcessUsageInfo.IsSystemName(app.Name) || _processStatsService.FindProcesses(app.Name).Count > 0))
         {
             Notify(reason);
             return;
@@ -293,7 +296,11 @@ public sealed partial class MainViewModel
         {
             _settingsService.Current.LastWeeklyReport = now;
             _settingsService.Save(_settingsService.Current);
-            ShowAlert(new Alert("Battery use of the last 7 days", report, TimeSpan.FromMinutes(1), [new("Show", "Open the Apps tab", ShowWeek, OpensDashboard: true)]));
+            ShowAlert(new Alert("Battery use of the last 7 days", report, TimeSpan.FromMinutes(1),
+            [
+                new("What to do", "Up to five changes that would save the most", ShowTips, OpensDashboard: true),
+                new("Show", "Open the Apps tab", ShowWeek, OpensDashboard: true)
+            ]));
         }
     }
 
@@ -314,6 +321,52 @@ public sealed partial class MainViewModel
             _settingsService.Current.LastBatteryChange = now;
             _settingsService.Save(_settingsService.Current);
             ShowAlert(new Alert("The battery lasts shorter than before", change, TimeSpan.FromMinutes(1), [new("Show", "Open the Apps tab with the last 7 days on battery", ShowWeek, OpensDashboard: true)]));
+        }
+    }
+
+    // Once an hour, with the user at the PC and no other card in the way.
+    private async Task CheckAppVersionsAsync(DateTimeOffset now)
+    {
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        if (!_settingsService.Current.EnableAppUpdateAlert || now < _nextAppVersionCheck || now - _lastAlert < TimeSpan.FromMinutes(2) || history.GetSlices(now - TimeSpan.FromMinutes(1)).LastOrDefault() is not { Away: false })
+        {
+            return;
+        }
+
+        _nextAppVersionCheck = now.AddHours(1);
+        HashSet<string> quiet = QuietApps;
+        string[] updated = [];
+        ILookup<string, int> processes = _processStatsService.Usage.Where(process => process.Started != default && !process.IsSystemProcess).ToLookup(process => process.Name, process => process.ProcessId, StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            (string App, string Text)? worse = await Task.Run<(string, string)?>(() =>
+            {
+                // The ones that did some work today: the others do not matter.
+                var files = AppUsageHistoryService.BuildReport(history.GetSlices(now - AppUsageHistoryService.MinutesPeriod), now - AppUsageHistoryService.MinutesPeriod, now, batteryOnly: false, history.DrainModel).Rows
+                    .Where(row => row.IsApp && processes.Contains(row.Name))
+                    .ToDictionary(row => row.Name, row => (IReadOnlyList<string>)processes[row.Name].Select(ProcessReader.ReadImagePath).OfType<string>().ToArray(), StringComparer.OrdinalIgnoreCase);
+                IReadOnlyDictionary<string, AppVersion> versions = _appVersions.Update(files, now);
+                updated = versions.Where(app => app.Value.Since == now && app.Value.Before is not null).Select(app => $"{app.Key} updated to {app.Value.Version}").ToArray();
+                foreach (string app in files.Keys.Where(app => !quiet.Contains(app) && versions.TryGetValue(app, out AppVersion? version) && version is { Before: not null, IsTold: false }))
+                {
+                    if (AppVersions.Describe(app, versions[app], history.GetSlices(versions[app].Since - AppVersions.Compared), history.DrainModel.Learned()) is { } text)
+                    {
+                        _appVersions.SetTold(app);
+                        return (app, text);
+                    }
+                }
+
+                return null;
+            });
+            Array.ForEach(updated, MarkOnGraphs);
+            if (worse is { } found)
+            {
+                ShowAlert(AlertAbout(found.App, "Busier since its update", found.Text, TimeSpan.FromMinutes(1)));
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(ex, "Could not compare the versions of the apps.");
         }
     }
 
@@ -355,7 +408,7 @@ public sealed partial class MainViewModel
     private void UpdateEfficiencyMode(bool pluggedIn)
     {
         UpdateSlowedWhileLow(pluggedIn);
-        List<string> onBattery = pluggedIn ? [] : _settingsService.Current.EfficiencyModeAppsOnBattery;
+        string[] onBattery = pluggedIn ? [] : [.. _settingsService.Current.EfficiencyModeAppsOnBattery, .. SlowedOverBudget];
         string[] wanted = [.. _slowedByHand, .. _slowedWhileLow, .. onBattery, .. onBattery.SelectMany(ScriptsOf).Where(script => !_keptFast.Contains(script) && !ProcessUsageInfo.IsSystemName(script))];
         foreach (string app in _efficiencyMode.Apps.Except(wanted, StringComparer.OrdinalIgnoreCase))
         {
@@ -426,7 +479,7 @@ public sealed partial class MainViewModel
         added = added.Where(_toldSlowedWhileLow.Add).ToArray(); // Once per app and time on battery.
         if (added.Length > 0)
         {
-            Warn("Background apps slowed", $"{(saving ? "Saving battery" : $"Battery below {limit}%")}: {string.Join(", ", added)} now {(added.Length == 1 ? "runs" : "run")} in Efficiency mode while you are not using {(added.Length == 1 ? "it" : "them")}.");
+            Warn("Background apps slowed", $"{(saving ? "Saving battery" : $"Battery below {limit}%")}: {string.Join(", ", added)} now {(added.Length == 1 ? "runs" : "run")} in Efficiency mode while you are not using {(added.Length == 1 ? "it" : "them")}.", isUrgent: true);
         }
     }
 
@@ -442,6 +495,8 @@ public sealed partial class MainViewModel
             _efficiencyMode.Restore(app);
             _slowedAt.Remove(app);
         }
+
+        PauseDimmerForApp();
     }
 
     private SlowdownEffect? GetEffect(string app, DateTimeOffset now)
@@ -585,6 +640,7 @@ public sealed partial class MainViewModel
         UsageGraph = PastGraph(card, slots, _usageStart, slot, timeLabels) with
         {
             Selection = selection,
+            Events = EventsBetween(_usageStart, end),
             Overlay = _selectedUsageApp is { } app ? AppLine(card.Kind, app, GroupedFor(app, allSlices), _usageStart, slot, count) : null
         };
         UsageLineText = UsageGraph.Overlay is null ? string.Empty : _selectedUsageApp!;
@@ -603,6 +659,7 @@ public sealed partial class MainViewModel
             OnPropertyChanged(property);
         }
 
+        RefreshAppParts(_selectedUsageApp, allSlices, from, to);
         RefreshAppDetails(now);
     }
 
@@ -740,7 +797,7 @@ public sealed partial class MainViewModel
         }
 
         AppUsageHistoryService history = _processStatsService.UsageHistory;
-        if (AppDrainAlertRules.Check(history.GetSlices(now - AppDrainAlertRules.Window), now, threshold, history.DrainModel) is { } app &&
+        if (AppDrainAlertRules.Check(history.GetSlices(now - AppDrainAlertRules.Window), now, threshold, history.DrainModel, QuietApps) is { } app &&
             now - _lastAppDrainAlerts.GetValueOrDefault(app.Name) >= AppDrainAlertCooldown)
         {
             _lastAppDrainAlerts[app.Name] = now;
@@ -768,6 +825,7 @@ public sealed partial class MainViewModel
 
         HashSet<string> leftAlone = NamesOf(_foreground.UsedWithin(window).Concat(playing));
         leftAlone.UnionWith(_efficiencyMode.Apps);
+        leftAlone.UnionWith(QuietApps);
         leftAlone.UnionWith(_lastAppDrainAlerts.Where(told => now - told.Value < AppDrainAlertCooldown).Select(told => told.Key));
         if (BatteryTimeRules.FindForgotten(slices, now, window, leftAlone, history.DrainModel) is { } app)
         {
@@ -797,6 +855,7 @@ public sealed partial class MainViewModel
         }
 
         buttons.Add(new("Show", "Open the Apps tab", () => ShowAppUsage(app), OpensDashboard: true));
+        buttons.Add(QuietButton(app));
         return new Alert(title, message, shownFor, buttons);
     }
 }

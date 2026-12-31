@@ -39,10 +39,10 @@ public sealed partial class MainViewModel
         : _batteryPlan?.Text ?? "Waiting for the first watts on battery...";
     public bool IsLastUntilVisible => IsBatteryCardSelected && !Battery.IsPluggedIn;
 
-    private static IEnumerable<DateTimeOffset> TimesFrom(DateTimeOffset now)
+    private static IEnumerable<DateTimeOffset> TimesFrom(DateTimeOffset now, int count = ShownTimes)
     {
         var first = new DateTimeOffset(now.LocalDateTime.Date.Add(TimeStep * (Math.Floor(now.LocalDateTime.TimeOfDay / TimeStep) + 1)));
-        return Enumerable.Range(0, ShownTimes).Select(i => first + TimeStep * i);
+        return Enumerable.Range(0, count).Select(i => first + TimeStep * i);
     }
 
     private void RefreshLastUntil(DateTimeOffset now)

@@ -558,6 +558,78 @@ Expect($"battery change: a brighter screen ({brighter})", brighter?.Contains("90
 Expect("battery change: nothing to tell when it is the same, better, too short to know, or away", Change(DayHour(1, 8.5, 40, ("Browser", 4)), DayHour(2, 9, 40, ("Browser", 4))) is null && Change(DayHour(1, 4, 40, ("Browser", 4)), DayHour(2, 4, 40, ("Browser", 4))) is null &&
     Change(DayHour(1, 20, 40, ("Miner", 25)) with { Seconds = 1800 }) is null && Change(DayHour(1, 20, 40, ("Miner", 25)) with { Away = true }, DayHour(2, 20, 40, ("Miner", 25)) with { Away = true }) is null && BatteryChange.Describe([], changeNow, DrainModel.Empty) is null);
 
+// An update that made an app busier.
+AppVersion oldVersion = new("app.exe", "1.0.0.0", changeNow.AddDays(-9));
+AppVersion newVersion = AppVersions.Next(oldVersion, [("APP.EXE", new Version(1, 0, 0, 0)), ("app.exe", new Version(2, 0, 0, 0)), ("helper.exe", new Version(9, 0))], changeNow.AddDays(-3))!;
+Expect("app versions: an update is a higher number of the same file", newVersion is { Version: "2.0.0.0", Before: "1.0.0.0", IsTold: false } && newVersion.Since == changeNow.AddDays(-3) && AppVersions.Next(newVersion, [("app.exe", new Version(1, 0, 0, 0))], changeNow) == newVersion &&
+    AppVersions.Next(newVersion, [("other.exe", new Version(5, 0))], changeNow) == newVersion && AppVersions.Next(null, [("x.exe", null), ("app.exe", new Version(1, 0, 0, 0))], changeNow.AddDays(-9)) == oldVersion && AppVersions.Next(null, [], changeNow) is null);
+string? Updated(params double[] cpu) => AppVersions.Describe("Browser", newVersion, [.. usual, .. cpu.Select((percent, i) => DayHour(2.5 - i * 0.1, 8, 40, ("Browser", percent)))], null);
+string? worse = Updated(9, 9, 9);
+Expect($"app versions: a new version that works more ({worse})", worse is not null && worse.Contains("1.0.0.0 to 2.0.0.0") && worse.Contains($"{9.0:N1}% CPU") && worse.Contains($"{4.0:N1}%"));
+Expect("app versions: not for one long job, a small change, too little use, or twice", Updated(4, 90, 4) is null && Updated(5, 5, 5) is null && Updated(9) is null && AppVersions.Describe("Browser", newVersion with { IsTold = true }, usual, null) is null && AppVersions.Describe("Browser", oldVersion, usual, null) is null);
+string versionsPath = Path.Combine(checksRoot, "app-versions.json");
+string ownFile = Environment.ProcessPath!;
+new AppVersions(versionsPath).Update(new Dictionary<string, IReadOnlyList<string>> { ["Checks"] = [ownFile, ownFile], ["Gone"] = [Path.Combine(checksRoot, "none.exe")] }, changeNow);
+var versionsAgain = new AppVersions(versionsPath);
+IReadOnlyDictionary<string, AppVersion> readVersions = versionsAgain.Update(new Dictionary<string, IReadOnlyList<string>>(), changeNow);
+Expect("app versions: kept over a restart, none for a file that is gone", readVersions.Count == 1 && readVersions["checks"].File.Equals(Path.GetFileName(ownFile), StringComparison.OrdinalIgnoreCase));
+
+// What to do: the largest gains first, each app once.
+UsageSlice[] tipWeek = [.. Enumerable.Range(1, 5).Select(day => DayHour(day, 10, 80, ("Browser", 20), ("Mail", 1), ("Work", 20))), .. Enumerable.Range(1, 5).Select(day => DayHour(day - 0.2, 5, 0, ("Chat", 20)) with { Away = true, Brightness = null })];
+var advice = SavingTips.FromUse(tipWeek, changeNow, DrainModel.Empty, ["Browser"], new HashSet<string> { "Work" });
+IReadOnlyList<SavingTip> best = SavingTips.Best([new(SavingTipKind.Sleep, "s", "s"), .. advice.Tips, null]);
+Expect($"tips: {string.Join("; ", best.Select(tip => $"{tip.Title} {tip.GainText}"))}", advice.Days == 5 && advice.OnBattery == TimeSpan.FromHours(10) && best[0] is { Kind: SavingTipKind.CloseWhenAway, App: "Chat" } && best[0].GainText.StartsWith("saves ") &&
+    best.Any(tip => tip is { Kind: SavingTipKind.Brightness, Value: 60 }) && best.All(tip => tip.App is not ("Browser" or "Work")));
+Expect("tips: an app that is not slowed yet, and nothing with little time on battery", SavingTips.FromUse(tipWeek, changeNow, DrainModel.Empty, [], new HashSet<string>()).Tips.Count(tip => tip.Kind == SavingTipKind.SlowOnBattery) == 2 && SavingTips.FromUse(tipWeek[..1].Select(slice => slice with { Seconds = 1800 }).ToArray(), changeNow, DrainModel.Empty, [], new HashSet<string>()).Tips.Count == 0);
+StartupApp Starter(string name, bool isOn = true, bool isForEveryone = false) => new(name, "", "Registry", isForEveryone, isOn, "Run", name);
+Expect("tips: the heaviest startup app that can be turned off", SavingTips.FromStartup(new Dictionary<StartupApp, StartupCost> { [Starter("All", isForEveryone: true)] = new("", 90, 0), [Starter("Off", isOn: false)] = new("", 80, 0), [Starter("Heavy")] = new("", 45, 0), [Starter("Light")] = new("", 25, 0) })?.App == "Heavy" && SavingTips.FromStartup(new Dictionary<StartupApp, StartupCost> { [Starter("Light")] = new("", 5, 0) }) is null);
+
+// Alerts: quiet apps, and what waited for the end of a film.
+UsageSlice[] busyMinutes = Enumerable.Range(0, 11).Select(i => new UsageSlice(changeNow.AddMinutes(i - 11), 60, true, 80, 0, 0.1, new() { ["Calc"] = 50 * 60, ["Tool"] = 30 * 60 })).ToArray();
+Expect("quiet app: the next one is named instead", AppDrainAlertRules.Check(busyMinutes, changeNow, 20, DrainModel.Empty)?.Name == "Calc" && AppDrainAlertRules.Check(busyMinutes, changeNow, 20, DrainModel.Empty, new HashSet<string> { "Calc" })?.Name == "Tool");
+Alert Held(string title) => new(title, "text", TimeSpan.FromSeconds(1), []);
+var showAll = new AlertButton("Show", "", () => { });
+Alert one = Held("One"), both = Alert.Combine([(new DateTime(2026, 12, 31, 20, 5, 0), one), (new DateTime(2026, 12, 31, 21, 7, 0), Held("Two"))], showAll);
+Expect("held alerts: one stays as it is, more become a list", Alert.Combine([(DateTime.Now, one)], showAll) == one && both.Message == $"20:05  One{Environment.NewLine}21:07  Two" && both.Buttons.Count == 1);
+
+// Settings for another PC.
+var oldPc = new SettingsService(Path.Combine(checksRoot, "here", "settings.json"));
+oldPc.Load();
+bool wasNew = oldPc.IsNew;
+oldPc.Current.MemoryAlertPercent = 77;
+oldPc.Current.EncryptedBiosSetupPassword = "secret-value";
+oldPc.Current.UseBiosSetupPassword = true;
+oldPc.Current.CctkPath = "C:\\own-path.exe";
+oldPc.Current.EnableHwinfoPersonalRecoveryScript = true;
+oldPc.Current.HwinfoPersonalRecoveryScriptPath = "C:\\own-script.ps1";
+oldPc.Current.DashboardPlace = new WindowPlace(1, 2, 3, 4, false);
+oldPc.Current.FullChargeBy = DateTimeOffset.Now;
+oldPc.Current.AppRules = [new AppRule("App", IsQuiet: true, Budget: 10, SlowsOverBudget: true, HasNoDimmer: true)];
+oldPc.Save(oldPc.Current);
+string exportPath = Path.Combine(checksRoot, "export.json");
+oldPc.Export(exportPath);
+string exported = File.ReadAllText(exportPath);
+var newPc = new SettingsService(Path.Combine(checksRoot, "there", "settings.json"));
+newPc.Load();
+newPc.Current.EncryptedBiosSetupPassword = "other-secret";
+newPc.Current.DashboardPlace = new WindowPlace(9, 9, 9, 9, false);
+AppSettings loaded = newPc.Import(exportPath);
+Expect("settings file: takes the choices along", loaded.MemoryAlertPercent == 77 && loaded.AppRules is [{ App: "App", IsQuiet: true, Budget: 10, SlowsOverBudget: true, HasNoDimmer: true }]);
+Expect("settings file: no password, paths, script or window places of the other PC", !exported.Contains("secret-value") && !exported.Contains("own-") && loaded is { EncryptedBiosSetupPassword: "other-secret", UseBiosSetupPassword: false, EnableHwinfoPersonalRecoveryScript: false, HwinfoPersonalRecoveryScriptPath: "", DashboardPlace.Left: 9 } && oldPc.Current.EncryptedBiosSetupPassword == "secret-value");
+Expect("settings file: a waiting full charge stays on its PC", loaded.FullChargeBy is null && !exported.Contains("fullChargeBy\": \"2", StringComparison.OrdinalIgnoreCase));
+// Also when somebody writes the script into the file.
+File.WriteAllText(exportPath, exported.Replace("\"hwinfoPersonalRecoveryScriptPath\": \"\"", "\"hwinfoPersonalRecoveryScriptPath\": \"C:\\\\evil.ps1\"").Replace("\"enableHwinfoPersonalRecoveryScript\": false", "\"enableHwinfoPersonalRecoveryScript\": true"));
+Expect("settings file: cannot bring a script to run", File.ReadAllText(exportPath).Contains("evil") && newPc.Import(exportPath) is { EnableHwinfoPersonalRecoveryScript: false, HwinfoPersonalRecoveryScriptPath: "" });
+bool Refuses(string text)
+{
+    File.WriteAllText(exportPath, text);
+    try { newPc.Import(exportPath); return false; }
+    catch (System.Text.Json.JsonException) { return true; }
+}
+
+Expect("settings file: other files are refused", Refuses("{}") && Refuses("[1]") && Refuses("no json"));
+Expect("settings: new only until they are saved", wasNew && new SettingsService(oldPc.SettingsPath) is { } hereAgain && hereAgain.Load().MemoryAlertPercent == 77 && !hereAgain.IsNew);
+
 // Make it last until a time: 40 Wh of 60, of which 3 stay, so 37 can be used.
 var planCosts = new Dictionary<string, AppCost> { ["Mail"] = new(1, TimeSpan.Zero), ["Browser"] = new(3, TimeSpan.Zero), ["Tiny"] = new(0.1, TimeSpan.Zero), ["System"] = new(9, TimeSpan.Zero) };
 BatteryPlan? Plan(double hours, double watts, double? light = 80) => BatteryPlan.Create(minute0, minute0.AddHours(hours), 60, 40, watts, light, 0.05, planCosts);
@@ -578,6 +650,45 @@ Expect("past alerts: none yet", alertLog.NewestFirst.Count == 0);
 for (int i = 0; i < 250; i++) alertLog.Add(new PastAlert(minute0.AddMinutes(i), "Title", $"alert {i}"));
 IReadOnlyList<PastAlert> pastAlerts = new AlertLog(alertsPath).NewestFirst;
 Expect("past alerts: the last 100 are there after a restart, newest first", pastAlerts.Count == 100 && pastAlerts[0].Text == "alert 249" && pastAlerts[^1].Text == "alert 150" && File.ReadAllLines(alertsPath).Length <= 250);
+
+Expect("graph marks: their own list can be longer", LogWith(120, 110) == 110);
+int LogWith(int added, int kept)
+{
+    string path = Path.Combine(checksRoot, "events.jsonl");
+    var log = new AlertLog(path, kept);
+    for (int i = 0; i < added; i++) log.Add(new PastAlert(minute0, "", $"event {i}"));
+    return new AlertLog(path, kept).NewestFirst.Count;
+}
+
+IReadOnlyList<(double X, GraphEvent[] Events)> marks = PowerTray.Controls.UsageDetailGraphControl.GroupEvents(new[] { 50.0, 10, 15, 21, 24 }.Select(x => (x, new GraphEvent(minute0, $"at {x}"))));
+Expect("graph marks: those that would cover each other are one, at the first of them", marks.Select(mark => (mark.X, mark.Events.Length)).SequenceEqual([(10, 2), (21, 2), (50, 1)]) && marks[0].Events[1].Text == "at 15");
+
+// Parts of a browser: only the kind of process is read.
+Expect("browser parts: Chrome, Edge and their relatives", new (string Line, string Part)[]
+    {
+        (@"""C:\x\chrome.exe"" --profile=type=renderer https://a.example/--type", BrowserParts.Itself), (@"chrome.exe --type=renderer --lang=en", BrowserParts.Pages), (@"chrome.exe --type=renderer --extension-process --lang=en", BrowserParts.Extensions),
+        (@"chrome.exe --type=gpu-process", BrowserParts.Graphics), (@"chrome.exe --type=utility --utility-sub-type=network.mojom.NetworkService", BrowserParts.Network), (@"chrome.exe --type=utility --utility-sub-type=audio.mojom.AudioService", BrowserParts.Sound),
+        (@"chrome.exe --type=utility --utility-sub-type=storage.mojom.StorageService", BrowserParts.Helpers), (@"chrome.exe --type=crashpad-handler", BrowserParts.Helpers)
+    }.All(item => BrowserParts.Parse("chrome", item.Line) == item.Part) && BrowserParts.IsBrowser("msedgewebview2") && !BrowserParts.IsBrowser("notepad"));
+Expect("browser parts: Firefox", BrowserParts.Parse("firefox", "firefox.exe") == BrowserParts.Itself && BrowserParts.Parse("Firefox", "firefox.exe -contentproc -isForBrowser 5 tab ") == BrowserParts.Pages &&
+    BrowserParts.Parse("firefox", "firefox.exe -contentproc 7 gpu") == BrowserParts.Graphics && BrowserParts.Parse("firefox", "firefox.exe -contentproc 8 utility") == BrowserParts.Helpers);
+UsageSlice Browsing(int minute, double pages, double extensions, double other) => new(minute0.AddMinutes(minute), 60, true, pages + extensions + other, 0, 0.2, new() { ["Browser"] = (pages + extensions) * 60, ["Tool"] = other * 60 },
+    PartCpuSeconds: new() { [BrowserParts.KeyOf("Browser", BrowserParts.Pages)] = pages * 60, [BrowserParts.KeyOf("Browser", BrowserParts.Extensions)] = extensions * 60 });
+UsageSlice browsed = AppUsageHistoryService.Merge(Browsing(0, 10, 0, 5), Browsing(1, 10, 20, 5));
+Expect("browser parts: joined minutes add them up, and minutes from before have none", browsed.PartCpuSeconds![BrowserParts.KeyOf("Browser", BrowserParts.Extensions)] == 1200 && browsed.PartCpuSeconds[BrowserParts.KeyOf("Browser", BrowserParts.Pages)] == 1200 &&
+    AppUsageHistoryService.Merge(browsed with { PartCpuSeconds = null }, browsed).PartCpuSeconds!.Count == 2);
+IReadOnlyList<BrowserPart> browserUse = BrowserParts.Use([browsed], "browser", minute0, minute0.AddMinutes(2), steady);
+AppUsageRow browserRow = AppUsageHistoryService.BuildTable([browsed], minute0, minute0.AddMinutes(2), batteryOnly: false, steady, AppColumn.Cpu).Apps.Single(app => app.Name == "Browser");
+Expect("browser parts: their watts are those of the browser", browserUse.Count == 2 && browserUse.All(part => Math.Abs(part.CpuPercent - 10) < 0.01 && part.Watts > 0) && Math.Abs(browserUse.Sum(part => part.Watts) / 30 - browserRow.WattHours) < 0.001 && BrowserParts.Use([browsed], "Tool", minute0, minute0.AddMinutes(2), steady).Count == 0);
+Expect("browser parts: tells when extensions take a large part", BrowserParts.Describe(browserUse).StartsWith("Extensions take") && !BrowserParts.Describe([new("Pages", 3, 10, 0), new("Extensions", 0.1, 0.3, 0)]).StartsWith("Extensions"));
+
+// Full by a time.
+BatteryUsageBucket Charged(int quarter, int percent, bool charging = true) => new() { Start = minute0.AddMinutes(quarter * 15), BatteryPercent = percent, IsPluggedIn = true, IsCharging = charging, HasData = true };
+ChargeSpeed usualSpeed = ChargePlan.Learn([]), learnedSpeed = ChargePlan.Learn([Charged(0, 50), Charged(1, 60), Charged(2, 70), Charged(3, 79), Charged(4, 84), Charged(5, 87), Charged(6, 90), Charged(9, 90, false)]);
+Expect($"full by: learns how fast it charges, slower above 80% ({learnedSpeed.Below:N0} and {learnedSpeed.Above:N0}% an hour)", usualSpeed == new ChargeSpeed(40, 20) && Math.Abs(learnedSpeed.Below - 34) < 0.1 && Math.Abs(learnedSpeed.Above - 12) < 0.1);
+Expect("full by: a slow charger without a full charge so far is slow above 80% too", ChargePlan.Learn([Charged(0, 50), Charged(1, 53), Charged(2, 56)]) == new ChargeSpeed(12, 6));
+Expect("full by: the start leaves time for the rest, with half an hour to spare", minute0 - ChargePlan.StartFor(minute0, 80, usualSpeed) == TimeSpan.FromMinutes(90) && minute0 - ChargePlan.StartFor(minute0, 60, usualSpeed) == TimeSpan.FromMinutes(120) && minute0 - ChargePlan.StartFor(minute0, 90, usualSpeed) == TimeSpan.FromMinutes(60) && minute0 - ChargePlan.StartFor(minute0, 100, usualSpeed) == TimeSpan.FromMinutes(30));
+Expect("full by: tells to plug in the charger, and to leave the lid open", PowerTray.ViewModels.MainViewModel.DescribeFullBy(minute0, minute0.AddHours(-1), pluggedIn: false).Contains($"before {minute0:t}") && PowerTray.ViewModels.MainViewModel.DescribeFullBy(minute0, minute0, pluggedIn: false).Contains("now") && PowerTray.ViewModels.MainViewModel.DescribeFullBy(minute0, minute0.AddHours(-1), pluggedIn: true).Contains("lid open"));
 
 // A run on the graph.
 AppRun RunAt(double hoursAgo, double minutes) => new("A", changeNow.AddHours(-hoursAgo), minutes * 60, minutes * 6, 20, 0, 0);

@@ -92,6 +92,21 @@
                                FontSize="14"
                                FontWeight="SemiBold" />
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                        <Grid Width="200" Margin="0,0,12,0">
+                            <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" Height="28" MinHeight="28" Padding="8,3" FontSize="12" VerticalContentAlignment="Center" ToolTip="Ctrl+F" AutomationProperties.Name="Search the settings" />
+                            <TextBlock Text="Search" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="18,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
                         <Button Content="-"
                                 Style="{StaticResource TitleBarButtonStyle}"
                                 Click="MinimizeButton_Click" />
@@ -108,7 +123,8 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <TabControl>
+                <TextBlock x:Name="NothingFoundText" Text="No setting with these words." Foreground="{DynamicResource MutedTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                <TabControl x:Name="Tabs">
                     <TabItem Header="What to show">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,8,0">
@@ -126,6 +142,7 @@
                                 <CheckBox Content="Disk" IsChecked="{Binding ShowDiskCard}" />
                                 <CheckBox Content="Network" IsChecked="{Binding ShowNetworkCard}" />
                                 <CheckBox Content="Battery forecast on today's History graph" IsChecked="{Binding ShowBatteryForecast}" ToolTip="A dashed line: where the battery goes if you use the PC as on the last days. Only on battery." />
+                                <CheckBox Content="Marks for alerts, updates and power plan changes" IsChecked="{Binding ShowGraphMarks}" ToolTip="Small marks at the top of the graphs on the Apps and History tabs. Point at one to see what happened then." />
                                 <TextBlock Text="Live tab: processes" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Process list" IsChecked="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Battery column" IsChecked="{Binding ShowWattsColumn}" IsEnabled="{Binding ShowTopDrain}" />
@@ -191,7 +208,7 @@
                     <TabItem Header="Apps">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,8,0">
-                                <TextBlock Text="Processors and power plan" Style="{StaticResource GroupTitle}" Margin="0,0,0,8" />
+                                <TextBlock Text="Rules for one app" Style="{StaticResource GroupTitle}" Margin="0,0,0,8" />
                                 <TextBlock Text="{Binding AppRulesText}" Style="{StaticResource Note}" />
                                 <ItemsControl ItemsSource="{Binding AppRules}">
                                     <ItemsControl.ItemTemplate>
@@ -262,7 +279,10 @@
                                 <CheckBox Content="Battery loss during sleep" IsChecked="{Binding EnableSleepDrainAlert}" ToolTip="Notify when the battery lost 5% or more in an hour or more of sleep, at 0.5% per hour or faster." />
                                 <CheckBox Content="Summary when plugged in" IsChecked="{Binding EnableBatterySummary}" ToolTip="After at least 10 minutes on battery: how long it was, how much it used, and the five apps that used the most, each with a button to slow it down on battery." />
                                 <CheckBox Content="Battery lasts shorter than before" IsChecked="{Binding EnableBatteryChangeAlert}" ToolTip="At most once a week: when the last 3 days on battery used clearly more than the 11 days before, and which app or part is the likely reason." />
+                                <CheckBox Content="App got busier with an update" IsChecked="{Binding EnableAppUpdateAlert}" ToolTip="When a new version of an app uses at least half as much CPU or GPU again as the one before. Told once per version, after two hours of use." />
                                 <CheckBox Content="Weekly report" IsChecked="{Binding EnableWeeklyReport}" ToolTip="Once a week: the five apps that used the most battery, compared with the week before." />
+                                <TextBlock Text="When" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Content="Wait until a film, game or presentation is over" IsChecked="{Binding HoldAlertsInFullScreen}" ToolTip="While an app fills the whole screen, alerts wait. Low battery ones come at once." />
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>
@@ -344,7 +364,26 @@
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding Themes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Theme}" AutomationProperties.Name="Theme" />
                                     <TextBlock Text="Theme" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <TextBlock Text="Screen dimmer" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Brightness keys also dim below the minimum" IsChecked="{Binding ExtendBrightnessKeysWithDimmer}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show)." />
+                                <CheckBox Content="Dim by itself in the evening" IsChecked="{Binding EnableDimmerSchedule}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show). What you change by hand in between stays." />
+                                <DockPanel Margin="22,0,0,8" IsEnabled="{Binding EnableDimmerSchedule}">
+                                    <ComboBox DockPanel.Dock="Right" Width="90" ItemsSource="{Binding TimesOfDay}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding DimmerEveningEnd}" AutomationProperties.Name="Dimmer until" />
+                                    <TextBlock DockPanel.Dock="Right" Text="-" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Margin="7,0" />
+                                    <ComboBox DockPanel.Dock="Right" Width="90" ItemsSource="{Binding TimesOfDay}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding DimmerEveningStart}" AutomationProperties.Name="Dimmer from" />
+                                    <TextBlock Text="Dimmer from and until" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="22,0,0,8" IsEnabled="{Binding EnableDimmerSchedule}" ToolTip="In the morning the dimmer goes back to the level it had before.">
+                                    <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding DimmerEveningLevel}" AutomationProperties.Name="Dimmer in the evening, %" />
+                                    <TextBlock Text="Dimmer in the evening, %" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock Text="To keep the dimmer off for photos or films, right-click the app in a list." Style="{StaticResource Note}" />
+                                <TextBlock Text="New PC or fresh start" Style="{StaticResource GroupTitle}" />
+                                <TextBlock Text="A file with all settings except the BIOS password. It holds the names of your Wi-Fi networks if you made Wi-Fi profiles." Style="{StaticResource Note}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Save settings to a file" Command="{Binding ExportCommand}" ToolTip="The settings as they were last saved." Height="32" Padding="12,0" Margin="0,0,8,0" />
+                                    <Button Content="Load settings from a file" Command="{Binding ImportCommand}" Height="32" Padding="12,0" />
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>
@@ -362,6 +401,12 @@
                     <StackPanel Grid.Column="1"
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Right">
+                        <Button Content="Guide"
+                                Click="GuideButton_Click"
+                                ToolTip="The three steps from the first start"
+                                Width="86"
+                                Height="32"
+                                Margin="0,0,8,0" />
                         <Button Content="About"
                                 Click="AboutButton_Click"
                                 Width="86"

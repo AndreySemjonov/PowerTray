@@ -8,6 +8,8 @@ namespace PowerTray.Views;
 // A notification with buttons. It never takes the keyboard focus and closes by itself, but not under the mouse.
 public partial class AppAlertWindow : Window
 {
+    // A full-screen app, a full-screen game and a presentation.
+    private const int FullScreen = 2, Presentation = 4;
     private const int AcceptsNotifications = 5;
     private readonly DispatcherTimer _closeTimer = new();
     private readonly Action _showDashboard;
@@ -36,6 +38,8 @@ public partial class AppAlertWindow : Window
     }
 
     public static bool CanShowNow() => SHQueryUserNotificationState(out int state) != 0 || state == AcceptsNotifications;
+
+    public static bool IsFullScreen() => SHQueryUserNotificationState(out int state) == 0 && state is >= FullScreen and <= Presentation;
 
     private void Button_Click(object sender, RoutedEventArgs e)
     {

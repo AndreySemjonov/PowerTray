@@ -24,6 +24,9 @@ public sealed record AppUsageReport(IReadOnlyList<AppUsageRow> Rows, TimeSpan Du
     public IReadOnlyList<AppUsageRow> Apps { get; init; } = [];
 }
 
+// Something that happened at one moment of a graph.
+public sealed record GraphEvent(DateTimeOffset At, string Text);
+
 // Slots of the graph, first and last included.
 public sealed record GraphSelection(int First, int Last);
 

@@ -334,7 +334,7 @@ public sealed partial class MainViewModel
         IReadOnlyList<GraphBand> bands = BatteryHistory.Bands(BatteryUsage.Buckets);
         HistoryGraph = PastGraph(shown, slots, start, slot, isWeek
             ? [.. Enumerable.Range(0, DaysInWeek).Select(day => start.AddDays(day).ToString("ddd d")), ""]
-            : [.. Enumerable.Range(0, 9).Select(part => $"{part * 3:00}:00")]) with { Selection = selection, Bands = bands, Forecast = shown.Kind == BatteryCard ? forecast : [] };
+            : [.. Enumerable.Range(0, 9).Select(part => $"{part * 3:00}:00")]) with { Selection = selection, Bands = bands, Events = EventsBetween(start, start + slot * slots.Length), Forecast = shown.Kind == BatteryCard ? forecast : [] };
         HistoryLegend = bands.Where(band => band.Kind is not (GraphBandKind.Plan or GraphBandKind.Sleep)).DistinctBy(band => band.Kind).ToArray();
         HistoryFacts = (shown.Kind == BatteryCard ? DescribeBattery(use).Append(new("If used as usual", _historySelection is null ? DescribeForecast(forecast, start, slot) : "")) : DescribePast(shown.Kind, slots, slot, selection, report.Apps, AppUsageHistoryService.SlowedTime(slices, from, to)).Concat(
             shown.Kind == WattsCard ? DescribeCostliest(slices, from, to, isWeek) : [])).Where(fact => fact.Text.Length > 0).ToArray();

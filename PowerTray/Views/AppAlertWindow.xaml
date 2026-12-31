@@ -34,9 +34,9 @@
             <TextBlock x:Name="MessageText"
                        FontSize="12"
                        TextWrapping="Wrap"
-                       Margin="0,8,0,12"
+                       Margin="0,8,0,4"
                        AutomationProperties.LiveSetting="Assertive" />
-            <ItemsControl x:Name="AppList" Focusable="False" Margin="0,0,0,8">
+            <ItemsControl x:Name="AppList" Focusable="False" Margin="0,8,0,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <DockPanel Margin="0,0,0,6">
@@ -56,15 +56,15 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <ItemsControl x:Name="ButtonList" Focusable="False" HorizontalAlignment="Right">
+            <ItemsControl x:Name="ButtonList" Focusable="False" HorizontalAlignment="Left">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" />
+                        <WrapPanel />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Content="{Binding Text}" ToolTip="{Binding ToolTip}" Margin="8,0,0,0" Click="Button_Click" />
+                        <Button Content="{Binding Text}" ToolTip="{Binding ToolTip}" Margin="0,8,8,0" Click="Button_Click" />
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

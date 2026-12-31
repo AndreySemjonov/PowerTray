@@ -49,10 +49,13 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     // CPU use at the last readings, empty when it did nothing.
     public IReadOnlyList<float> Trend { get; init; } = [];
 
+    // Of a browser: what this process is for.
+    public string Part { get; init; } = string.Empty;
+
     public bool IsHardware => Name == ProcessUsageInfo.InterruptsName;
     // Windows needs its own parts.
     public bool CanEnd => Count > 0 && !IsGroup && !ProcessUsageInfo.IsSystemName(Name);
-    public string CountText => IsProcess ? $"PID {ProcessId}" : IsGroup || Count > 1 ? $"({Count})" : Count == 0 && !IsHardware ? "ended" : string.Empty;
+    public string CountText => IsProcess ? $"{(Part.Length > 0 ? $"{Part}, " : "")}PID {ProcessId}" : IsGroup || Count > 1 ? $"({Count})" : Count == 0 && !IsHardware ? "ended" : string.Empty;
     public string WattsText => Watts >= 0.05 ? $"{Watts:N1} W" : "0 W";
     public string TimeText => ExtraTime >= TimeSpan.FromMinutes(1) ? $"+{AppUsageRow.FormatMinutes(ExtraTime)}" : string.Empty;
     public string CpuText => Cpu >= 0.05 ? $"{Cpu:N1}%" : "0%";
@@ -160,7 +163,7 @@ public static class ProcessRows
                 rows.Add(app);
                 if (app.IsExpanded)
                 {
-                    rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", process.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin, Network = process.NetworkSpeed, Trend = trendOf?.Invoke([process.ProcessId]) ?? [] }),
+                    rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", process.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin, Part = process.Part, Network = process.NetworkSpeed, Trend = trendOf?.Invoke([process.ProcessId]) ?? [] }),
                         row => row, sort == ProcessColumn.Time ? ProcessColumn.Watts : sort, isAscending));
                 }
             }
@@ -168,7 +171,7 @@ public static class ProcessRows
 
         static double? NetworkOf(IEnumerable<ProcessUsageInfo> processes) => processes.Any(process => process.NetworkSpeed.HasValue) ? processes.Sum(process => process.NetworkSpeed) : null;
         bool Contains(string name) => name.Contains(filter, StringComparison.OrdinalIgnoreCase);
-        bool IsFound(ProcessUsageInfo process) => Contains(process.Name) || process.ProcessId.ToString() == filter;
+        bool IsFound(ProcessUsageInfo process) => Contains(process.Name) || Contains(process.Part) || process.ProcessId.ToString() == filter;
     }
 
     public static IEnumerable<IGrouping<string, ProcessUsageInfo>> Group(IReadOnlyList<ProcessUsageInfo> usage, bool isGrouped)

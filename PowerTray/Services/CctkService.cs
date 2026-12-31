@@ -66,6 +66,10 @@ public sealed class CctkService
             : result;
     }
 
+    // Whether the charge mode can be changed later without anybody there. Null without the helper service.
+    public async Task<CommandResult?> ReadChargeWithoutPromptAsync() =>
+        IsAdministrator() ? await ExecuteAsync(QueryArgument, requiresAdmin: false) : await TryReadViaHelperAsync(WindowsBatteryUsageIpc.PrimaryBatteryChargeReadback);
+
     public async Task<CommandResult> ShowThermalManagementAsync(bool allowElevation = false)
     {
         CommandResult? helperResult = IsAdministrator() ? null : await TryReadViaHelperAsync(WindowsBatteryUsageIpc.ThermalManagementReadback);
@@ -128,8 +132,9 @@ public sealed class CctkService
                 : await ApplyThermalProfileCoreAsync(profile, allowElevation);
         });
 
-    public Task<CommandResult> ApplyPresetAsync(BatteryPreset preset) =>
-        RunExclusiveAsync(() => ApplyPresetCoreAsync(preset));
+    // allowElevation only matters for the modes without a range.
+    public Task<CommandResult> ApplyPresetAsync(BatteryPreset preset, bool allowElevation = true) =>
+        RunExclusiveAsync(() => ApplyPresetCoreAsync(preset, allowElevation));
 
     public Task<CommandResult> ApplyCustomRangeAsync(int start, int stop, string label) =>
         RunExclusiveAsync(() => ApplyCustomPresetAsync(start, stop, label));
@@ -172,7 +177,7 @@ public sealed class CctkService
         return await ExecuteAsync(argument, requiresAdmin: true);
     }
 
-    private async Task<CommandResult> ApplyPresetCoreAsync(BatteryPreset preset)
+    private async Task<CommandResult> ApplyPresetCoreAsync(BatteryPreset preset, bool allowElevation)
     {
         AppSettings settings = _settingsService.Current;
         if (preset == BatteryPreset.Health)
@@ -199,6 +204,11 @@ public sealed class CctkService
             if (helperResult is not null)
             {
                 return helperResult;
+            }
+
+            if (!allowElevation)
+            {
+                return new CommandResult { Success = false, ExitCode = 95, Message = "The PowerTray helper service did not answer, and nobody was there to give administrator rights." };
             }
         }
 

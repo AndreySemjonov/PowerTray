@@ -126,6 +126,8 @@ public sealed class ProcessReader
         return null;
     }
 
+    public static string ReadBrowserPart(string fileName, int processId) => ReadCommandLine(processId) is { } commandLine ? BrowserParts.Parse(fileName, commandLine) : string.Empty;
+
     // Keeps the CPU time of a process readable after it has ended. Null for processes Windows protects.
     public static SafeProcessHandle? Open(int processId)
     {

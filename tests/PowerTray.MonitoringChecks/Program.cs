@@ -183,6 +183,8 @@ internal static class Program
         service.Current.AppRules = [new AppRule("App", 2, WindowsPowerMode.BestPerformance)];
         service.Current.BeforeAppPlan = new BeforeAppPlan("App", WindowsPowerMode.BestPerformance, WindowsPowerMode.Balanced, true);
         service.Current.LastWeeklyReport = DateTimeOffset.Now;
+        service.Current.FullChargeBy = DateTimeOffset.Now;
+        service.Current.DimmerLevelBeforeEvening = 10;
         service.Current.CardOrder = ["CPU", "Battery"];
         service.Current.BeforeSavingBattery = new BeforeSavingBattery(WindowsPowerMode.Balanced, 80, 40);
         service.Current.AppTestResults = [new AppTestResult("App", new DateTime(2026, 12, 30), "Without App: 3 W less.", 3)];

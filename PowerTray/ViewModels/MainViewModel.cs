@@ -176,12 +176,12 @@ public sealed partial class MainViewModel : ObservableObject
                 RefreshGraphBindingsFromSamples();
                 RefreshUsagePeriod();
                 _ = RefreshAsync();
-                RefreshWindowsListIfShown();
+                RefreshUsageViewIfShown();
                 break;
         }
     }
 
-    // The list on the Apps tab: 0 apps, 1 Windows data, 2 live score, 3 measured.
+    // The list on the Apps tab: 0 apps, 1 what to do, 2 Windows data, 3 live score, 4 measured.
     public int SelectedUsageView
     {
         get => _selectedUsageView;
@@ -190,27 +190,34 @@ public sealed partial class MainViewModel : ObservableObject
             if (value >= 0 && SetProperty(ref _selectedUsageView, value))
             {
                 OnPropertyChanged(nameof(IsAppsView));
+                OnPropertyChanged(nameof(IsTipsView));
                 OnPropertyChanged(nameof(IsWindowsView));
                 OnPropertyChanged(nameof(IsLiveView));
                 OnPropertyChanged(nameof(IsMeasuredView));
                 OnPropertyChanged(nameof(IsAppDetailsVisible));
                 OnPropertyChanged(nameof(IsUsageListVisible));
                 OnPropertyChanged(nameof(IsUsageTableVisible));
-                RefreshWindowsListIfShown();
+                RefreshUsageViewIfShown();
             }
         }
     }
 
     public bool IsAppsView => SelectedUsageView == 0;
-    public bool IsWindowsView => SelectedUsageView == 1;
-    public bool IsLiveView => SelectedUsageView == 2;
-    public bool IsMeasuredView => SelectedUsageView == 3;
+    public bool IsTipsView => SelectedUsageView == TipsView;
+    public bool IsWindowsView => SelectedUsageView == 2;
+    public bool IsLiveView => SelectedUsageView == 3;
+    public bool IsMeasuredView => SelectedUsageView == 4;
+    private const int TipsView = 1;
 
-    private void RefreshWindowsListIfShown()
+    private void RefreshUsageViewIfShown()
     {
         if (IsDashboardVisible && IsUsageDetailsVisible && IsWindowsView)
         {
             _ = RefreshWindowsBatteryUsageAsync(force: false);
+        }
+        else if (IsDashboardVisible && IsUsageDetailsVisible && IsTipsView)
+        {
+            _ = RefreshTipsAsync();
         }
     }
 
@@ -469,8 +476,14 @@ public sealed partial class MainViewModel : ObservableObject
         get => _currentWindowsPowerMode;
         private set
         {
+            bool isKnown = _currentWindowsPowerMode is not null;
             if (SetProperty(ref _currentWindowsPowerMode, value))
             {
+                if (isKnown && value is { } mode) // The first reading after the start is no change.
+                {
+                    MarkOnGraphs($"Power plan: {WindowsPowerModeService.ToDisplayName(mode)}");
+                }
+
                 OnPropertyChanged(nameof(PowerModeText));
                 OnPropertyChanged(nameof(PowerModeChipText));
                 OnPropertyChanged(nameof(PowerModeButtonToolTip));
@@ -735,6 +748,7 @@ public sealed partial class MainViewModel : ObservableObject
         SystemEvents.SessionSwitch += OnSessionSwitch;
         _foreground = new ForegroundWatch();
         _foreground.Changed += OnForegroundChanged;
+        PauseDimmerForApp();
         _ = RestoreBrightnessAfterLessonAsync();
         RefreshPowerControls();
         if (IsDellChargeModeAvailable)
@@ -743,7 +757,7 @@ public sealed partial class MainViewModel : ObservableObject
             _ = RefreshDellThermalAsync(retryOnFailure: true, allowElevation: allowStartupElevation, useCachedOnFailure: !allowStartupElevation);
         }
 
-        if (IsChargeTopUpActive)
+        if (IsChargeTopUpActive || IsFullBySet)
         {
             StartChargeTopUpWatch();
         }
@@ -761,6 +775,7 @@ public sealed partial class MainViewModel : ObservableObject
         _foreground?.Dispose();
         ScreenRefreshRate.Apply(pluggedIn: true, batteryRate: 0);
         _chargeTopUpTimer.Stop();
+        _keepAwake.Dispose();
         ConfigureTimer();
         _batteryUsageService.Flush();
         _processStatsService.Flush();
@@ -891,6 +906,7 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateRefreshRate(Battery.IsPluggedIn, force: true);
         UpdateEfficiencyMode(Battery.IsPluggedIn);
         UpdateProcessorLimits();
+        PauseDimmerForApp();
         OnPropertyChanged(nameof(SaveBatteryToolTip));
         OnPropertyChanged(nameof(IsOpenShortcutEnabled));
         OnPropertyChanged(nameof(KeepsWindowReady));
@@ -1212,22 +1228,25 @@ public sealed partial class MainViewModel : ObservableObject
                     CheckDone(snapshot.Timestamp);
                     CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckForgottenApps(battery.IsPluggedIn, snapshot.Timestamp);
+                    CheckBudgets(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckWeeklyReport(snapshot.Timestamp);
                     CheckBatteryChange(snapshot.Timestamp);
+                    _ = CheckAppVersionsAsync(snapshot.Timestamp);
                     ObserveAppTest(battery.IsPluggedIn, snapshot.Timestamp);
                     ObserveLesson(battery.IsPluggedIn, snapshot.Timestamp);
                     _ = CheckForUpdateAsync(snapshot.Timestamp);
                 }
 
                 RefreshLastUntil(snapshot.Timestamp);
+                RefreshFullBy(snapshot.Timestamp);
                 CheckSleepDrain(battery, snapshot.Timestamp);
                 NotifyChargerProblem(ChargerAlertRules.CheckPower(_samples, snapshot.Timestamp, battery.Percentage));
             }
 
             RefreshSmallWindow();
             _ = RefreshKeepsAwakeAsync();
-            RefreshWindowsListIfShown();
+            RefreshUsageViewIfShown();
             if (snapshot.ProcessStats is not null)
             {
                 _ = RefreshSystemAsync();

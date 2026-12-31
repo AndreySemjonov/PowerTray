@@ -40,7 +40,7 @@ public sealed partial class MainViewModel
 
     public string ChargeToFullOnceMenuText => IsChargeTopUpActive ? "✓ Charge to Full Once (active)" : "Charge to Full Once";
 
-    public async Task<CommandResult> ChargeToFullOnceAsync()
+    public async Task<CommandResult> ChargeToFullOnceAsync(bool allowElevation = true)
     {
         if (!IsDellChargeModeAvailable)
         {
@@ -54,7 +54,7 @@ public sealed partial class MainViewModel
         }
 
         StatusMessage = "Reading current Dell charge mode...";
-        CommandResult current = await _cctkService.ShowCurrentAsync(allowElevation: true);
+        CommandResult current = await _cctkService.ShowCurrentAsync(allowElevation);
         if (!current.Success)
         {
             return Report(false, current.Message);
@@ -75,7 +75,7 @@ public sealed partial class MainViewModel
         // Saved before the write, so a restart in the middle of the charge still switches back.
         SetChargeTopUpRestoreMode(restoreMode);
         StatusMessage = "Switching to Standard for one full charge...";
-        CommandResult result = await _cctkService.ApplyPresetAsync(BatteryPreset.Standard);
+        CommandResult result = await _cctkService.ApplyPresetAsync(BatteryPreset.Standard, allowElevation);
         if (!result.Success)
         {
             SetChargeTopUpRestoreMode(string.Empty);
@@ -114,6 +114,7 @@ public sealed partial class MainViewModel
     {
         try
         {
+            await CheckFullByAsync(status);
             await CheckChargeTopUpAsync(status);
         }
         catch (Exception ex)
@@ -217,7 +218,7 @@ public sealed partial class MainViewModel
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         DateTimeOffset start = now - SystemAlertRules.HotTime;
         AppUsageRow? busiest = AppUsageHistoryService.BuildReport(Grouped(history.GetSlices(start)), start, now, batteryOnly: false, history.DrainModel).Rows.FirstOrDefault(row => row is { IsApp: true, SharePercent: >= 20 });
-        if (SystemAlertRules.DescribeHeat(_samples, now, busiest) is not { } message)
+        if ((busiest is not null && RuleOf(busiest.Name).IsQuiet) || SystemAlertRules.DescribeHeat(_samples, now, busiest) is not { } message)
         {
             return;
         }
@@ -236,6 +237,11 @@ public sealed partial class MainViewModel
                 _appPowerPlan.UserChose();
                 await ApplyWindowsPowerModeAsync(WindowsPowerMode.Balanced, saveWifiRule: false);
             }));
+        }
+
+        if (busiest is not null)
+        {
+            buttons.Add(QuietButton(busiest.Name));
         }
 
         buttons.Add(new("Show", "Open the Apps tab with the temperature of the last 10 minutes", () => ShowUsage(UsagePeriods[0], graph: TemperatureCard), OpensDashboard: true));
@@ -280,8 +286,7 @@ public sealed partial class MainViewModel
 
     private Alert DescribeSession(AppUsageReport session)
     {
-        double? full = (Battery.BatteryHealth.FullChargeCapacityMilliWattHours ?? Battery.BatteryHealth.DesignCapacityMilliWattHours) / 1000d;
-        string part = full > 0 ? $", {session.DrainWattHours / full * 100:N0}% of a full battery" : string.Empty;
+        string part = FullWattHours > 0 ? $", {session.DrainWattHours / FullWattHours * 100:N0}% of a full battery" : string.Empty;
         return new Alert(
             "What used your battery",
             $"{AppUsageRow.FormatMinutes(session.BatteryDuration)} on battery used {session.DrainWattHours:N1} Wh{part}.",
@@ -369,6 +374,14 @@ public sealed partial class MainViewModel
         Warn("Charger", message);
     }
 
+    public bool HoldsAlertsInFullScreen => _settingsService.Current.HoldAlertsInFullScreen;
+
+    public AlertButton ShowPastAlertsButton => new("Show", "Open the alerts on the History tab", () =>
+    {
+        ShowPage(DashboardPage.History);
+        HistoryView = 4;
+    }, OpensDashboard: true);
+
     private void ShowAlert(Alert alert)
     {
         LogService.Info(alert.PlainText);
@@ -378,11 +391,7 @@ public sealed partial class MainViewModel
     }
 
     // A message that comes by itself, not as the answer to a click: it can be read again on the History tab.
-    private void Warn(string title, string message)
-    {
-        Remember(title, message);
-        Notify(message);
-    }
+    private void Warn(string title, string message, bool isUrgent = false) => ShowAlert(new Alert(title, message, TimeSpan.FromSeconds(20), [], IsUrgent: isUrgent));
 
     private void Remember(string title, string message)
     {

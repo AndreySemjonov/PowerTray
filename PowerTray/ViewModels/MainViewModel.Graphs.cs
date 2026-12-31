@@ -12,6 +12,7 @@ public sealed record TimeGraph(IReadOnlyList<double?> Values, DateTimeOffset Sta
     public IReadOnlyList<bool> Marks { get; init; } = [];
     public IReadOnlyList<UsagePeakInfo> Peaks { get; init; } = [];
     public IReadOnlyList<GraphBand> Bands { get; init; } = [];
+    public IReadOnlyList<GraphEvent> Events { get; init; } = [];
     public IReadOnlyList<double?>? Overlay { get; init; }
     public IReadOnlyList<double?> Forecast { get; init; } = [];
 }
@@ -132,6 +133,15 @@ public sealed partial class MainViewModel
             Peaks = card.Kind == BatteryCard ? [] : BuildUsagePeaks(slots, reading.ValueOf, busiest, double.MaxValue, reading.Format, reading.Unit)
         };
     }
+
+    // What can explain a change in a graph: alerts, updates, another power plan.
+    private readonly AlertLog _eventLog = new(System.IO.Path.Combine(LogService.AppDataRoot, "events.jsonl"), 500);
+
+    private void MarkOnGraphs(string text) => _eventLog.Add(new PastAlert(DateTimeOffset.Now, string.Empty, text));
+
+    private IReadOnlyList<GraphEvent> EventsBetween(DateTimeOffset start, DateTimeOffset end) => !_settingsService.Current.ShowGraphMarks ? [] :
+        _alertLog.NewestFirst.Select(alert => new GraphEvent(alert.At, $"{alert.Title}: {(alert.Text.Length > 90 ? alert.Text[..90] + "..." : alert.Text)}")).Concat(_eventLog.NewestFirst.Select(item => new GraphEvent(item.At, item.Text)))
+            .Where(item => item.At >= start && item.At < end).OrderBy(item => item.At).ToArray();
 
     // What is worth knowing about the chosen time, below the graph.
     private static IEnumerable<LiveFact> DescribePast(string kind, SensorSample?[] slots, TimeSpan slot, GraphSelection? selection, IReadOnlyList<AppUsageRow> apps, TimeSpan slowed)
