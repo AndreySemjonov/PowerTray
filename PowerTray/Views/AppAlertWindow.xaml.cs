@@ -30,8 +30,10 @@ public partial class AppAlertWindow : Window
             Left = workArea.Right - ActualWidth - 12;
             Top = workArea.Bottom - ActualHeight - 12;
         };
+        // It stays while somebody points at it, or is in it with the keyboard.
         MouseEnter += (_, _) => _closeTimer.Stop();
-        MouseLeave += (_, _) => _closeTimer.Start();
+        MouseLeave += (_, _) => _closeTimer.IsEnabled = !IsKeyboardFocusWithin;
+        IsKeyboardFocusWithinChanged += (_, _) => _closeTimer.IsEnabled = !IsKeyboardFocusWithin && !IsMouseOver;
         Closed += (_, _) => _closeTimer.Stop();
         _closeTimer.Tick += (_, _) => Close();
         _closeTimer.Start();

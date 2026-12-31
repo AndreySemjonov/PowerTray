@@ -9,6 +9,8 @@ public static class SystemAlertRules
     public const double HotCelsius = 95;
     public static readonly TimeSpan HotTime = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan FullTime = TimeSpan.FromMinutes(1);
+    // Readings come at least once a minute.
+    private static readonly TimeSpan LongestGap = TimeSpan.FromSeconds(90);
     private const double MostOfTheTime = 0.8;
 
     // What to tell when the CPU was at its limit most of the last minutes, else null.
@@ -30,7 +32,11 @@ public static class SystemAlertRules
         return limitPercent > 0 && recent.Length > 0 && recent.All(sample => sample.MemoryPercent >= limitPercent);
     }
 
-    // Empty when there are no readings of the whole time.
-    private static SensorSample[] Last(IReadOnlyList<SensorSample> samples, DateTimeOffset now, TimeSpan time) =>
-        samples.Any(sample => sample.Timestamp <= now - time * 0.9) ? samples.Where(sample => sample.Timestamp > now - time).ToArray() : [];
+    // Empty when there are no readings of the whole time, for example after a short sleep.
+    private static SensorSample[] Last(IReadOnlyList<SensorSample> samples, DateTimeOffset now, TimeSpan time)
+    {
+        SensorSample[] around = samples.Where(sample => sample.Timestamp > now - time - LongestGap && sample.Timestamp <= now).ToArray();
+        return around.Length == 0 || around[0].Timestamp > now - time * 0.9 || around.Zip(around.Skip(1), (one, next) => next.Timestamp - one.Timestamp).Any(gap => gap > LongestGap)
+            ? [] : around.Where(sample => sample.Timestamp > now - time).ToArray();
+    }
 }

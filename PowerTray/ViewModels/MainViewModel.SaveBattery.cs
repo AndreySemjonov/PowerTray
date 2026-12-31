@@ -10,7 +10,17 @@ public sealed partial class MainViewModel
     private const int SavingRefreshRate = 60;
     private const int LowestSavingBrightness = 20;
     private const int BrightnessTolerance = 2;
+    // Windows tells the brightness for the new power source, or of a screen that was off, a moment later.
+    private static readonly TimeSpan BrightnessSettles = TimeSpan.FromSeconds(3);
     private bool _isSwitchingSaveBattery;
+    private bool _isPuttingBrightnessBack;
+    // The charger or a click came while it was still switching on. The value: plugged in.
+    private bool? _stopSavingNext;
+    // Fields, so that the checks leave the real screen alone.
+    private Func<bool> _readPluggedIn;
+    private Func<double?> _readBrightness = () => ScreenBrightness.IsOff ? null : ScreenBrightness.Percent;
+    private Action<int> _setBrightness = ScreenBrightness.Set;
+    private Action<bool, int, bool> _applyRefreshRate = ScreenRefreshRate.Apply;
     // shortcut: forgotten when PowerTray restarts on battery, save it in the settings if that bothers anyone.
     private bool _saveBatteryTurnedOff;
     private ICommand? _toggleSaveBatteryCommand;
@@ -58,17 +68,30 @@ public sealed partial class MainViewModel
         }
 
         _isSwitchingSaveBattery = true;
+        _stopSavingNext = null;
         try
         {
             await _appPowerPlan.PutBackAsync(); // The user's own plan is what has to come back later.
-            int? brightness = ScreenBrightness.IsOff ? null : (int?)ScreenBrightness.Percent;
+            if (Battery.IsPluggedIn)
+            {
+                return;
+            }
+
+            int? brightness = (int?)_readBrightness();
+            if (_settingsService.Current.BrightnessToPutBack is { } waiting)
+            {
+                // Still dark from the last time: that is not what has to come back later.
+                brightness = ShouldPutBack(waiting, brightness, pluggedIn: false) == false ? brightness : waiting.Before;
+                _settingsService.Current.BrightnessToPutBack = null;
+            }
+
             int lowered = SavingBrightness(brightness ?? 0, _settingsService.Current.SaveBatteryBrightness);
             // Saved before anything changes, so it can be put back after a restart too.
             SaveBeforeSavingBattery(new BeforeSavingBattery(ReadWindowsPowerMode(pluggedIn: false), lowered < brightness ? brightness : null, lowered));
             await ApplyWindowsPowerModeAsync(WindowsPowerMode.BestPowerEfficiency, saveWifiRule: false);
             if (lowered < brightness)
             {
-                await Task.Run(() => ScreenBrightness.Set(lowered));
+                await Task.Run(() => _setBrightness(lowered));
             }
 
             UpdateRefreshRate(pluggedIn: false, force: true);
@@ -78,12 +101,63 @@ public sealed partial class MainViewModel
         {
             _isSwitchingSaveBattery = false;
         }
+
+        if (_stopSavingNext is { } pluggedIn)
+        {
+            await StopSavingBatteryAsync(pluggedIn);
+        }
+    }
+
+    // True: now. False: the user chose another one meanwhile. Null: not known yet, because the screen is off, or because Windows keeps another brightness for the charger.
+    public static bool? ShouldPutBack(BrightnessToPutBack waiting, double? now, bool pluggedIn) =>
+        now is not { } percent ? null : Math.Abs(percent - waiting.Lowered) <= BrightnessTolerance ? true : pluggedIn ? null : false;
+
+    private async Task PutBrightnessBackAsync(bool atOnce = false)
+    {
+        if (_settingsService.Current.BrightnessToPutBack is null || _isPuttingBrightnessBack)
+        {
+            return;
+        }
+
+        _isPuttingBrightnessBack = true;
+        try
+        {
+            if (!atOnce)
+            {
+                await Task.Delay(BrightnessSettles);
+            }
+
+            if (!_isSwitchingSaveBattery && _settingsService.Current.BrightnessToPutBack is { } waiting &&
+                ShouldPutBack(waiting, _readBrightness(), _readPluggedIn()) is { } putBack)
+            {
+                _settingsService.Current.BrightnessToPutBack = null;
+                _settingsService.Save(_settingsService.Current);
+                if (putBack)
+                {
+                    await Task.Run(() => _setBrightness(waiting.Before));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(ex, "Could not put the screen brightness back.");
+        }
+        finally
+        {
+            _isPuttingBrightnessBack = false;
+        }
     }
 
     // Puts back only what still is as "Save battery" left it: later changes by the user stay.
     private async Task StopSavingBatteryAsync(bool pluggedIn)
     {
-        if (_isSwitchingSaveBattery || _settingsService.Current.BeforeSavingBattery is not { } before)
+        if (_isSwitchingSaveBattery)
+        {
+            _stopSavingNext = pluggedIn;
+            return;
+        }
+
+        if (_settingsService.Current.BeforeSavingBattery is not { } before)
         {
             return;
         }
@@ -91,10 +165,11 @@ public sealed partial class MainViewModel
         _isSwitchingSaveBattery = true;
         try
         {
+            _settingsService.Current.BrightnessToPutBack = before.Brightness is { } old ? new(old, before.LoweredBrightness) : null;
             SaveBeforeSavingBattery(null);
             _slowedWhileLow.Clear();
             UpdateEfficiencyMode(pluggedIn);
-            UpdateRefreshRate(pluggedIn, force: true);
+            UpdateRefreshRate(pluggedIn, force: true, wasLowered: _settingsService.Current.SaveBatteryLowersRefreshRate);
             if (before.PowerMode is { } mode && ReadWindowsPowerMode(pluggedIn: false) == WindowsPowerMode.BestPowerEfficiency)
             {
                 if (pluggedIn)
@@ -106,11 +181,6 @@ public sealed partial class MainViewModel
                     await ApplyWindowsPowerModeAsync(mode, saveWifiRule: false);
                 }
             }
-
-            if (before.Brightness is { } brightness && ScreenBrightness.Percent is { } now && Math.Abs(now - before.LoweredBrightness) <= BrightnessTolerance)
-            {
-                await Task.Run(() => ScreenBrightness.Set(brightness));
-            }
         }
         catch (Exception ex)
         {
@@ -121,7 +191,11 @@ public sealed partial class MainViewModel
         {
             _isSwitchingSaveBattery = false;
         }
+
+        await PutBrightnessBackAsync(atOnce: !pluggedIn);
     }
+
+    private void OnScreenTurnedOn() => _timer.Dispatcher.BeginInvoke(() => _ = PutBrightnessBackAsync());
 
     private void SaveBeforeSavingBattery(BeforeSavingBattery? before)
     {

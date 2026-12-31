@@ -63,6 +63,7 @@ public sealed partial class MainViewModel
     private DateTimeOffset _networkUseAsked;
     private bool _usageAwayOnly;
     private string? _selectedUsageApp;
+    private int _usageRequest;
     private DateTimeOffset _nextWeeklyReportCheck;
     private DateTimeOffset _nextBatteryChangeCheck;
     private DateTimeOffset _nextAppVersionCheck;
@@ -199,6 +200,15 @@ public sealed partial class MainViewModel
         UpdateEfficiencyMode(Battery.IsPluggedIn);
         RefreshUsagePeriod();
     });
+
+    // For buttons in messages and tips: by the time of the click it can be on already.
+    private void SlowOnBattery(string app)
+    {
+        if (!IsSlowedOnBattery(app))
+        {
+            ToggleEfficiencyOnBatteryCommand.Execute(new AppUsageRow(app, 0, 0, TimeSpan.Zero, 0, 0, true));
+        }
+    }
 
     // The button of a row. For a remembered app it ends that; the right-click menu sets it.
     public ICommand ToggleSlowCommand => _toggleSlowCommand ??= new RelayCommand(parameter =>
@@ -578,27 +588,96 @@ public sealed partial class MainViewModel
         }
 
         _lastUsagePeriodRefresh = now;
-        TimeSpan slot = SelectedUsagePeriod.Slot;
+        UsagePeriod period = SelectedUsagePeriod;
+        TimeSpan slot = period.Slot;
         // Whole slots, so the graph moves one point at a time instead of changing shape on every refresh.
         DateTimeOffset end = new DateTimeOffset((now.UtcTicks / slot.Ticks + 1) * slot.Ticks, TimeSpan.Zero).ToLocalTime();
-        _usageStart = end - SelectedUsagePeriod.Length;
-        AppUsageHistoryService history = _processStatsService.UsageHistory;
-        bool isWeek = SelectedUsagePeriod.Length > AppUsageHistoryService.MinutesPeriod;
-        IReadOnlyList<UsageSlice> allSlices = history.GetSlices(isWeek ? _usageStart - SelectedUsagePeriod.Length : _usageStart);
-        // The peaks of the graph name the script, the lists the terminal it was started in.
-        IReadOnlyList<UsageSlice> slices = Grouped(allSlices);
+        DateTimeOffset start = end - period.Length;
+        if (_usageSelectionTime is { } time && time.End <= start)
+        {
+            _usageSelectionTime = null; // It moved out of the graph on the left.
+        }
 
-        int count = (int)(SelectedUsagePeriod.Length / slot);
-        SensorSample?[] slots = AppUsageHistoryService.BuildSlots(allSlices, _usageStart, slot, count);
+        int request = ++_usageRequest;
+        Func<UsageData> read = PrepareUsageData(start, end);
+        if (force)
+        {
+            ShowUsagePeriod(now, start, end, read());
+        }
+        else
+        {
+            _ = ShowLaterAsync();
+        }
+
+        // By itself, while the user may be scrolling or typing. A click gets its answer at once.
+        async Task ShowLaterAsync()
+        {
+            try
+            {
+                UsageData data = await Task.Run(read);
+                if (request == _usageRequest && IsUsageDetailsVisible)
+                {
+                    ShowUsagePeriod(now, start, end, data);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.FeatureError(LogFeature.CpuGpuUsage, ex, "Failed to refresh the Apps tab.");
+            }
+        }
+    }
+
+    // What takes long on the Apps tab. AllSlices: with the scripts by themselves, for the peaks of the graph.
+    private sealed record UsageData(IReadOnlyList<UsageSlice> AllSlices, SensorSample?[] Slots, AppUsageReport Report, AppUsageReport? LastWeek, double?[]? AppLine);
+
+    // Takes what was chosen now; the rest can run on any thread.
+    private Func<UsageData> PrepareUsageData(DateTimeOffset start, DateTimeOffset end)
+    {
+        AppUsageHistoryService history = _processStatsService.UsageHistory;
+        UsagePeriod period = SelectedUsagePeriod;
+        bool isWeek = period.Length > AppUsageHistoryService.MinutesPeriod, isWholePeriod = _usageSelectionTime is null;
+        bool onBatteryOnly = UsageOnBatteryOnly, awayOnly = UsageAwayOnly;
+        (DateTimeOffset from, DateTimeOffset to) = _usageSelectionTime ?? (start, end);
+        string graph = ShownUsageGraph;
+        AppColumn sort = UsageTable.Sort;
+        string? app = _selectedUsageApp;
+        IReadOnlyDictionary<string, double>? network = ReadsNetworkUse ? _networkUse ?? new Dictionary<string, double>() : null;
+        int count = (int)(period.Length / period.Slot);
+        return () =>
+        {
+            IReadOnlyList<UsageSlice> allSlices = history.GetSlices(isWeek ? start - period.Length : start);
+            // The peaks of the graph name the script, the lists the terminal it was started in.
+            IReadOnlyList<UsageSlice> slices = Grouped(allSlices);
+            if (awayOnly)
+            {
+                slices = slices.Where(slice => slice.Away).ToArray(); // For the list only: the graph above keeps all of the time.
+            }
+
+            DrainModel model = history.DrainModel;
+            return new UsageData(
+                allSlices,
+                AppUsageHistoryService.BuildSlots(allSlices, start, period.Slot, count),
+                AppUsageHistoryService.BuildTable(slices, from, to, onBatteryOnly, model, sort, network),
+                isWeek && isWholePeriod ? AppUsageHistoryService.BuildReport(slices, from - period.Length, from, onBatteryOnly, model, allApps: true) : null,
+                app is null ? null : AppLine(graph, app, GroupedFor(app, allSlices), start, period.Slot, count));
+        };
+    }
+
+    private IEnumerable<string> ShownUsageGraphs => new[] { CpuCard, TemperatureCard, MemoryCard, GpuCard, DiskCard, NetworkCard }.Where(IsCardShown).DefaultIfEmpty(CpuCard);
+    private string ShownUsageGraph => ShownUsageGraphs.Contains(SelectedUsageGraph) ? SelectedUsageGraph : ShownUsageGraphs.MinBy(kind => Array.IndexOf(CardOrder, kind))!;
+    // Windows counts the network without telling whether the charger was in or the screen on.
+    private bool ReadsNetworkUse => ShownUsageGraph == NetworkCard && !UsageOnBatteryOnly && !UsageAwayOnly;
+
+    private void ShowUsagePeriod(DateTimeOffset now, DateTimeOffset start, DateTimeOffset end, UsageData data)
+    {
+        TimeSpan slot = SelectedUsagePeriod.Slot;
+        _usageStart = start;
+        bool isWeek = SelectedUsagePeriod.Length > AppUsageHistoryService.MinutesPeriod;
+        (IReadOnlyList<UsageSlice> allSlices, SensorSample?[] slots, AppUsageReport report, AppUsageReport? lastWeek, double?[]? appLine) = data;
         IReadOnlyList<string> timeLabels = SelectedUsagePeriod.Length <= AppUsageHistoryService.RecentPeriod
             ? ["10m", "8m", "6m", "4m", "2m", "Now"]
             : isWeek ? [.. Enumerable.Range(0, 7).Select(i => _usageStart.AddDays(i).ToString("ddd")), "Now"]
             : [.. Enumerable.Range(0, 5).Select(i => (_usageStart + SelectedUsagePeriod.Length * (i / 5d)).ToString("HH:mm")), "Now"];
-
-        if (_usageSelectionTime is { } time && time.End <= _usageStart)
-        {
-            _usageSelectionTime = null; // It moved out of the graph on the left.
-        }
 
         GraphSelection? selection = _usageSelectionTime is { } selected
             ? new GraphSelection(
@@ -607,20 +686,8 @@ public sealed partial class MainViewModel
             : null;
 
         (DateTimeOffset from, DateTimeOffset to) = _usageSelectionTime ?? (_usageStart, end);
-        string[] kinds = new[] { CpuCard, TemperatureCard, MemoryCard, GpuCard, DiskCard, NetworkCard }.Where(IsCardShown).DefaultIfEmpty(CpuCard).ToArray();
-        UpdateItems(UsageCards, InOrder(kinds.Select(kind => PastCard(kind, slots, _usageStart, slot, selection))));
+        UpdateItems(UsageCards, InOrder(ShownUsageGraphs.Select(kind => PastCard(kind, slots, _usageStart, slot, selection))));
         LiveCard card = SelectedUsageCard!.Row;
-        if (UsageAwayOnly)
-        {
-            slices = slices.Where(slice => slice.Away).ToArray(); // For the list only: the graph above keeps all of the time.
-        }
-
-        // Windows counts the network without telling whether the charger was in or the screen on.
-        bool readsNetwork = card.Kind == NetworkCard && !UsageOnBatteryOnly && !UsageAwayOnly;
-        AppUsageReport report = AppUsageHistoryService.BuildTable(slices, from, to, UsageOnBatteryOnly, history.DrainModel, UsageTable.Sort, readsNetwork ? _networkUse ?? new Dictionary<string, double>() : null);
-        AppUsageReport? lastWeek = isWeek && _usageSelectionTime is null
-            ? AppUsageHistoryService.BuildReport(slices, from - SelectedUsagePeriod.Length, from, UsageOnBatteryOnly, history.DrainModel, allApps: true)
-            : null;
         IReadOnlyDictionary<string, AppCost> costs = GetAppCosts(now, GroupsScripts);
         KeyValuePair<string, AppCost> best = costs.Where(app => !ProcessUsageInfo.IsSystemName(app.Key)).DefaultIfEmpty().MaxBy(app => app.Value.Time);
         UsageExtraTimeText = best.Value.Time < MinExtraTime ? string.Empty
@@ -636,7 +703,7 @@ public sealed partial class MainViewModel
                 ? lastWeek.Rows.FirstOrDefault(old => old.Name.Equals(row.Name, StringComparison.OrdinalIgnoreCase)) ?? new AppUsageRow(row.Name, 0, 0, TimeSpan.Zero, 0, 0, true)
                 : null
         }).ToArray());
-        if (readsNetwork)
+        if (ReadsNetworkUse)
         {
             _ = ReadNetworkUseAsync(from, to < now ? to : now);
         }
@@ -645,7 +712,7 @@ public sealed partial class MainViewModel
         {
             Selection = selection,
             Events = EventsBetween(_usageStart, end),
-            Overlay = _selectedUsageApp is { } app ? AppLine(card.Kind, app, GroupedFor(app, allSlices), _usageStart, slot, count) : null
+            Overlay = appLine
         };
         UsageLineText = UsageGraph.Overlay is null ? string.Empty : _selectedUsageApp!;
         UsageFacts = DescribePast(card.Kind, slots, slot, selection, report.Apps, AppUsageHistoryService.SlowedTime(allSlices, from, to)).Where(fact => fact.Text.Length > 0).ToArray();

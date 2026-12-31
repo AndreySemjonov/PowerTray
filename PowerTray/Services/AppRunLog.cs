@@ -25,9 +25,11 @@ public sealed class AppRunLog(string path)
     private readonly List<AppRun> _unsaved = [];
 
     // Goes through the saved minutes again for the runs that were not over yet.
-    public void Load(IEnumerable<UsageSlice> minutes, DrainModel model)
+    public void Load(IEnumerable<UsageSlice> minutes, DrainModel model, DateTimeOffset now)
     {
-        _done.AddRange(_file.Load().Where(run => run is { App.Length: > 0, Seconds: > 0 } && run.End > DateTimeOffset.Now - Kept));
+        _done.Clear();
+        _open.Clear();
+        _done.AddRange(_file.Load().Where(run => run is { App.Length: > 0, Seconds: > 0 } && run.End > now - Kept && run.Start <= now));
         foreach (UsageSlice minute in minutes)
         {
             Add(minute, model);

@@ -4,14 +4,15 @@ using PowerTray.Models;
 
 namespace PowerTray.Services;
 
-public sealed class WindowsPowerModeService
+// Not sealed: the checks put another one in its place.
+public class WindowsPowerModeService
 {
     private static readonly Guid BestPowerEfficiencyGuid = Guid.Parse("961cc777-2547-4f9d-8174-7d86181b8a7a");
     private static readonly Guid BalancedGuid = Guid.Empty;
     private static readonly Guid BestPerformanceGuid = Guid.Parse("ded574b5-45a0-4f42-8737-46345c09c238");
     private string? _unavailableReason;
 
-    public WindowsPowerMode? GetConfiguredMode(bool pluggedIn)
+    public virtual WindowsPowerMode? GetConfiguredMode(bool pluggedIn)
     {
         if (_unavailableReason is not null)
         {
@@ -40,7 +41,7 @@ public sealed class WindowsPowerModeService
         }
     }
 
-    public string SetConfiguredMode(bool pluggedIn, WindowsPowerMode mode)
+    public virtual string SetConfiguredMode(bool pluggedIn, WindowsPowerMode mode)
     {
         if (_unavailableReason is not null)
         {

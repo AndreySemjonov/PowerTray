@@ -74,7 +74,7 @@ public sealed partial class MainViewModel
     private AlertButton ButtonFor(SavingTip tip, IReadOnlyCollection<string> slowed) => tip.Kind switch
     {
         SavingTipKind.CloseWhenAway or SavingTipKind.SlowOnBattery when !slowed.Contains(tip.App, StringComparer.OrdinalIgnoreCase) =>
-            new("Slow on battery", "Efficiency mode whenever the laptop is on battery: slower, and with less power", () => ToggleEfficiencyOnBatteryCommand.Execute(new AppUsageRow(tip.App, 0, 0, TimeSpan.Zero, 0, 0, true))),
+            new("Slow on battery", "Efficiency mode whenever the laptop is on battery: slower, and with less power", () => SlowOnBattery(tip.App)),
         SavingTipKind.CloseWhenAway => new("Show", "Open the page of this app", () => ShowUsage(UsagePeriods[^1], tip.App)),
         SavingTipKind.Brightness => new($"Set {tip.Value}%", "Windows remembers one brightness for battery and one for the charger", () => SetTipBrightness(tip.Value)),
         SavingTipKind.RefreshRate => new($"Use {tip.Value} Hz", "Your own rate comes back with the charger. Settings > Battery turns it off again.", () =>

@@ -343,6 +343,10 @@ Expect("heat alert: hot or slowed down for 3 minutes, with the app behind it", S
     && SystemAlertRules.DescribeHeat(Readings(96, null, 50), readingsEnd, null) == "96 °C for 3 minutes." && SystemAlertRules.DescribeHeat(Readings(88, true, 50), readingsEnd, null) is not null
     && SystemAlertRules.DescribeHeat(Readings(94, false, 50), readingsEnd, null) is null && SystemAlertRules.DescribeHeat(Readings(99, true, 50, minutes: 2), readingsEnd, null) is null
     && SystemAlertRules.DescribeHeat([.. Readings(99, true, 50).SkipLast(30), .. Readings(80, false, 50).TakeLast(30)], readingsEnd, null) is null);
+Expect("heat alert: none when the PC slept or read nothing in between", SystemAlertRules.DescribeHeat([.. Readings(98, true, 50).Where(reading => (readingsEnd - reading.Timestamp).TotalSeconds is < 10 or > 150)], readingsEnd, null) is null);
+var clockWatch = new ClockWatch();
+Expect("clock: sleep, small corrections and the time zone are no change, a new time is", !clockWatch.WasSet(minute0, TimeSpan.FromHours(1)) && !clockWatch.WasSet(minute0.AddHours(8), TimeSpan.FromHours(9)) && !clockWatch.WasSet(minute0.AddHours(8).AddSeconds(30), TimeSpan.FromHours(9))
+    && !clockWatch.WasSet(minute0.AddHours(9).ToOffset(TimeSpan.FromHours(5)), TimeSpan.FromHours(10)) && clockWatch.WasSet(minute0.AddYears(-6), TimeSpan.FromHours(10)) && !clockWatch.WasSet(minute0.AddYears(-6).AddHours(1), TimeSpan.FromHours(11)) && clockWatch.WasSet(minute0, TimeSpan.FromHours(11)));
 Expect("memory alert: only when it stays above the limit, and 0 turns it off", SystemAlertRules.IsMemoryFull(Readings(50, false, 93), readingsEnd, 90) && !SystemAlertRules.IsMemoryFull(Readings(50, false, 93), readingsEnd, 95) && !SystemAlertRules.IsMemoryFull(Readings(50, false, 93), readingsEnd, 0) && !SystemAlertRules.IsMemoryFull([], readingsEnd, 90));
 Expect("done message: time, CPU and battery, and only what is known", PowerTray.ViewModels.MainViewModel.DescribeDone(TimeSpan.FromMinutes(133), slowRow with { AveragePercent = 61, WattHours = 14.2 }, 71) == $"It ran 2h 13m with 61% CPU on average and used about {14.2:N1} Wh of the battery, 20% of a full one."
     && PowerTray.ViewModels.MainViewModel.DescribeDone(TimeSpan.FromSeconds(50), null, null) == "It ran 50s.");
@@ -540,7 +544,7 @@ Expect("runs: pauses, averages and the one still going on", runLog.Of("a") is [{
 runLog.Add(work[4], DrainModel.Empty);
 runLog.Save(DateTimeOffset.Now);
 var reloaded = new AppRunLog(runsPath);
-reloaded.Load(work, DrainModel.Empty);
+reloaded.Load(work, DrainModel.Empty, DateTimeOffset.Now);
 reloaded.Save(DateTimeOffset.Now);
 Expect("runs: kept over a restart, none twice", reloaded.Of("A").Count == 2 && File.ReadAllLines(runsPath).Length == 2);
 Directory.Delete(runsFolder, recursive: true);
@@ -1375,6 +1379,57 @@ try
         IReadOnlyList<BatteryDay> days = dayHistory.GetSnapshot(DateTime.Today).Days;
         Expect($"one total per day, sleep included (start {i + 1})", days.Count == 2 && days[0] is { Percent: 15, Minutes: 3 } && days[1] is { Percent: 0 } && File.ReadLines(Path.Combine(daysFolder, "battery-days.jsonl")).Count() == 1);
     }
+
+    // The clock of the PC was wrong: nothing saved may go, and readings from the future must not stop new ones.
+    string linesPath = Path.Combine(dataFolder, "lines.jsonl");
+    var numbers = new JsonLinesFile<int>(linesPath);
+    numbers.Append(Enumerable.Range(0, 1000).ToArray(), Enumerable.Range(0, 1000).ToArray());
+    numbers.Append([1000], [1000]);
+    int afterWrongClock = numbers.Load().Count;
+    numbers.Append([1001], Enumerable.Range(561, 440).ToArray());
+    Expect("history file: only the usual part of it is deleted, never nearly all at once", afterWrongClock == 1001 && numbers.Load().Count == 440);
+    string futureFolder = Path.Combine(dataFolder, "future");
+    Directory.CreateDirectory(futureFolder);
+    File.WriteAllLines(Path.Combine(futureFolder, "battery-usage-samples.jsonl"), [Sample(-60 * 24 * 400), Sample(10)]);
+    File.WriteAllLines(Path.Combine(futureFolder, "battery-days.jsonl"), [$"{{\"Date\":\"{DateTime.Today.AddDays(400):yyyy-MM-dd}\",\"WattHours\":1,\"Percent\":2,\"Minutes\":3}}"]);
+    var future = new BatteryUsageService(futureFolder);
+    future.Record(new BatteryStatus { Percentage = 50 }, null);
+    BatteryUsageSnapshot present = future.GetSnapshot(DateTime.Today);
+    future.Reload();
+    Expect("battery history: readings from the future stop nothing, and reading it again loses nothing", present.Days.All(day => day.Date <= DateOnly.FromDateTime(DateTime.Today)) && present.Buckets.Any(bucket => bucket.HasData && bucket.BatteryPercent == 50)
+        && future.GetSnapshot(DateTime.Today).Buckets.Any(bucket => bucket.HasData && bucket.BatteryPercent == 50));
+
+    // Last used 9 days ago, with the day before already added up.
+    string breakFolder = Path.Combine(dataFolder, "break");
+    Directory.CreateDirectory(breakFolder);
+    dayStart = DateTime.Today.AddDays(-9).AddHours(10);
+    File.WriteAllLines(Path.Combine(breakFolder, "battery-usage-samples.jsonl"), [Reading(0, 80, false), Reading(1, 75, false)]);
+    File.WriteAllLines(Path.Combine(breakFolder, "battery-days.jsonl"), [$"{{\"Date\":\"{DateTime.Today.AddDays(-10):yyyy-MM-dd}\",\"WattHours\":1,\"Percent\":2,\"Minutes\":3}}"]);
+    Expect("the last day before a long break gets its total", new BatteryUsageService(breakFolder).GetSnapshot(DateTime.Today).Days is [_, { Percent: 5 } lastDay, _] && lastDay.Date == DateOnly.FromDateTime(dayStart));
+
+    DateTime changeDay = Enumerable.Range(0, 365).Select(day => DateTime.Today.AddDays(-day)).FirstOrDefault(day => new DateTimeOffset(day).Offset != new DateTimeOffset(day.AddDays(1)).Offset, DateTime.Today);
+    IReadOnlyList<BatteryUsageBucket> changeBuckets = new BatteryUsageService(breakFolder).GetSnapshot(changeDay).Buckets;
+    Expect($"the day the clock changes has all its hours ({changeBuckets.Count} quarters)", changeBuckets[^1].End == new DateTimeOffset(changeDay.AddDays(1)) && changeBuckets.Count == (new DateTimeOffset(changeDay.AddDays(1)) - new DateTimeOffset(changeDay)).TotalMinutes / 15);
+
+    // Two programs with the same file name.
+    string[] twins = new[] { "PING.EXE", "waitfor.exe" }.Select((source, i) =>
+    {
+        string copy = Path.Combine(dataFolder, $"twin{i}", "twin.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(Path.Combine(Environment.SystemDirectory, source), copy);
+        return copy;
+    }).ToArray();
+    var twinStats = new ProcessStatsService(Path.Combine(dataFolder, "twins"));
+    var twinNames = new List<string?>();
+    foreach ((string file, string arguments) in new[] { (twins[0], "-n 20 127.0.0.1"), (twins[1], "PowerTrayCheck /T 20") })
+    {
+        using var twin = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, arguments) { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true })!;
+        twinNames.Add(twinStats.ReadName(twin.Id));
+        twin.Kill();
+        twin.WaitForExit();
+    }
+
+    Expect($"two programs with one file name are two apps ({string.Join(", ", twinNames)})", twinNames.Distinct().Count() == 2 && !twinNames.Contains("twin") && twinStats.FindName("twin") is not null && twinStats.FindFileNames(twinNames[0]!) == "twin.exe");
 
     Expect("saving again adds to the battery history, never repeats it", File.ReadAllText(samplesFile).StartsWith(firstLines) && File.ReadLines(samplesFile).Distinct().Count() == File.ReadLines(samplesFile).Count() && File.ReadLines(samplesFile).Count() is 3 or 4);
 }

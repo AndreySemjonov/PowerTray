@@ -36,6 +36,7 @@ public sealed class ProcessStatsService
     private InstanceDataCollection? _previousGpuSamples;
     private IReadOnlyDictionary<int, long>? _previousNetworkBytes;
     // File name to shown name. The window reads it while the next reading adds to it.
+    // By the whole path: two programs can have the same file name. By the file name alone for the well-known ones.
     private readonly ConcurrentDictionary<string, string> _friendlyNameCache = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _previousSample = DateTimeOffset.Now;
     private DateTimeOffset _lastEnergySave = DateTimeOffset.MinValue;
@@ -140,7 +141,7 @@ public sealed class ProcessStatsService
         }
     }
 
-    public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopMemory, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact, string EnergyImpactTitle, string EnergyImpactColumnHeader) Sample(BatteryStatus battery, double? gpuPercent, SystemReadings system = default, IReadOnlyDictionary<int, long>? networkBytes = null)
+    public (double OverallCpuPercent, IReadOnlyList<ProcessUsageInfo> TopCpu, IReadOnlyList<ProcessUsageInfo> TopGpu, IReadOnlyList<ProcessUsageInfo> EnergyImpact) Sample(BatteryStatus battery, double? gpuPercent, SystemReadings system = default, IReadOnlyDictionary<int, long>? networkBytes = null)
     {
         lock (_energySync)
         {
@@ -255,14 +256,13 @@ public sealed class ProcessStatsService
         }
 
         IReadOnlyList<ProcessUsageInfo> topCpu = usage.OrderByDescending(p => p.CpuPercent).Take(10).ToArray();
-        IReadOnlyList<ProcessUsageInfo> topMemory = usage.OrderByDescending(p => p.MemoryBytes).Take(5).ToArray();
         IReadOnlyList<ProcessUsageInfo> topGpu = usage
             .Where(p => p.GpuPercent >= 0.05)
             .OrderByDescending(p => p.GpuPercent)
             .Take(10)
             .ToArray();
         IReadOnlyList<ProcessUsageInfo> energy = BuildEnergyImpactList(usage).Take(5).ToArray();
-        return (overallCpu, topCpu, topMemory, topGpu, energy, BuildEnergyImpactTitle(now), "Score");
+        return (overallCpu, topCpu, topGpu, energy);
 
         Dictionary<int, float> ValuesOf(Func<ProcessUsageInfo, double> value, double least) => usage
             .Where(process => process.Started != default && value(process) >= least).ToDictionary(process => process.ProcessId, process => (float)value(process));
@@ -318,12 +318,16 @@ public sealed class ProcessStatsService
     public IReadOnlySet<string> RunningNames => _previousProcesses.Values.Select(process => process.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     // The name in the lists of a program file, without its ending. Null when it has not run yet.
-    public string? FindName(string fileName) => _friendlyNameCache.GetValueOrDefault(fileName);
+    public string? FindName(string fileName) => _friendlyNameCache.GetValueOrDefault(fileName) ??
+        _friendlyNameCache.FirstOrDefault(pair => FileNameOf(pair.Key).Equals(fileName, StringComparison.OrdinalIgnoreCase)).Value;
+
+    private static string FileNameOf(string cached) => cached.Contains('\\') ? NormalizeProcessName(Path.GetFileName(cached)) : cached;
 
     // The program files seen so far behind a name in the lists, also when they do not run any more.
     public string FindFileNames(string name) => string.Join(", ", _friendlyNameCache
         .Where(pair => pair.Value.Equals(name, StringComparison.OrdinalIgnoreCase))
-        .Select(pair => $"{pair.Key}.exe")
+        .Select(pair => $"{FileNameOf(pair.Key)}.exe")
+        .Distinct(StringComparer.OrdinalIgnoreCase)
         .Order(StringComparer.OrdinalIgnoreCase));
 
     public string? FindName(int processId) => _previousProcesses.TryGetValue(processId, out ProcessCpuSnapshot process) ? process.Name : null;
@@ -611,20 +615,6 @@ public sealed class ProcessStatsService
         }
     }
 
-    private string BuildEnergyImpactTitle(DateTimeOffset now)
-    {
-        if (!_energyState.IsActive || _energyState.SessionStart == default)
-        {
-            return "Resource Impact";
-        }
-
-        TimeSpan age = now - _energyState.SessionStart;
-        string ageText = age.TotalHours >= 1
-            ? $"{(int)age.TotalHours}h {age.Minutes}m"
-            : $"{Math.Max(1, age.Minutes)}m";
-        return $"Resource Impact ({ageText})";
-    }
-
     // Once per process, while the ones that started it are still known. Windows lists parents before their children.
     private ProcessCpuSnapshot Identify(RawProcess process, Dictionary<int, ProcessCpuSnapshot> current)
     {
@@ -669,14 +659,11 @@ public sealed class ProcessStatsService
             return _friendlyNameCache[rawName] = friendlyName;
         }
 
-        if (TryGetVersionName(processId) is not { } versionName)
-        {
-            // Not remembered: a process that just ended has no name, but the next one with this file name does.
-            return rawName;
-        }
-
-        _friendlyNameCache[rawName] = versionName;
-        return versionName;
+        // Not remembered: a process that just ended has no name, but the next one with this file name does.
+        return ProcessReader.ReadImagePath(processId) is not { } path ? rawName
+            : _friendlyNameCache.TryGetValue(path, out cached) ? cached
+            : ReadVersionName(path) is { } versionName ? _friendlyNameCache[path] = versionName
+            : rawName;
     }
 
     private static bool TryGetKnownProcessName(string rawName, out string friendlyName)
@@ -685,15 +672,10 @@ public sealed class ProcessStatsService
         return KnownProcessNames.ByName.TryGetValue(normalized, out friendlyName!);
     }
 
-    private static string? TryGetVersionName(int processId)
+    private static string? ReadVersionName(string path)
     {
         try
         {
-            if (ProcessReader.ReadImagePath(processId) is not { } path)
-            {
-                return null;
-            }
-
             FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(path);
             // Every program that comes with Windows has the same product name, so only its description tells them apart.
             string? candidate = versionInfo.ProductName == ProcessUsageInfo.WindowsProductName

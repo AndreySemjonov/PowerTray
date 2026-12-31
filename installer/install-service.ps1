@@ -20,6 +20,11 @@ if (-not (Test-IsAdministrator)) {
     throw "Administrator access is required to install the PowerTray helper service."
 }
 
+# The service runs with all rights: in another folder any user could replace its files.
+if (-not [IO.Path]::GetFullPath($InstallDir).StartsWith("$env:ProgramFiles\", [StringComparison]::OrdinalIgnoreCase)) {
+    throw "The helper service can only be installed from $env:ProgramFiles."
+}
+
 if (-not (Test-Path $dotnet)) {
     throw ".NET runtime host was not found at $dotnet."
 }

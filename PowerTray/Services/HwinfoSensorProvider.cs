@@ -7,7 +7,7 @@ using PowerTray.Models;
 
 namespace PowerTray.Services;
 
-public sealed class HwinfoSensorProvider : ISensorProvider
+public sealed class HwinfoSensorProvider
 {
     private const string MappingName = @"Global\HWiNFO_SENS_SM2";
     private const string MutexName = @"Global\HWiNFO_SM2_MUTEX";
@@ -16,8 +16,6 @@ public sealed class HwinfoSensorProvider : ISensorProvider
     private long _pollTime;
     private DateTimeOffset _pollTimeChanged;
     private DateTimeOffset _nextProcessCheck;
-
-    public string Name => "HWiNFO";
 
     public SensorReadings Read()
     {

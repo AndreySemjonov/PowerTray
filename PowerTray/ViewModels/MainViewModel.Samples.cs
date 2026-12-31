@@ -63,7 +63,6 @@ public sealed partial class MainViewModel
         _averageBatteryDischargeWatts = CalculateAverageBatteryDischargeWatts(_batteryAverageSamples);
         _averageBatteryTimeRemaining = CalculateAverageBatteryTimeRemaining(Battery, _averageBatteryDischargeWatts);
         NotifyTopCardsChanged();
-        OnPropertyChanged(nameof(BatteryDrainSummaryText));
         OnPropertyChanged(nameof(BatteryDrainSummaryTopText));
         OnPropertyChanged(nameof(BatteryDrainSummaryBottomText));
         OnPropertyChanged(nameof(BatteryTimeText));
@@ -178,11 +177,6 @@ public sealed partial class MainViewModel
         }
 
         return TimeSpan.FromHours(remainingHours);
-    }
-
-    private static double? CalculateAverageBatteryDischargeWatts(IReadOnlyList<SensorSample> samples)
-    {
-        return CalculateAverageBatteryDischargeWatts(samples.Select(s => s.BatteryPowerWatts));
     }
 
     private static double? CalculateAverageBatteryDischargeWatts(IReadOnlyList<BatteryAverageSample> samples)
@@ -512,9 +506,6 @@ public sealed partial class MainViewModel
 
     private static string FormatTimeAboveDrainWatts(IReadOnlyList<double?> values, double[] seconds, double thresholdWatts) =>
         AppUsageRow.FormatDuration(TimeSpan.FromSeconds(values.Zip(seconds, (value, time) => value <= -thresholdWatts ? time : 0).Sum()));
-
-    private static string FormatTimeAbove(IEnumerable<double?> values, double threshold, TimeSpan slot) =>
-        AppUsageRow.FormatDuration(values.Count(value => value > threshold) * slot);
 
     private static string FormatSampleCount(IEnumerable<double?> values) =>
         values.Count(v => v.HasValue).ToString("N0");

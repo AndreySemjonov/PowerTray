@@ -132,11 +132,38 @@ internal static class Program
             settings.Current.WindowsThemeWifiRules.Clear();
 
             Check("saving from Settings keeps every setting", SettingsSurviveSave());
+            Check("Settings saves what was changed in it, and only that", OnlyChangesAreSaved());
+            foreach ((string name, bool passed) in SaveBatteryChecks())
+            {
+                Check(name, passed);
+            }
+
             settings.Current.ShowAppsTab = settings.Current.ShowTopDrain = settings.Current.EnableScreenDimmer = false;
             viewModel.ShowUsageDetailsCommand.Execute(null);
             viewModel.ReloadSettings();
             Check("hiding the open tab goes back to Live", !viewModel.ShowAppsTab && viewModel.IsLivePageVisible);
             settings.Current.ShowAppsTab = settings.Current.ShowTopDrain = true;
+            object? Do(string method, params object?[] arguments) => typeof(MainViewModel).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, arguments);
+            viewModel.ShowUsageDetailsCommand.Execute(null);
+            object? graph = viewModel.UsageGraph;
+            Do("RefreshUsagePeriod", false);
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while (ReferenceEquals(graph, viewModel.UsageGraph) && waited.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Thread.Sleep(10);
+            }
+
+            Check("the Apps tab refreshes by itself, away from the window's thread", graph is not null && !ReferenceEquals(graph, viewModel.UsageGraph));
+            SetField(viewModel, "_historyToday", DateTime.Today.AddDays(-1));
+            SetField(viewModel, "_historyDate", DateTime.Today.AddDays(-1));
+            Do("RefreshHistoryAsync", false);
+            bool followsToday = viewModel.HistoryDateText == "Today";
+            SetField(viewModel, "_historyToday", DateTime.Today.AddDays(-1));
+            SetField(viewModel, "_historyDate", DateTime.Today.AddDays(-3));
+            Do("RefreshHistoryAsync", false);
+            Check("after midnight Today moves on, another chosen day stays", followsToday && viewModel.HistoryDateText == DateTime.Today.AddDays(-3).ToString("ddd d MMM"));
+            SetField(viewModel, "_historyDate", DateTime.Today);
             viewModel.ShowSystemCommand.Execute(null);
             bool wasOnSystem = viewModel.IsSystemPageVisible;
             settings.Current.ShowSystemTab = false;
@@ -225,6 +252,145 @@ internal static class Program
             .Select(property => property.Name).ToArray();
         Console.WriteLine(lost.Length == 0 ? "All settings kept." : "Lost: " + string.Join(", ", lost));
         return lost.Length == 0;
+    }
+
+    // Changes every setting of the window, with another one changed elsewhere while it was open.
+    private static bool OnlyChangesAreSaved()
+    {
+        var service = new SettingsService(Path.Combine(LogService.AppDataRoot, "changed-settings.json"));
+        service.Current.EnableScreenDimmer = service.Current.ExtendBrightnessKeysWithDimmer = true;
+        var window = new SettingsViewModel(service, new StartupService());
+        AppSettings Build() => (AppSettings)typeof(SettingsViewModel).GetMethod("BuildSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [service.Current.EncryptedBiosSetupPassword])!;
+        service.Current.ShowSystemTab = !service.Current.ShowSystemTab;
+        service.Current.DashboardWindowBehavior = DashboardWindowBehavior.StayOnTop;
+        service.Current.EfficiencyModeAppsOnBattery.Add("Added elsewhere");
+        AppSettings untouched = Build();
+        bool keepsOthers = untouched.ShowSystemTab == service.Current.ShowSystemTab && untouched.DashboardWindowBehavior == DashboardWindowBehavior.StayOnTop && untouched.EfficiencyModeAppsOnBattery.Contains("Added elsewhere");
+
+        var notSaved = new List<string>();
+        foreach (PropertyInfo setting in typeof(AppSettings).GetProperties())
+        {
+            // The dimmer comes first, because its keys need it.
+            if (typeof(SettingsViewModel).GetProperty(setting.Name) is not { CanWrite: true } shown || shown.PropertyType != setting.PropertyType || setting.Name == nameof(AppSettings.EnableScreenDimmer))
+            {
+                continue;
+            }
+
+            object? before = shown.GetValue(window);
+            object? changed = before switch
+            {
+                bool value => !value,
+                int value => value + 1,
+                double value => value + 1,
+                string value => value + "x",
+                Enum value => Enum.GetValues(value.GetType()).Cast<object>().First(other => !other.Equals(value)),
+                _ => null
+            };
+            if (changed is null)
+            {
+                continue;
+            }
+
+            shown.SetValue(window, changed);
+            if (!Equals(setting.GetValue(Build()), changed))
+            {
+                notSaved.Add(setting.Name);
+            }
+
+            shown.SetValue(window, before);
+        }
+
+        Console.WriteLine(notSaved.Count == 0 ? "Every change is saved." : "Not saved: " + string.Join(", ", notSaved));
+        return keepsOthers && notSaved.Count == 0;
+    }
+
+    // The whole on and off of "Save battery", with a screen and power plans that exist only here.
+    private static IEnumerable<(string, bool)> SaveBatteryChecks()
+    {
+        string folder = Path.Combine(LogService.AppDataRoot, "save-battery");
+        var service = new SettingsService(Path.Combine(folder, "settings.json"));
+        service.Current.CctkPath = Path.Combine(folder, "no-cctk.exe");
+        using var dimmer = new ScreenDimmerService(service);
+        using var themes = new WindowsThemeAutomationService(service);
+        var plans = new FakePlans();
+        var viewModel = new MainViewModel(service, new CctkService(service), new BatteryService(), new SensorService(service), new ProcessStatsService(folder), plans, new BatteryUsageService(folder), null!, dimmer, themes);
+        double? brightness = 80;
+        bool pluggedIn = false;
+        bool? lastRateReset = null;
+        SetField(viewModel, "_readBrightness", () => brightness);
+        SetField(viewModel, "_readPluggedIn", () => pluggedIn);
+        SetField(viewModel, "_applyRefreshRate", (bool _, int _, bool wasLowered) => { lastRateReset = wasLowered; });
+        // What the user does while the screen is getting darker.
+        Action? meanwhile = null;
+        SetField(viewModel, "_setBrightness", (int percent) => { brightness = percent; Action? act = meanwhile; meanwhile = null; act?.Invoke(); });
+        Plug(false);
+
+        Run("StartSavingBatteryAsync");
+        yield return ("save battery: on lowers the screen and the power plan, and remembers both", viewModel.IsSavingBattery && brightness == 40 && plans.OnBattery == WindowsPowerMode.BestPowerEfficiency
+            && new SettingsService(service.SettingsPath).Load().BeforeSavingBattery is { Brightness: 80, PowerMode: WindowsPowerMode.BestPerformance });
+        Run("StopSavingBatteryAsync", false);
+        SpinWait.SpinUntil(() => lastRateReset == true, 2000);
+        yield return ("save battery: off puts the screen, its refresh rate and the power plan back", !viewModel.IsSavingBattery && brightness == 80 && plans.OnBattery == WindowsPowerMode.BestPerformance && lastRateReset == true && service.Current.BrightnessToPutBack is null);
+
+        // It is called on this thread; the answer comes when the brightness is set.
+        meanwhile = () => { Plug(true); _ = Call("StopSavingBatteryAsync", true); };
+        Run("StartSavingBatteryAsync");
+        yield return ("save battery: the charger that comes while it switches on turns it off again", !viewModel.IsSavingBattery && plans.OnBattery == WindowsPowerMode.BestPerformance);
+
+        // Windows shows the brightness for the charger, and later the one for the battery again.
+        Plug(false);
+        service.Current.BrightnessToPutBack = null;
+        brightness = 80;
+        Run("StartSavingBatteryAsync");
+        Run("StopSavingBatteryAsync", false, () => brightness = null);
+        yield return ("save battery: with the screen off the old brightness is kept", brightness is null && service.Current.BrightnessToPutBack is { Before: 80, Lowered: 40 });
+        (brightness, pluggedIn) = (100, true);
+        Run("PutBrightnessBackAsync", true);
+        yield return ("save battery: another brightness on the charger is left alone, and the old one still kept", brightness == 100 && service.Current.BrightnessToPutBack is not null);
+        (brightness, pluggedIn) = (40, false);
+        Run("StartSavingBatteryAsync");
+        yield return ("save battery: on again before it came back keeps the real brightness", service.Current.BeforeSavingBattery is { Brightness: 80, LoweredBrightness: 40 } && service.Current.BrightnessToPutBack is null);
+        Run("StopSavingBatteryAsync", false);
+        yield return ("save battery: and then it comes back", brightness == 80);
+        var darker = new BrightnessToPutBack(80, 40);
+        yield return ("save battery: a brightness the user chose on battery stays", MainViewModel.ShouldPutBack(darker, 70, pluggedIn: false) == false && MainViewModel.ShouldPutBack(darker, 41, pluggedIn: false) == true);
+        viewModel.Stop();
+
+        void Plug(bool isIn)
+        {
+            pluggedIn = isIn;
+            typeof(MainViewModel).GetProperty("Battery")!.GetSetMethod(nonPublic: true)!.Invoke(viewModel, [new BatteryStatus { Percentage = 50, IsPluggedIn = isIn }]);
+        }
+
+        Task Call(string method, params object[] arguments) => (Task)typeof(MainViewModel).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, arguments)!;
+
+        void Run(string method, object? argument = null, Action? first = null)
+        {
+            first?.Invoke();
+            Task task = argument is null ? Call(method) : Call(method, argument);
+            // The steps after an await run on this thread.
+            var frame = new DispatcherFrame();
+            task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+            if (!task.IsCompleted)
+            {
+                Dispatcher.PushFrame(frame);
+            }
+
+            task.GetAwaiter().GetResult();
+        }
+    }
+
+    private sealed class FakePlans : WindowsPowerModeService
+    {
+        public WindowsPowerMode OnBattery = WindowsPowerMode.BestPerformance, PluggedIn = WindowsPowerMode.Balanced;
+
+        public override WindowsPowerMode? GetConfiguredMode(bool pluggedIn) => pluggedIn ? PluggedIn : OnBattery;
+
+        public override string SetConfiguredMode(bool pluggedIn, WindowsPowerMode mode)
+        {
+            _ = pluggedIn ? PluggedIn = mode : OnBattery = mode;
+            return "";
+        }
     }
 
     private static bool BatteryReportIsParsed()

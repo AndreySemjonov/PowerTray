@@ -117,6 +117,7 @@ public sealed class SettingsService
         settings.BeforeAppPlan = own.BeforeAppPlan;
         settings.BeforeSavingBattery = own.BeforeSavingBattery;
         settings.BrightnessBeforeLesson = own.BrightnessBeforeLesson;
+        settings.BrightnessToPutBack = own.BrightnessToPutBack;
         settings.ChargeTopUpRestoreMode = own.ChargeTopUpRestoreMode;
         settings.FullChargeBy = own.FullChargeBy;
     }

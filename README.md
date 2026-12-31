@@ -30,7 +30,7 @@ the dashboard.
 
 ## Install
 
-Use the installer from the release page. The installer requests administrator access because it registers the optional PowerTray battery-impact helper service.
+Use the installer from the release page. The installer requests administrator access because it registers the optional PowerTray battery-impact helper service. It always installs in `C:\Program Files\PowerTray`: the helper service has all rights, and in another folder any user could replace it. When an older version is installed elsewhere, uninstall that first; settings and history stay.
 
 If the .NET 10 Desktop Runtime is missing, the installer downloads it from Microsoft (about 60 MB), checks that Microsoft signed it, and installs it. The last page before the installation says so.
 

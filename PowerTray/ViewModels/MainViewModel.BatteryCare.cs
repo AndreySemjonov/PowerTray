@@ -24,7 +24,7 @@ public sealed partial class MainViewModel
     private readonly SleepDrainWatch _sleepDrain = new();
     private readonly WindowsBatteryUsagePipeClient _powerRequestsClient = new();
     private DateTimeOffset _lastKeepsAwakeRead;
-    private bool _keepsAwakeUnavailable;
+    private TimeSpan _keepsAwakeWait;
     private string _keepsAwakeText = string.Empty;
     private bool? _refreshRatePluggedIn;
     private bool _wasOnBattery;
@@ -309,7 +309,7 @@ public sealed partial class MainViewModel
                 app.Name,
                 $"{app.WattHours:N1} Wh, about {AppUsageRow.FormatMinutes(session.BatteryDuration * (app.SharePercent / 100))} of battery time",
                 !app.CanSlow || IsSlowedOnBattery(app.Name) || !CanSlowDown(app.Name) ? null
-                    : new AlertButton("Slow on battery", "Next time on battery it runs in Efficiency mode: slower, and with less power", () => ToggleEfficiencyOnBatteryCommand.Execute(app)),
+                    : new AlertButton("Slow on battery", "Next time on battery it runs in Efficiency mode: slower, and with less power", () => SlowOnBattery(app.Name)),
                 !app.CanSlow ? "Part of Windows" : IsSlowedOnBattery(app.Name) ? "Already slowed on battery" : _processStatsService.FindProcesses(app.Name).Count == 0 ? "Closed by now" : "")).ToArray());
     }
 
@@ -325,7 +325,7 @@ public sealed partial class MainViewModel
         Warn("Battery loss during sleep", loss.Text + await Task.Run(() => SleepReport.Describe(SleepReport.Read(loss.Asleep, loss.Woke))));
 
     // Lowers the screen's refresh rate when unplugged. Only on a change, so a rate the user picks meanwhile stays.
-    private void UpdateRefreshRate(bool pluggedIn, bool force = false)
+    private void UpdateRefreshRate(bool pluggedIn, bool force = false, bool wasLowered = false)
     {
         int rate = _settingsService.Current.BatteryRefreshRate;
         bool lowerAnyway = rate <= 0 && IsSavingBattery && !pluggedIn && _settingsService.Current.SaveBatteryLowersRefreshRate;
@@ -335,7 +335,7 @@ public sealed partial class MainViewModel
         }
 
         _refreshRatePluggedIn = pluggedIn;
-        _ = Task.Run(() => ScreenRefreshRate.Apply(pluggedIn, lowerAnyway ? ScreenRefreshRate.LowerRates().FirstOrDefault(lower => lower >= SavingRefreshRate) : rate));
+        _ = Task.Run(() => _applyRefreshRate(pluggedIn, lowerAnyway ? ScreenRefreshRate.LowerRates().FirstOrDefault(lower => lower >= SavingRefreshRate) : rate, wasLowered));
     }
 
     public string KeepsAwakeText
@@ -348,7 +348,7 @@ public sealed partial class MainViewModel
     private async Task RefreshKeepsAwakeAsync()
     {
         DateTimeOffset now = DateTimeOffset.Now;
-        if (!IsBatteryUsageDetailsVisible || !IsDashboardVisible || _keepsAwakeUnavailable || (now - _lastKeepsAwakeRead).Duration() < TimeSpan.FromSeconds(30))
+        if (!IsBatteryUsageDetailsVisible || !IsDashboardVisible || (now - _lastKeepsAwakeRead).Duration() < _keepsAwakeWait)
         {
             return;
         }
@@ -360,8 +360,8 @@ public sealed partial class MainViewModel
             result = await Task.Run(PowerRequests.Run);
         }
 
-        // An older helper answers with something else; asking it again would only cost time.
-        _keepsAwakeUnavailable = result is { Success: false };
+        // An older helper answers with something else, but a new one can fail once too: ask less often, not never.
+        _keepsAwakeWait = result is { Success: false } ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(30);
         IReadOnlyList<PowerRequest> requests = PowerRequests.Parse(result?.StandardOutput ?? string.Empty);
         KeepsAwakeText = result is not { Success: true } ? "To see what keeps the PC awake, install the current PowerTray helper."
             : requests.Count == 0 ? "Nothing keeps the PC awake now."

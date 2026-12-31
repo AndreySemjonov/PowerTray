@@ -16,6 +16,9 @@ public static class ScreenBrightness
 
     private static int _started;
 
+    // On any thread. Only after somebody asked for the brightness.
+    public static event Action? TurnedOn;
+
     // Not in a static constructor: Windows may call back on another thread before registering returns, which would deadlock there.
     private static void Start()
     {
@@ -89,7 +92,12 @@ public static class ScreenBrightness
             }
             else if (id == ConsoleDisplayState)
             {
+                bool wasOff = _isOff;
                 _isOff = value == 0;
+                if (wasOff && !_isOff)
+                {
+                    TurnedOn?.Invoke();
+                }
             }
         }
 

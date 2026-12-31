@@ -4,7 +4,7 @@ using PowerTray.Models;
 namespace PowerTray.Services;
 
 // CPU use and watts come from Windows. The temperature comes from the helper service: it needs a driver that only administrators may use.
-public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
+public sealed class BuiltInSensorProvider : IDisposable
 {
     public const string StatusName = "Built-in sensors";
     private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(5);
@@ -17,8 +17,6 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
     private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? _lastTemperature;
     private int _missedAnswers;
     private string _temperatureProblem = string.Empty;
-
-    public string Name => StatusName;
 
     // Asking the helper costs more than all other readings together. While set, the last answer is good enough.
     public bool KeepsTemperature { get; set; }

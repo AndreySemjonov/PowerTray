@@ -137,6 +137,8 @@ public sealed class AppSettings
     public DateTimeOffset? FullChargeBy { get; set; }
     // Set while "Save battery" is on.
     public BeforeSavingBattery? BeforeSavingBattery { get; set; }
+    // Set when it is off again, but the brightness could not come back yet.
+    public BrightnessToPutBack? BrightnessToPutBack { get; set; }
     // Set while PowerTray learns the watts of this PC.
     public int? BrightnessBeforeLesson { get; set; }
     // The last one of each app.
@@ -200,6 +202,8 @@ public sealed record BeforeAppPlan(string App, WindowsPowerMode Plan, WindowsPow
 
 // What "Save battery" puts back. The brightness is null when it was not lowered.
 public sealed record BeforeSavingBattery(WindowsPowerMode? PowerMode, int? Brightness, int LoweredBrightness);
+
+public sealed record BrightnessToPutBack(int Before, int Lowered);
 
 public enum AppTheme
 {

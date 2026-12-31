@@ -35,11 +35,12 @@ public static class ScreenRefreshRate
     }
 
     // Lowers the rate on battery, never raises it, and goes back to the saved one otherwise. 0 leaves the screen alone.
-    public static void Apply(bool pluggedIn, int batteryRate)
+    // wasLowered: PowerTray lowered it, maybe before it was started again.
+    public static void Apply(bool pluggedIn, int batteryRate, bool wasLowered)
     {
         lock (Sync)
         {
-            if ((batteryRate <= 0 && !_isLowered) || FindBuiltInScreen() is not { } screen || Read(screen, CurrentSettings) is not { } current)
+            if ((batteryRate <= 0 && !_isLowered && !wasLowered) || FindBuiltInScreen() is not { } screen || Read(screen, CurrentSettings) is not { } current)
             {
                 return;
             }
@@ -54,9 +55,13 @@ public static class ScreenRefreshRate
                     _isLowered |= result == 0;
                     LogService.Info(result == 0 ? $"Screen lowered to {batteryRate} Hz on battery." : $"Windows refused {batteryRate} Hz for the screen ({result}).");
                 }
+                else
+                {
+                    _isLowered |= current.Frequency == batteryRate && IsBelowSaved(screen, current); // By an earlier PowerTray.
+                }
             }
             // The second check finds a rate that an earlier PowerTray lowered and could not restore.
-            else if (_isLowered || (current.Frequency == batteryRate && Read(screen, SavedSettings) is { } saved && saved.Frequency > current.Frequency))
+            else if (_isLowered || ((wasLowered || current.Frequency == batteryRate) && IsBelowSaved(screen, current)))
             {
                 int result = ChangeDisplaySettingsEx(screen, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
                 _isLowered = false;
@@ -64,6 +69,8 @@ public static class ScreenRefreshRate
             }
         }
     }
+
+    private static bool IsBelowSaved(string screen, DisplayMode current) => Read(screen, SavedSettings) is { } saved && saved.Frequency > current.Frequency;
 
     public static int? Current => FindBuiltInScreen() is { } screen ? (int?)Read(screen, CurrentSettings)?.Frequency : null;
 

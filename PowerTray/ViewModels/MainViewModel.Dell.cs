@@ -60,8 +60,6 @@ public sealed partial class MainViewModel
             : result.Message);
     }
 
-    public Task RefreshDellThermalAsync() => RefreshDellThermalAsync(retryOnFailure: false, allowElevation: true, useCachedOnFailure: false);
-
     private async Task RefreshDellThermalAsync(bool retryOnFailure, bool allowElevation, bool useCachedOnFailure)
     {
         if (!IsDellChargeModeAvailable || _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Off)

@@ -26,6 +26,8 @@ public sealed partial class MainViewModel
     private DateTimeOffset _lastHistoryRefresh;
     private object? _historyRequest;
     private (int List, DateTimeOffset From, DateTimeOffset To)? _historyListOf;
+    private DateTimeOffset _historyListAt;
+    private static readonly TimeSpan HistoryListInterval = TimeSpan.FromMinutes(5);
     private ICommand? _openHistoryDayCommand;
     private ICommand? _moveHistoryCommand;
     private ICommand? _selectHistoryRangeCommand;
@@ -90,6 +92,7 @@ public sealed partial class MainViewModel
     private DateTimeOffset HistoryEnd => new(_historyDate.AddDays(1));
     private TimeSpan HistorySlot => IsHistoryWeek ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(15);
     private bool IsHistoryToday => _historyDate == DateTime.Today;
+    private DateTime _historyToday = DateTime.Today;
     private (DateTimeOffset From, DateTimeOffset To) HistoryRange => _historySelection ?? (HistoryStart, HistoryEnd);
 
     public string HistoryDateText => IsHistoryWeek ? IsHistoryToday ? "Last 7 days" : $"{HistoryStart:d MMM} - {_historyDate:d MMM}"
@@ -268,6 +271,20 @@ public sealed partial class MainViewModel
     private async Task RefreshHistoryAsync(bool force = true)
     {
         DateTimeOffset now = DateTimeOffset.Now;
+        if (_historyToday != DateTime.Today)
+        {
+            // Midnight: who looked at today still does.
+            bool wasToday = _historyDate == _historyToday;
+            _historyToday = DateTime.Today;
+            if (wasToday)
+            {
+                (_historyDate, _historySelection) = (DateTime.Today, null);
+            }
+
+            NotifyHistoryTitle();
+            force = true;
+        }
+
         if (!IsBatteryUsageDetailsVisible || !IsDashboardVisible || (!force && (!IsHistoryToday || (now - _lastHistoryRefresh).Duration() < HistoryRefreshInterval)))
         {
             return;
@@ -295,7 +312,7 @@ public sealed partial class MainViewModel
                 }
 
                 UsageSlice[] all = history.GetSlices(start).Where(slice => slice.Start < end).ToArray();
-                int count = (int)(TimeSpan.FromDays(days) / slot);
+                int count = (int)Math.Round((end - start) / slot); // Two days a year have 23 or 25 hours.
                 double?[] levels = BatteryHistory.Levels(read.Buckets, start, slot, count);
                 SensorSample?[] built = AppUsageHistoryService.BuildSlots(all, start, slot, count)
                     .Select((sample, i) => levels[i] is not { } level ? sample : (sample ?? new SensorSample { Timestamp = start + slot * (i + 0.5) }) with { BatteryPercent = level }).ToArray();
@@ -341,8 +358,8 @@ public sealed partial class MainViewModel
         LiveCard shown = SelectedHistoryCard!.Row;
         IReadOnlyList<GraphBand> bands = BatteryHistory.Bands(BatteryUsage.Buckets);
         HistoryGraph = PastGraph(shown, slots, start, slot, isWeek
-            ? [.. Enumerable.Range(0, DaysInWeek).Select(day => start.AddDays(day).ToString("ddd d")), ""]
-            : [.. Enumerable.Range(0, 9).Select(part => $"{part * 3:00}:00")]) with { Selection = selection, Bands = bands, Events = EventsBetween(start, start + slot * slots.Length), Forecast = shown.Kind == BatteryCard ? forecast : [] };
+            ? [.. Enumerable.Range(0, DaysInWeek).Select(day => start.DateTime.AddDays(day).ToString("ddd d")), ""]
+            : [.. Enumerable.Range(0, 8).Select(part => $"{(start + slot * slots.Length * (part / 8d)).LocalDateTime:HH:mm}"), "24:00"]) with { Selection = selection, Bands = bands, Events = EventsBetween(start, start + slot * slots.Length), Forecast = shown.Kind == BatteryCard ? forecast : [] };
         HistoryLegend = bands.Where(band => band.Kind is not (GraphBandKind.Plan or GraphBandKind.Sleep)).DistinctBy(band => band.Kind).ToArray();
         HistoryFacts = (shown.Kind == BatteryCard ? DescribeBattery(use).Append(new("If used as usual", _historySelection is null ? DescribeForecast(forecast, start, slot) : "")) : DescribePast(shown.Kind, slots, slot, selection, report.Apps, AppUsageHistoryService.SlowedTime(slices, from, to)).Concat(
             shown.Kind == WattsCard ? DescribeCostliest(slices, from, to, isWeek) : [])).Where(fact => fact.Text.Length > 0).ToArray();
@@ -392,13 +409,16 @@ public sealed partial class MainViewModel
     private async Task LoadHistoryListAsync()
     {
         var wanted = (HistoryList, HistoryRange.From, HistoryRange.To);
-        if (IsHistoryApps || !IsHistoryRange || (wanted == _historyListOf && HistoryList != 4)) // A charge goes on.
+        (DateTimeOffset from, DateTimeOffset to) = HistoryRange;
+        // Today goes on, but both take too long to ask every time. A charge is quick.
+        bool isUpdate = wanted == _historyListOf;
+        if (IsHistoryApps || !IsHistoryRange || (isUpdate && HistoryList != 4 &&
+            (IsHistoryCompare || to < DateTimeOffset.Now || (DateTimeOffset.Now - _historyListAt).Duration() < HistoryListInterval)))
         {
             return;
         }
 
-        _historyListOf = wanted;
-        (DateTimeOffset from, DateTimeOffset to) = HistoryRange;
+        (_historyListOf, _historyListAt) = (wanted, DateTimeOffset.Now);
         if (IsHistoryCompare)
         {
             await CompareAsync(_compareFirst ??= HistoryRange, (from, to), () => wanted == _historyListOf);
@@ -407,8 +427,12 @@ public sealed partial class MainViewModel
 
         if (IsHistoryWindows)
         {
-            HistoryWindowsApps.Clear();
-            ShowWindowsText("Asking Windows...");
+            if (!isUpdate)
+            {
+                HistoryWindowsApps.Clear();
+                ShowWindowsText("Asking Windows...");
+            }
+
             try
             {
                 WindowsBatteryUsageSnapshot snapshot = await Task.Run(() => _windowsBatteryUsageService.GetSnapshot(from, to < DateTimeOffset.Now ? to : DateTimeOffset.Now));
@@ -436,11 +460,20 @@ public sealed partial class MainViewModel
             return;
         }
 
-        ShowSessions([], "", "Reading the sleep records of Windows...");
+        if (!isUpdate)
+        {
+            ShowSessions([], "", "Reading the sleep records of Windows...");
+        }
+
         IReadOnlyList<SleepSession> sleeps = await Task.Run(() => SleepReport.Read(to.AddDays(-SleepReport.TipDays), to));
         if (wanted == _historyListOf)
         {
             IReadOnlyList<SleepSession> shown = SleepReport.LongerThanAMoment(sleeps, from, to);
+            if (isUpdate && HistorySessions.SequenceEqual(shown))
+            {
+                return; // A new list would scroll back to the top.
+            }
+
             ShowSessions(shown, SleepReport.Tip(sleeps), shown.Count == 0 ? "Windows has no sleep of a minute or more in this time." : "");
         }
 

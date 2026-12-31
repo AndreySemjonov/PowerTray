@@ -166,6 +166,18 @@ public sealed class AppUsageHistoryService
         }
     }
 
+    // After the clock of the PC was set: what is in the files may belong to the present again, and what was recorded with the wrong time does not.
+    public void Reload()
+    {
+        lock (_sync)
+        {
+            Flush();
+            _minutes = null;
+            _recent.Clear();
+            _quarters.Clear();
+        }
+    }
+
     // One list for one time range: by CPU, or by battery energy with only the time on battery counted. Rows always add up to 100%.
     public static AppUsageReport BuildReport(IEnumerable<UsageSlice> slices, DateTimeOffset start, DateTimeOffset end, bool batteryOnly, DrainModel model, bool allApps = false)
     {
@@ -624,7 +636,7 @@ public sealed class AppUsageHistoryService
                 Array.ForEach(saved.Where(minute => minute.Brightness is not null).ToArray(), Learn);
             }
 
-            _runs.Load(_minutes, _drainModel);
+            _runs.Load(_minutes, _drainModel, now);
 
             UsageSlice[] ValidSince(IEnumerable<UsageSlice> slices, DateTimeOffset oldest) => slices
                 .Where(slice => slice is { Seconds: > 0, AppCpuSeconds: not null } && slice.Start > oldest && slice.Start <= now)

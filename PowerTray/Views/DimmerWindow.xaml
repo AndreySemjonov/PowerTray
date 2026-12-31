@@ -91,6 +91,7 @@
                         </Grid>
 
                         <Slider Grid.Row="1"
+                                AutomationProperties.Name="Overlay dim level"
                                 Minimum="0"
                                 Maximum="90"
                                 TickFrequency="5"

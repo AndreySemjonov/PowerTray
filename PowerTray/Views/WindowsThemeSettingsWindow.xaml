@@ -90,7 +90,8 @@
                                       ItemsSource="{Binding AutomationModes}"
                                       DisplayMemberPath="DisplayName"
                                       SelectedValuePath="Value"
-                                      SelectedValue="{Binding AutomationMode}" />
+                                      SelectedValue="{Binding AutomationMode}"
+                                      AutomationProperties.Name="Automation" />
                         </Grid>
 
                         <Grid Grid.Row="4" IsEnabled="{Binding IsWifiAutomationEnabled}">
@@ -170,35 +171,40 @@
                                           ItemsSource="{Binding ThemeModes}"
                                           DisplayMemberPath="DisplayName"
                                           SelectedValuePath="Value"
-                                          SelectedValue="{Binding NewRuleTheme}" />
+                                          SelectedValue="{Binding NewRuleTheme}"
+                                          AutomationProperties.Name="Theme for the new rule" />
                                 <ComboBox Grid.Row="2"
                                           Grid.Column="2"
                                           Margin="8,0,0,0"
                                           ItemsSource="{Binding PowerModes}"
                                           DisplayMemberPath="DisplayName"
                                           SelectedValuePath="Value"
-                                          SelectedValue="{Binding NewRulePluggedInPowerMode}" />
+                                          SelectedValue="{Binding NewRulePluggedInPowerMode}"
+                                          AutomationProperties.Name="Plugged in power for the new rule" />
                                 <ComboBox Grid.Row="2"
                                           Grid.Column="3"
                                           Margin="8,0,0,0"
                                           ItemsSource="{Binding DellThermalActions}"
                                           DisplayMemberPath="DisplayName"
                                           SelectedValuePath="Value"
-                                          SelectedValue="{Binding NewRulePluggedInDellThermalAction}" />
+                                          SelectedValue="{Binding NewRulePluggedInDellThermalAction}"
+                                          AutomationProperties.Name="Plugged in Dell thermal for the new rule" />
                                 <ComboBox Grid.Row="2"
                                           Grid.Column="4"
                                           Margin="8,0,0,0"
                                           ItemsSource="{Binding PowerModes}"
                                           DisplayMemberPath="DisplayName"
                                           SelectedValuePath="Value"
-                                          SelectedValue="{Binding NewRuleBatteryPowerMode}" />
+                                          SelectedValue="{Binding NewRuleBatteryPowerMode}"
+                                          AutomationProperties.Name="On battery power for the new rule" />
                                 <ComboBox Grid.Row="2"
                                           Grid.Column="5"
                                           Margin="8,0,0,0"
                                           ItemsSource="{Binding DellThermalActions}"
                                           DisplayMemberPath="DisplayName"
                                           SelectedValuePath="Value"
-                                          SelectedValue="{Binding NewRuleBatteryDellThermalAction}" />
+                                          SelectedValue="{Binding NewRuleBatteryDellThermalAction}"
+                                          AutomationProperties.Name="On battery Dell thermal for the new rule" />
                                 <Button Grid.Row="2"
                                         Grid.Column="6"
                                         Margin="8,0,0,0"
@@ -281,31 +287,36 @@
                                                       ItemsSource="{Binding DataContext.ThemeModes, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                       DisplayMemberPath="DisplayName"
                                                       SelectedValuePath="Value"
-                                                      SelectedValue="{Binding Theme}" />
+                                                      SelectedValue="{Binding Theme}"
+                                                      AutomationProperties.Name="Theme" />
                                             <ComboBox Grid.Column="2"
                                                       Margin="8,0,0,0"
                                                       ItemsSource="{Binding DataContext.PowerModes, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                       DisplayMemberPath="DisplayName"
                                                       SelectedValuePath="Value"
-                                                      SelectedValue="{Binding PluggedInPowerMode}" />
+                                                      SelectedValue="{Binding PluggedInPowerMode}"
+                                                      AutomationProperties.Name="Plugged in power" />
                                             <ComboBox Grid.Column="3"
                                                       Margin="8,0,0,0"
                                                       ItemsSource="{Binding DataContext.DellThermalActions, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                       DisplayMemberPath="DisplayName"
                                                       SelectedValuePath="Value"
-                                                      SelectedValue="{Binding PluggedInDellThermalAction}" />
+                                                      SelectedValue="{Binding PluggedInDellThermalAction}"
+                                                      AutomationProperties.Name="Plugged in Dell thermal" />
                                             <ComboBox Grid.Column="4"
                                                       Margin="8,0,0,0"
                                                       ItemsSource="{Binding DataContext.PowerModes, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                       DisplayMemberPath="DisplayName"
                                                       SelectedValuePath="Value"
-                                                      SelectedValue="{Binding BatteryPowerMode}" />
+                                                      SelectedValue="{Binding BatteryPowerMode}"
+                                                      AutomationProperties.Name="On battery power" />
                                             <ComboBox Grid.Column="5"
                                                       Margin="8,0,0,0"
                                                       ItemsSource="{Binding DataContext.DellThermalActions, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                       DisplayMemberPath="DisplayName"
                                                       SelectedValuePath="Value"
-                                                      SelectedValue="{Binding BatteryDellThermalAction}" />
+                                                      SelectedValue="{Binding BatteryDellThermalAction}"
+                                                      AutomationProperties.Name="On battery Dell thermal" />
                                             <Button Grid.Column="6"
                                                     Margin="8,0,0,0"
                                                     Content="Remove"

@@ -13,7 +13,6 @@ public sealed class UsagePeakInfo
     public string ValueUnit { get; init; } = "%";
 
     public string ValueText => $"{ValuePrefix}{Value.ToString(ValueFormat)}{ValueUnit}";
-    public string ProcessText => string.IsNullOrWhiteSpace(ProcessName) ? string.Empty : ProcessName;
     public string LabelText => string.IsNullOrWhiteSpace(ProcessName)
         ? ValueText
         : $"{ValueText} - {FormatCompactProcessName(ProcessName)}";

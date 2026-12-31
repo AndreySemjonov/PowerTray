@@ -77,11 +77,16 @@ public sealed class HwinfoRecoveryService
                     try
                     {
                         process.Kill(entireProcessTree: true);
-                        process.WaitForExit(5000);
+                        if (!process.WaitForExit(5000))
+                        {
+                            throw new TimeoutException("It is still running.");
+                        }
                     }
                     catch (Exception ex)
                     {
-                        LogService.Error(ex, $"Failed to stop HWiNFO process {process.Id}.");
+                        // A second copy next to it would not help, and asks for an administrator every time.
+                        LogService.Error(ex, $"HWiNFO is not restarted: process {process.Id} could not be stopped.");
+                        return;
                     }
                 }
             }

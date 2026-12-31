@@ -10,7 +10,6 @@ public sealed record BatteryDay(DateOnly Date, double WattHours, double Percent,
 public sealed class BatteryUsageService
 {
     public const int RetentionDays = 7;
-    private const int BucketsPerDay = 96;
     private const int KeptDays = 365;
     private const int FullChargePercentThreshold = 99;
     private const double ChargeInferenceMinimumPercent = 1;
@@ -110,6 +109,19 @@ public sealed class BatteryUsageService
         }
     }
 
+    // After the clock of the PC was set: what is in the files may belong to the present again, and what was recorded with the wrong time does not.
+    public void Reload()
+    {
+        lock (_sync)
+        {
+            Flush();
+            _loaded = false;
+            _daysFinishedOn = default;
+            _days.Clear();
+            _state = new BatteryUsageState();
+        }
+    }
+
     private void EnsureLoaded()
     {
         if (_loaded)
@@ -120,25 +132,28 @@ public sealed class BatteryUsageService
         _loaded = true;
         try
         {
-            _days.AddRange(_daysFile.Load().OrderBy(day => day.Date));
+            DateTimeOffset now = DateTimeOffset.Now;
+            // Days and samples from the future were recorded while the clock was wrong. They would hide everything until then.
+            _days.AddRange(_daysFile.Load().Where(day => day.Date < LocalDate(now))
+                .GroupBy(day => day.Date).Select(same => same.Last()).OrderBy(day => day.Date)); // Twice when a wrong clock ended the day too early.
             if (File.Exists(_historyPath))
             {
                 _state = JsonSerializer.Deserialize<BatteryUsageState>(File.ReadAllText(_historyPath), JsonOptions) ?? new BatteryUsageState();
             }
 
             bool fromOldFile = !_samplesFile.Exists;
-            DateTimeOffset cutoff = DateTimeOffset.Now.AddDays(-RetentionDays);
             _state.Samples = (fromOldFile ? _state.Samples : _samplesFile.Load())
-                .Where(sample => sample.Timestamp >= cutoff)
+                .Where(sample => sample.Timestamp <= now)
                 .OrderBy(sample => sample.Timestamp)
                 .ToList();
+            _lastSavedSample = _state.Samples.Count > 0 ? _state.Samples[^1].Timestamp : DateTimeOffset.MinValue;
+            FinishDays(now); // Before the samples of the last days before a long break go.
+            RemoveOldSamples(now);
             if (fromOldFile)
             {
                 // Before the next save drops them from the old file.
                 _samplesFile.Rewrite(_state.Samples);
             }
-
-            _lastSavedSample = _state.Samples.Count > 0 ? _state.Samples[^1].Timestamp : DateTimeOffset.MinValue;
         }
         catch (Exception ex)
         {
@@ -157,13 +172,12 @@ public sealed class BatteryUsageService
         }
 
         _daysFinishedOn = today;
-        // Part of the oldest day may be gone already.
-        DateOnly firstWholeDay = LocalDate(now.AddDays(-RetentionDays)).AddDays(1);
-        DateOnly next = _days.Count > 0 ? _days[^1].Date.AddDays(1) : DateOnly.MinValue;
+        // Without a day before it, part of the oldest day may be gone already.
+        DateOnly next = _days.Count > 0 ? _days[^1].Date.AddDays(1) : LocalDate(now.AddDays(-RetentionDays)).AddDays(1);
         BatteryDay[] finished = _state.Samples
             .Select(sample => LocalDate(sample.Timestamp))
             .Distinct()
-            .Where(date => date >= firstWholeDay && date >= next && date < today)
+            .Where(date => date >= next && date < today)
             .Select(SumDay)
             .ToArray();
         _days.AddRange(finished);
@@ -233,24 +247,26 @@ public sealed class BatteryUsageService
         }
 
         _recordingPaused = false;
-        DateTimeOffset cutoff = now.AddDays(-RetentionDays);
-        _state.Samples.RemoveAll(s => s.Timestamp < cutoff);
+        RemoveOldSamples(now);
     }
+
+    private void RemoveOldSamples(DateTimeOffset now) => _state.Samples.RemoveAll(sample => sample.Timestamp < now.AddDays(-RetentionDays));
 
     private IReadOnlyList<BatteryUsageBucket> BuildBuckets(DateTime selectedDate, DateTimeOffset now)
     {
         DateTime day = DateTime.SpecifyKind(selectedDate.Date, DateTimeKind.Unspecified);
-        DateTimeOffset dayStart = new(day, TimeZoneInfo.Local.GetUtcOffset(day));
-        DateTimeOffset dayEnd = dayStart.AddDays(1);
+        // The day the clock changes has 23 or 25 hours.
+        DateTimeOffset dayStart = new(day), dayEnd = new(day.AddDays(1));
+        int count = (int)Math.Round((dayEnd - dayStart) / BucketSize);
 
         BatteryUsageSample[] allSamples = _state.Samples.ToArray();
         BatteryUsageSample[] samples = allSamples
             .Where(s => s.Timestamp >= dayStart && s.Timestamp < dayEnd)
             .ToArray();
 
-        var buckets = new List<BatteryUsageBucket>(BucketsPerDay);
+        var buckets = new List<BatteryUsageBucket>(count);
         int sampleIndex = 0;
-        for (int i = 0; i < BucketsPerDay; i++)
+        for (int i = 0; i < count; i++)
         {
             DateTimeOffset bucketStart = dayStart + TimeSpan.FromTicks(BucketSize.Ticks * i);
             DateTimeOffset bucketEnd = bucketStart + BucketSize;
@@ -524,9 +540,9 @@ public sealed class BatteryUsageService
 
         DateTimeOffset fullChargeTime = samples[fullChargeIndex].Timestamp;
         TimeSpan onBattery = SumOnBatteryDuration(samples, fullChargeIndex, now);
-        string suffix = fullChargeTime.Date == now.Date
-            ? fullChargeTime.ToString("HH:mm")
-            : fullChargeTime.ToString("MMM d HH:mm");
+        string suffix = fullChargeTime.LocalDateTime.Date == now.LocalDateTime.Date
+            ? fullChargeTime.LocalDateTime.ToString("HH:mm")
+            : fullChargeTime.LocalDateTime.ToString("MMM d HH:mm");
         return $"{FormatDuration(onBattery)} on battery, from {suffix}";
     }
 
@@ -544,14 +560,14 @@ public sealed class BatteryUsageService
 
             if (!samples[i - 1].IsPluggedIn)
             {
-                ticks += Math.Min(intervalEnd.Ticks, now.Ticks) - intervalStart.Ticks;
+                ticks += ((intervalEnd < now ? intervalEnd : now) - intervalStart).Ticks;
             }
         }
 
         BatteryUsageSample? last = samples.Count > startIndex ? samples[^1] : null;
         if (last is not null && !last.IsPluggedIn && now > last.Timestamp)
         {
-            ticks += now.Ticks - last.Timestamp.Ticks;
+            ticks += (now - last.Timestamp).Ticks;
         }
 
         return TimeSpan.FromTicks(Math.Max(0, ticks));

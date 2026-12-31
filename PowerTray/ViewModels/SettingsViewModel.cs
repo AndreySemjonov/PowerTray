@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Reflection;
+using System.Text.Json;
 using System.Windows.Input;
 using Microsoft.Win32;
 using PowerTray.Models;
@@ -95,6 +97,8 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly HashSet<string> _removedEfficiencyApps = [];
     private readonly HashSet<string> _removedAppRules = [];
     private string _status = string.Empty;
+    // What this window showed when it opened or saved last.
+    private Dictionary<string, string> _asShown;
 
     public SettingsViewModel(SettingsService settingsService, StartupService startupService)
     {
@@ -221,6 +225,7 @@ public sealed class SettingsViewModel : ObservableObject
         ImportCommand = new RelayCommand(Import);
         TimesOfDay = Enumerable.Range(0, 48).Select(half => half * 30).Append(_dimmerEveningStart).Append(_dimmerEveningEnd).Distinct().Order()
             .Select(minute => new TimeOption(minute, ScreenDimmerService.TimeText(minute))).ToArray();
+        _asShown = AsText(CollectSettings(settings.EncryptedBiosSetupPassword));
     }
 
     public event EventHandler? Saved;
@@ -948,6 +953,9 @@ public sealed class SettingsViewModel : ObservableObject
 
         AppSettings settings = BuildSettings(encryptedBiosSetupPassword);
         _settingsService.Save(settings);
+        _removedEfficiencyApps.Clear();
+        _removedAppRules.Clear();
+        _asShown = AsText(CollectSettings(encryptedBiosSetupPassword));
         _startupService.SetEnabled(StartWithWindows);
         StartWithWindows = _startupService.IsEnabled();
         BiosSetupPassword = string.Empty;
@@ -958,8 +966,25 @@ public sealed class SettingsViewModel : ObservableObject
         Saved?.Invoke(this, EventArgs.Empty);
     }
 
-    // Every setting must be listed here, also those of other windows, or saving loses it.
+    // Only what was changed in this window: the rest may have been changed elsewhere while it was open, for example in the tray menu.
     private AppSettings BuildSettings(string encryptedBiosSetupPassword)
+    {
+        AppSettings settings = CollectSettings(encryptedBiosSetupPassword);
+        Dictionary<string, string> now = AsText(settings);
+        foreach (PropertyInfo property in typeof(AppSettings).GetProperties().Where(property => now[property.Name] == _asShown[property.Name]))
+        {
+            property.SetValue(settings, property.GetValue(_settingsService.Current));
+        }
+
+        settings.StartWithWindows = StartWithWindows; // Read from Windows, so the saved value can be an old one.
+        return settings;
+    }
+
+    private static Dictionary<string, string> AsText(AppSettings settings) =>
+        typeof(AppSettings).GetProperties().ToDictionary(property => property.Name, property => JsonSerializer.Serialize(property.GetValue(settings)));
+
+    // Every setting of this window must be listed here, or it is not saved.
+    private AppSettings CollectSettings(string encryptedBiosSetupPassword)
     {
         return new AppSettings
         {
@@ -1002,12 +1027,7 @@ public sealed class SettingsViewModel : ObservableObject
             GroupScripts = GroupScripts,
             ShowTrendColumn = ShowTrendColumn,
             SeparateBackground = SeparateBackground,
-            DashboardPlace = _settingsService.Current.DashboardPlace,
-            DashboardView = _settingsService.Current.DashboardView,
-            SmallWindowPlace = _settingsService.Current.SmallWindowPlace,
-            IsSmallWindowOpen = _settingsService.Current.IsSmallWindowOpen,
             ShowBatteryUsageSection = ShowBatteryUsageSection,
-            DashboardWindowBehavior = _settingsService.Current.DashboardWindowBehavior,
             Theme = Theme,
             ShowAppsTab = ShowAppsTab,
             ShowSystemTab = ShowSystemTab,
@@ -1020,16 +1040,9 @@ public sealed class SettingsViewModel : ObservableObject
             ShowBatteryForecast = ShowBatteryForecast,
             ShowGraphMarks = ShowGraphMarks,
             KeepWindowReady = KeepWindowReady,
-            CardOrder = _settingsService.Current.CardOrder,
             ShowWifiProfilesButton = ShowWifiProfilesButton,
             ShowWindowsThemeToggle = ShowWindowsThemeToggle,
-            WindowsThemeAutomationMode = _settingsService.Current.WindowsThemeAutomationMode,
-            WindowsThemeWifiRules = _settingsService.Current.WindowsThemeWifiRules,
-            LastDellThermalSetting = _settingsService.Current.LastDellThermalSetting,
             EnableScreenDimmer = EnableScreenDimmer,
-            ScreenDimmerLevel = _settingsService.Current.ScreenDimmerLevel,
-            ScreenDimmerLastLevel = _settingsService.Current.ScreenDimmerLastLevel,
-            DimmerLevelBeforeEvening = _settingsService.Current.DimmerLevelBeforeEvening,
             ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
             EnableDimmerSchedule = EnableDimmerSchedule,
             DimmerEveningStart = DimmerEveningStart,
@@ -1039,35 +1052,25 @@ public sealed class SettingsViewModel : ObservableObject
             AppDrainAlertPercent = AppDrainAlertPercent,
             ForgottenAppMinutes = ForgottenAppMinutes,
             MemoryAlertPercent = MemoryAlertPercent,
-            LearnReminderShown = _settingsService.Current.LearnReminderShown,
             EnableChargerAlert = EnableChargerAlert,
             EnableHeatAlert = EnableHeatAlert,
             EnableBatterySummary = EnableBatterySummary,
             EnableBatteryChangeAlert = EnableBatteryChangeAlert,
             EnableAppUpdateAlert = EnableAppUpdateAlert,
             EnableDeviceBatteryAlert = EnableDeviceBatteryAlert,
-            LastBatteryChange = _settingsService.Current.LastBatteryChange,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
             EnableWeeklyReport = EnableWeeklyReport,
             HoldAlertsInFullScreen = HoldAlertsInFullScreen,
-            LastWeeklyReport = _settingsService.Current.LastWeeklyReport,
             EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),
             AppRules = _settingsService.Current.AppRules.Where(rule => !_removedAppRules.Contains(rule.App)).ToList(),
-            BeforeAppPlan = _settingsService.Current.BeforeAppPlan,
             SaveBatteryBelowPercent = SaveBatteryBelowPercent,
             SaveBatteryBrightness = SaveBatteryBrightness,
             SaveBatteryLowersRefreshRate = SaveBatteryLowersRefreshRate,
             SaveBatterySlowsApps = SaveBatterySlowsApps,
             EnableOpenShortcut = EnableOpenShortcut,
             EnableUpdateCheck = EnableUpdateCheck,
-            LastUpdateCheck = _settingsService.Current.LastUpdateCheck,
             SlowBackgroundAppsBelowPercent = SlowBackgroundAppsBelowPercent,
-            BatteryRefreshRate = BatteryRefreshRate,
-            ChargeTopUpRestoreMode = _settingsService.Current.ChargeTopUpRestoreMode,
-            FullChargeBy = _settingsService.Current.FullChargeBy,
-            BeforeSavingBattery = _settingsService.Current.BeforeSavingBattery,
-            BrightnessBeforeLesson = _settingsService.Current.BrightnessBeforeLesson,
-            AppTestResults = _settingsService.Current.AppTestResults
+            BatteryRefreshRate = BatteryRefreshRate
         };
     }
 

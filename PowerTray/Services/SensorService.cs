@@ -12,9 +12,8 @@ public sealed class SensorService
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     private readonly SettingsService _settingsService;
-    private readonly ISensorProvider _hwinfoProvider = new HwinfoSensorProvider();
+    private readonly HwinfoSensorProvider _hwinfoProvider = new HwinfoSensorProvider();
     private readonly BuiltInSensorProvider _builtInProvider = new BuiltInSensorProvider();
-    private readonly ISensorProvider _windowsProvider = new WindowsSensorProvider();
     private readonly HwinfoRecoveryService _hwinfoRecoveryService = new();
     private double? _lastCpuTemperatureCelsius;
     private double? _lastCpuPackagePowerWatts;
@@ -54,7 +53,7 @@ public sealed class SensorService
             return hwinfoReadings is not null ? MergeRecentCpuSensors(hwinfoReadings) : merged;
         }
 
-        return MergeRecentCpuSensors(hwinfoReadings ?? _windowsProvider.Read());
+        return MergeRecentCpuSensors(hwinfoReadings ?? new SensorReadings { Status = "HWiNFO disabled; Windows fallback stats active" });
     }
 
     public void Suspend() => _builtInProvider.Dispose();

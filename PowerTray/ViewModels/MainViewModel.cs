@@ -17,7 +17,6 @@ public sealed partial class MainViewModel : ObservableObject
     private static readonly TimeSpan DiagnosticProcessRefreshInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan WindowsBatteryUsageRefreshInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DellThermalStartupRetryDelay = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan CpuDriverRecentWindow = TimeSpan.FromMinutes(2);
     private const int DellThermalStartupRetryAttempts = 6;
     private const double SlowRefreshThresholdMs = 1000;
     private const double SlowUiRefreshThresholdMs = 200;
@@ -33,6 +32,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly ScreenDimmerService _screenDimmerService;
     private readonly WindowsThemeAutomationService _windowsThemeAutomationService;
     private readonly DispatcherTimer _timer = new();
+    private readonly ClockWatch _clock = new();
     private readonly List<SensorSample> _samples = [];
     private readonly List<BatteryAverageSample> _batteryAverageSamples = [];
     private bool _isRefreshing;
@@ -69,8 +69,6 @@ public sealed partial class MainViewModel : ObservableObject
     private IReadOnlyList<double?> _batteryWattsGraphValues = [];
     private IReadOnlyList<double?> _batteryDrainGraphValues = [];
     private IReadOnlyList<UsagePeakInfo> _batteryDrainPeaks = [];
-    private string _energyImpactTitle = "Resource Impact";
-    private string _energyImpactColumnHeader = "Score";
     private string _windowsBatteryUsageStatusText = "Windows battery usage not loaded yet.";
     private string _windowsBatteryUsageAuditText = string.Empty;
     private WindowsPowerMode? _currentWindowsPowerMode;
@@ -88,18 +86,17 @@ public sealed partial class MainViewModel : ObservableObject
         _screenDimmerService = screenDimmerService;
         _windowsThemeAutomationService = windowsThemeAutomationService;
         _appPowerPlan = new AppPowerPlan(settingsService, ReadWindowsPowerMode, SetPlanAsync);
+        _readPluggedIn = () => _batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth, includeTelemetry: false).IsPluggedIn; // Battery can be a few seconds old.
         _isBackgroundRecordingEnabled = settingsService.Current.EnableBackgroundReadings;
         _screenDimmerService.StateChanged += (_, _) => NotifyScreenDimmerChanged();
         _windowsThemeAutomationService.StateChanged += (_, _) => NotifyWindowsThemeToggleChanged();
         _windowsThemeAutomationService.WifiProfileApplied += WindowsThemeAutomationService_WifiProfileApplied;
 
         TopCpuProcesses = new ObservableCollection<ProcessUsageInfo>();
-        TopMemoryProcesses = new ObservableCollection<ProcessUsageInfo>();
         TopGpuProcesses = new ObservableCollection<ProcessUsageInfo>();
         EnergyImpactProcesses = new ObservableCollection<ProcessUsageInfo>();
         BatteryDrainEvents = new ObservableCollection<BatteryDrainEventInfo>();
         WindowsBatteryUsageProcesses = new ObservableCollection<WindowsBatteryUsageInfo>();
-        FanReadings = new ObservableCollection<string>();
 
         if (!string.IsNullOrWhiteSpace(_settingsService.Current.LastDellThermalSetting))
         {
@@ -307,22 +304,15 @@ public sealed partial class MainViewModel : ObservableObject
                     RefreshLive();
                 }
 
-                OnPropertyChanged(nameof(BatterySummary));
                 OnPropertyChanged(nameof(BatteryPercentText));
                 OnPropertyChanged(nameof(BatteryLevelPercent));
-                OnPropertyChanged(nameof(PowerStateChipText));
-                OnPropertyChanged(nameof(BatteryFlowChipText));
-                OnPropertyChanged(nameof(PowerSaveChipText));
                 OnPropertyChanged(nameof(BatteryTimeText));
                 OnPropertyChanged(nameof(IsSaveBatteryVisible));
-                OnPropertyChanged(nameof(BatteryPowerText));
                 NotifyTopCardsChanged();
-                OnPropertyChanged(nameof(BatteryHealthText));
                 OnPropertyChanged(nameof(BatteryCycleText));
                 OnPropertyChanged(nameof(BatteryDrainSummaryTopText));
                 OnPropertyChanged(nameof(BatteryDrainSummaryBottomText));
                 OnPropertyChanged(nameof(BatteryHealthSummaryText));
-                OnPropertyChanged(nameof(BatteryCapacityText));
                 OnPropertyChanged(nameof(BatteryHealthToolTip));
                 OnPropertyChanged(nameof(BatteryHealthHistoryPoints));
                 OnPropertyChanged(nameof(BatteryHealthTrendText));
@@ -361,8 +351,6 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _cpuUsagePercent, value))
             {
-                OnPropertyChanged(nameof(CpuUsageText));
-                OnPropertyChanged(nameof(CpuGaugeValue));
             }
         }
     }
@@ -386,8 +374,6 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _cpuTemperatureCelsius, value))
             {
-                OnPropertyChanged(nameof(CpuTemperatureText));
-                OnPropertyChanged(nameof(CpuTemperatureDisplay));
             }
         }
     }
@@ -399,8 +385,6 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _cpuPackagePowerWatts, value))
             {
-                OnPropertyChanged(nameof(CpuPowerText));
-                OnPropertyChanged(nameof(CpuPackagePowerDisplay));
             }
         }
     }
@@ -412,12 +396,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _batteryPowerWatts, value))
             {
-                OnPropertyChanged(nameof(BatteryPowerText));
                 NotifyTopCardsChanged();
-                OnPropertyChanged(nameof(BatteryDrainSummaryText));
                 OnPropertyChanged(nameof(BatteryDrainSummaryTopText));
                 OnPropertyChanged(nameof(BatteryDrainSummaryBottomText));
-                OnPropertyChanged(nameof(BatteryFlowChipText));
                 OnPropertyChanged(nameof(BatteryTimeText));
             }
         }
@@ -453,18 +434,6 @@ public sealed partial class MainViewModel : ObservableObject
         private set => SetProperty(ref _batteryDrainPeaks, value);
     }
 
-    public string EnergyImpactTitle
-    {
-        get => _energyImpactTitle;
-        private set => SetProperty(ref _energyImpactTitle, value);
-    }
-
-    public string EnergyImpactColumnHeader
-    {
-        get => _energyImpactColumnHeader;
-        private set => SetProperty(ref _energyImpactColumnHeader, value);
-    }
-
     public string WindowsBatteryUsageStatusText
     {
         get => _windowsBatteryUsageStatusText;
@@ -491,7 +460,6 @@ public sealed partial class MainViewModel : ObservableObject
                 }
 
                 OnPropertyChanged(nameof(PowerModeText));
-                OnPropertyChanged(nameof(PowerModeChipText));
                 OnPropertyChanged(nameof(PowerModeButtonToolTip));
                 OnPropertyChanged(nameof(PowerEfficiencyMenuText));
                 OnPropertyChanged(nameof(BalancedPowerModeMenuText));
@@ -502,12 +470,10 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public ObservableCollection<ProcessUsageInfo> TopCpuProcesses { get; }
-    public ObservableCollection<ProcessUsageInfo> TopMemoryProcesses { get; }
     public ObservableCollection<ProcessUsageInfo> TopGpuProcesses { get; }
     public ObservableCollection<ProcessUsageInfo> EnergyImpactProcesses { get; }
     public ObservableCollection<BatteryDrainEventInfo> BatteryDrainEvents { get; }
     public ObservableCollection<WindowsBatteryUsageInfo> WindowsBatteryUsageProcesses { get; }
-    public ObservableCollection<string> FanReadings { get; }
 
     public ICommand RefreshDellChargeCommand { get; }
     public ICommand ApplyBatteryPresetCommand { get; }
@@ -524,20 +490,9 @@ public sealed partial class MainViewModel : ObservableObject
     public ICommand ShowLiveCommand { get; }
     public ICommand ShowHistoryCommand { get; }
 
-    public string BatterySummary => Battery.Percentage > 0
-        ? $"{Battery.Percentage}% - {(Battery.IsPluggedIn ? "Plugged in" : "On battery")}"
-        : Battery.IsPluggedIn ? "Plugged in" : "Battery status unavailable";
 
     public string BatteryPercentText => Battery.Percentage > 0 ? $"{Battery.Percentage}%" : "--%";
     public double BatteryLevelPercent => Math.Clamp(Battery.Percentage, 0, 100);
-    public string PowerStateChipText => Battery.IsPluggedIn ? "AC" : "Battery";
-    public string PowerSaveChipText => Battery.IsPowerSave ? "Energy saver on" : "Energy saver off";
-    public string BatteryFlowChipText => BatteryPowerWatts switch
-    {
-        > 0.5 => "Charge",
-        < -0.5 => "On battery",
-        _ => Battery.IsPluggedIn ? "Hold" : "Idle"
-    };
     public string ModeChipText => FriendlyChargeMode.Replace("Mode: ", string.Empty);
     public string HwinfoChipText
     {
@@ -598,13 +553,6 @@ public sealed partial class MainViewModel : ObservableObject
     public string PowerModeText => CurrentWindowsPowerMode is { } mode
         ? WindowsPowerModeService.ToDisplayName(mode)
         : "Unavailable";
-    public string PowerModeChipText => CurrentWindowsPowerMode switch
-    {
-        WindowsPowerMode.BestPowerEfficiency => "Efficiency",
-        WindowsPowerMode.Balanced => "Balanced",
-        WindowsPowerMode.BestPerformance => "Performance",
-        _ => "Power --"
-    };
     public string PowerModeTargetText => Battery.IsPluggedIn ? "plugged in" : "on battery";
     public string PowerModeButtonToolTip => $"Windows power mode for {PowerModeTargetText}: {PowerModeText}" +
         (_appPowerPlan.Current is { } plan ? $"{Environment.NewLine}{WindowsPowerModeService.ToDisplayName(plan.Plan)} while {plan.App} runs, then {WindowsPowerModeService.ToDisplayName(plan.Before)} again" : "");
@@ -630,7 +578,6 @@ public sealed partial class MainViewModel : ObservableObject
     public string BatteryWattsMinDrainDetailText => FormatMinDrainWatts(BatteryWattsGraphValues);
     public string BatteryWattsMaxChargeDetailText => FormatMaxChargeWatts(BatteryWattsGraphValues);
     public string BatteryWattsRateDetailText => CalculateBatteryPercentRateText(Battery, _averageBatteryDischargeWatts);
-    public string BatteryWattsRuntimeDetailText => BatteryTimeText.Replace(" remaining", "", StringComparison.Ordinal);
     public string BatteryDrainAverageDetailText => FormatAverageWatts(AverageOverTime(BatteryWattsGraphValues, _sampleSeconds, watts => watts < -0.1));
     public string BatteryDrainTimeAbove12Text => FormatTimeAboveDrainWatts(BatteryWattsGraphValues, _sampleSeconds, 12);
     public string BatteryDrainSamplesDetailText => FormatSampleCount(BatteryWattsGraphValues);
@@ -656,17 +603,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public string BatteryPowerText => BatteryPowerWatts is { } watts
-        ? $"{watts:N1} W"
-        : "Watts unavailable";
-    public string BatteryDrainSummaryText
-    {
-        get
-        {
-            return $"{BatteryDrainSummaryTopText} | {BatteryDrainSummaryBottomText}";
-        }
-    }
-
     public string BatteryDrainSummaryTopText
     {
         get
@@ -680,9 +616,6 @@ public sealed partial class MainViewModel : ObservableObject
     public string BatteryDrainSummaryBottomText =>
         $"Rate: {CalculateBatteryPercentRateText(Battery, _averageBatteryDischargeWatts)}";
 
-    public string BatteryHealthText => Battery.BatteryHealth.HealthPercent is { } health
-        ? $"Health {health:N0}%"
-        : "Health unavailable";
 
     public string BatteryCycleText => Battery.BatteryHealth.CycleCount is { } cycles
         ? $"Cycles {cycles:N0}"
@@ -708,11 +641,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public string BatteryCapacityText =>
-        Battery.BatteryHealth.FullChargeCapacityMilliWattHours is { } fullCharge
-        && Battery.BatteryHealth.DesignCapacityMilliWattHours is { } design
-            ? $"{FormatCapacity(fullCharge)} / {FormatCapacity(design)}"
-            : "Capacity unavailable";
 
     public string BatteryHealthToolTip =>
         $"{Battery.BatteryHealth.Source}\nFull charge: {FormatCapacity(Battery.BatteryHealth.FullChargeCapacityMilliWattHours)}\nDesign: {FormatCapacity(Battery.BatteryHealth.DesignCapacityMilliWattHours)}\n{BatteryCycleText}";
@@ -720,22 +648,7 @@ public sealed partial class MainViewModel : ObservableObject
     public IReadOnlyList<BatteryHealthPoint> BatteryHealthHistoryPoints => _batteryHealthHistory.Points;
     public string BatteryHealthTrendText => _batteryHealthHistory.TrendText;
 
-    public string CpuUsageText => $"{CpuUsagePercent:N1}%";
     public string GpuUsageText => GpuUsagePercent is { } value ? $"{value:N0}%" : "--%";
-    public double CpuGaugeValue => Math.Clamp(CpuUsagePercent, 0, 100);
-    public string CpuTemperatureText => CpuTemperatureCelsius is { } value ? $"{value:N0} C" : "Temp unavailable";
-    public string CpuTemperatureDisplay => CpuTemperatureCelsius is { } value ? $"{value:N0} °C" : "-- °C";
-    public string CpuPowerText => CpuPackagePowerWatts is { } value ? $"{value:N1} W" : "Power unavailable";
-    public string CpuPackagePowerDisplay => CpuPackagePowerWatts is { } value ? $"{value:N1} W pkg" : "-- W pkg";
-    public string TopCpuProcessText => TopCpuProcesses.FirstOrDefault() is { } process
-        ? process.Name
-        : "--";
-    public string PrimaryGpuProcessText => TopGpuProcesses.FirstOrDefault() is { } process
-        ? $"{process.Name} {process.GpuText}"
-        : "--";
-    public string PrimaryGpuProcessToolTip => TopGpuProcesses.FirstOrDefault() is { } process
-        ? $"{process.Name}{Environment.NewLine}GPU: {process.GpuDetailText}{Environment.NewLine}CPU: {process.CpuText}{Environment.NewLine}Memory: {process.MemoryText}"
-        : "No per-process GPU usage detected.";
     public string BackgroundRecordingStatusText => IsBackgroundRecordingEnabled ? "Background readings on" : "Background readings off";
     public bool IsMonitoringPaused => !IsDashboardVisible && !IsBackgroundRecordingEnabled && !KeepsReading;
     public string MemoryText => $"{Memory.UsedText} / {Memory.TotalText} ({Memory.UsedPercent:N0}%)";
@@ -752,10 +665,12 @@ public sealed partial class MainViewModel : ObservableObject
         _started = true;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
+        ScreenBrightness.TurnedOn += OnScreenTurnedOn;
         _foreground = new ForegroundWatch();
         _foreground.Changed += OnForegroundChanged;
         PauseDimmerForApp();
         _ = RestoreBrightnessAfterLessonAsync();
+        _ = PutBrightnessBackAsync();
         RefreshPowerControls();
         if (IsDellChargeModeAvailable)
         {
@@ -778,8 +693,9 @@ public sealed partial class MainViewModel : ObservableObject
         _started = false;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        ScreenBrightness.TurnedOn -= OnScreenTurnedOn;
         _foreground?.Dispose();
-        ScreenRefreshRate.Apply(pluggedIn: true, batteryRate: 0);
+        _applyRefreshRate(true, 0, false);
         _chargeTopUpTimer.Stop();
         _keepAwake.Dispose();
         _awakeUntilDone.Dispose();
@@ -848,6 +764,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         SaveBatteryWhenLow(status);
+        _ = PutBrightnessBackAsync();
 
         // Only here, where the state was just read: a refresh can deliver an older one and look like a dropout.
         NotifyChargerProblem(_chargerDropouts.Observe(status.IsPluggedIn, DateTimeOffset.Now));
@@ -1062,6 +979,19 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             DateTimeOffset now = DateTimeOffset.Now;
+            if (_clock.WasSet(now, TimeSpan.FromMilliseconds(Environment.TickCount64)))
+            {
+                LogService.Info("The clock of this PC was set, so the history is read again.");
+                _samples.Clear();
+                _lastProcessRefresh = default;
+                _lastBatteryHealthRead = default;
+                await Task.Run(() =>
+                {
+                    _batteryUsageService.Reload();
+                    _processStatsService.UsageHistory.Reload();
+                });
+            }
+
             bool dashboardVisible = IsDashboardVisible;
             bool recordActivity = dashboardVisible || IsBackgroundRecordingEnabled || KeepsReading;
             TimeSpan processRefreshInterval = GetProcessRefreshInterval();
@@ -1108,19 +1038,13 @@ public sealed partial class MainViewModel : ObservableObject
                     stepWatch.Restart();
                     (double overallCpu,
                         IReadOnlyList<ProcessUsageInfo> topCpu,
-                        IReadOnlyList<ProcessUsageInfo> topMemory,
                         IReadOnlyList<ProcessUsageInfo> topGpu,
-                        IReadOnlyList<ProcessUsageInfo> energyImpact,
-                        string energyImpactTitle,
-                        string energyImpactColumnHeader) = _processStatsService.Sample(battery, sensors.GpuUsagePercent, ReadingsFor(sinceProcesses, sensors, _diskAndNetwork.TakeAverages(), memory), readNetworkUse ? _diskAndNetwork.ReadProcesses() : null);
+                        IReadOnlyList<ProcessUsageInfo> energyImpact) = _processStatsService.Sample(battery, sensors.GpuUsagePercent, ReadingsFor(sinceProcesses, sensors, _diskAndNetwork.TakeAverages(), memory), readNetworkUse ? _diskAndNetwork.ReadProcesses() : null);
                     processStats = new ProcessStatsSnapshot(
                         overallCpu,
                         topCpu,
-                        topMemory,
                         topGpu,
-                        energyImpact,
-                        energyImpactTitle,
-                        energyImpactColumnHeader);
+                        energyImpact);
                     processMs = stepWatch.Elapsed.TotalMilliseconds;
                 }
 
@@ -1172,22 +1096,15 @@ public sealed partial class MainViewModel : ObservableObject
 
                 if (dashboardVisible)
                 {
-                    EnergyImpactTitle = processStats.EnergyImpactTitle;
-                    EnergyImpactColumnHeader = processStats.EnergyImpactColumnHeader;
-
                     _processesCpuPercent = processStats.OverallCpu;
                     RefreshProcesses();
                     RefreshSlowCheck();
                     RefreshSinceUnplugged(snapshot.Timestamp);
                     RefreshUsagePeriod(force: false);
                     ReplaceIfChanged(TopCpuProcesses, processStats.TopCpu, AreProcessRowsEquivalent);
-                    ReplaceIfChanged(TopMemoryProcesses, processStats.TopMemory, AreProcessRowsEquivalent);
                     ReplaceIfChanged(TopGpuProcesses, processStats.TopGpu, AreProcessRowsEquivalent);
                     ReplaceIfChanged(EnergyImpactProcesses, processStats.EnergyImpact, AreProcessRowsEquivalent);
                     OnPropertyChanged(nameof(TopAppUsageEmptyText));
-                    OnPropertyChanged(nameof(TopCpuProcessText));
-                    OnPropertyChanged(nameof(PrimaryGpuProcessText));
-                    OnPropertyChanged(nameof(PrimaryGpuProcessToolTip));
                 }
             }
 
@@ -1199,15 +1116,12 @@ public sealed partial class MainViewModel : ObservableObject
             Battery = battery;
             BatteryPowerWatts = Battery.ChargeRateWatts;
             SaveBatteryWhenLow(battery);
+            _ = PutBrightnessBackAsync();
             CurrentWindowsPowerMode = snapshot.PowerMode;
             SyncDellThermalForPowerSourceChangeIfNeeded(battery.IsPluggedIn, snapshot.PowerMode);
             if (dashboardVisible)
             {
                 _ = RefreshHistoryAsync(force: false);
-                ReplaceIfChanged(FanReadings, sensors.FanRpm.Count == 0
-                    ? ["Fan RPM unavailable"]
-                    : sensors.FanRpm.Select(f => $"{f.Key}: {f.Value:N0} RPM"),
-                    StringComparer.Ordinal.Equals);
             }
 
             if (recordActivity)
@@ -1521,7 +1435,6 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(BatteryWattsMinDrainDetailText));
         OnPropertyChanged(nameof(BatteryWattsMaxChargeDetailText));
         OnPropertyChanged(nameof(BatteryWattsRateDetailText));
-        OnPropertyChanged(nameof(BatteryWattsRuntimeDetailText));
         OnPropertyChanged(nameof(BatteryDrainAverageDetailText));
         OnPropertyChanged(nameof(BatteryDrainTimeAbove12Text));
         OnPropertyChanged(nameof(BatteryDrainSamplesDetailText));
@@ -1572,9 +1485,6 @@ public sealed partial class MainViewModel : ObservableObject
     private sealed record ProcessStatsSnapshot(
         double OverallCpu,
         IReadOnlyList<ProcessUsageInfo> TopCpu,
-        IReadOnlyList<ProcessUsageInfo> TopMemory,
         IReadOnlyList<ProcessUsageInfo> TopGpu,
-        IReadOnlyList<ProcessUsageInfo> EnergyImpact,
-        string EnergyImpactTitle,
-        string EnergyImpactColumnHeader);
+        IReadOnlyList<ProcessUsageInfo> EnergyImpact);
 }

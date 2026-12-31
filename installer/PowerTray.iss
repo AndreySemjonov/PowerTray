@@ -16,6 +16,8 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#Publisher}
 DefaultDirName={autopf}\PowerTray
+; The helper service runs with all rights from this folder, so it has to be one that only administrators can change.
+DisableDirPage=yes
 DefaultGroupName=PowerTray
 DisableProgramGroupPage=yes
 OutputDir=..\.private\dist
@@ -150,6 +152,14 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  // By /DIR on the command line, or an older version that was put elsewhere.
+  if Pos(Lowercase(ExpandConstant('{commonpf64}\')), Lowercase(ExpandFileName(ExpandConstant('{app}')))) <> 1 then
+  begin
+    Result := 'PowerTray can only be installed in ' + ExpandConstant('{commonpf64}') + ': its helper service has all rights, and in another folder any user could replace it.' + #13#10#13#10 +
+        'If PowerTray is installed in ' + ExpandConstant('{app}') + ' now, uninstall it first. Your settings and history stay.';
+    Exit;
+  end;
+
   if IsDesktopRuntime10Installed then
     Exit;
 
