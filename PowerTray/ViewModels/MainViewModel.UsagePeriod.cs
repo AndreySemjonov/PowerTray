@@ -138,6 +138,10 @@ public sealed partial class MainViewModel
             _selectedUsageApp = (parameter as AppUsageRow)?.Name;
             RefreshUsagePeriod();
         }
+        else if (parameter is AppUsageRow { Name: AppUsageHistoryService.OtherName } && ShowSystemTab)
+        {
+            ShowShortLivedPrograms();
+        }
     });
 
     public ICommand ToggleEfficiencyModeCommand => _toggleEfficiencyModeCommand ??= new RelayCommand(parameter =>

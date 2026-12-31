@@ -139,6 +139,7 @@
                                 <CheckBox Content="Battery" IsChecked="{Binding ShowBatteryWattsTile}" ToolTip="On battery and while charging: the battery. Otherwise: the CPU." />
                                 <CheckBox Content="Memory" IsChecked="{Binding ShowMemoryCard}" />
                                 <CheckBox Content="GPU" IsChecked="{Binding ShowGpuLane}" />
+                                <CheckBox Content="NPU" IsChecked="{Binding ShowNpuCard}" ToolTip="The processor for AI. The card is there only when the PC has one." />
                                 <CheckBox Content="Disk" IsChecked="{Binding ShowDiskCard}" />
                                 <CheckBox Content="Network" IsChecked="{Binding ShowNetworkCard}" />
                                 <CheckBox Content="Battery forecast on today's History graph" IsChecked="{Binding ShowBatteryForecast}" ToolTip="A dashed line: where the battery goes if you use the PC as on the last days. Only on battery." />

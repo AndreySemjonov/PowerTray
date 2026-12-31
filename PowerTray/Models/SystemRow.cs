@@ -9,7 +9,8 @@ public enum SystemView
     Startup,
     Services,
     Connections,
-    Computer
+    Computer,
+    Programs
 }
 
 public enum SystemColumn

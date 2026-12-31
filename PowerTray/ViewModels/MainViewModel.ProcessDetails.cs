@@ -58,7 +58,7 @@ public sealed partial class MainViewModel
     public bool HasProcessFile => ProcessFile is not null;
     public bool CanSetPriority { get; private set; }
     public string PriorityToolTip => SelectedProcess?.Row.IsEfficient == true ? "Efficiency mode sets it to low. Choose Normal speed first."
-        : "Who gets the CPU first when many programs want it. It lasts until the program closes.";
+        : "Who gets the CPU first when many programs want it. It lasts until the program closes. To keep it, right-click the line and choose Priority.";
 
     // Null when its processes have different ones, or Windows does not tell.
     public uint? SelectedPriority
@@ -189,6 +189,7 @@ public sealed partial class MainViewModel
         yield return new("Running since", processes[0].Started.ToString(processes[0].Started.Date == DateTime.Today ? "HH:mm:ss" : "d MMM HH:mm"));
         yield return new("Started by", processes[0].Origin);
         yield return new("Wakes the CPU", $"{row.Wakes:N0} times a second");
+        yield return new("NPU", processes.Sum(process => process.NpuPercent) is >= 0.05 and { } npu ? $"{npu:N1}%" : "");
         // A number can belong to a newer process by now, which then did not start this one.
         yield return new("It started", Names(_processStatsService.Usage.Where(child => !ids.Contains(child.ProcessId) && processes.Any(parent => parent.ProcessId == child.ParentId && parent.Started <= child.Started)).Select(child => child.Name)));
         TcpConnection[] connections = TcpConnections.ReadAll().Where(connection => ids.Contains(connection.ProcessId)).ToArray();

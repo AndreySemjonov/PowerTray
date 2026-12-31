@@ -37,6 +37,7 @@ public sealed class AppSettings
     public bool ShowTemperatureLane { get => _showTemperatureLane ?? ShowCpuGpuUsageTile; set => _showTemperatureLane = value; }
     public bool ShowGpuLane { get => _showGpuLane ?? ShowCpuGpuUsageTile; set => _showGpuLane = value; }
     public bool ShowMemoryCard { get; set; } = true;
+    public bool ShowNpuCard { get; set; } = true;
     public bool ShowDiskCard { get; set; } = true;
     public bool ShowNetworkCard { get; set; } = true;
     // The cards of all pages, by their kinds, once the user moved one.
@@ -152,6 +153,9 @@ public sealed record DashboardView
     public double HistoryGraphShare { get; init; } = 0.5;
     public string? LiveCard { get; init; }
     public string? LiveCardPart { get; init; }
+    // The graph below the first one, null without a second one.
+    public string? SecondCard { get; init; }
+    public string? SecondCardPart { get; init; }
     public bool IsOverallCpu { get; init; }
     public int LivePeriod { get; init; }
     public ProcessColumn ProcessSort { get; init; } = ProcessColumn.Watts;
@@ -185,10 +189,10 @@ public sealed record AppTestResult(string App, DateTime Date, string Text, doubl
 }
 
 // What the user set for one app. No processors: all of them. No plan: the app does not change it. Budget: watt-hours of the battery per day, 0 = none.
-public sealed record AppRule(string App, int Processors = 0, WindowsPowerMode? Plan = null, bool IsQuiet = false, double Budget = 0, bool SlowsOverBudget = false, bool HasNoDimmer = false)
+public sealed record AppRule(string App, int Processors = 0, WindowsPowerMode? Plan = null, bool IsQuiet = false, double Budget = 0, bool SlowsOverBudget = false, bool HasNoDimmer = false, uint Priority = 0)
 {
     [JsonIgnore]
-    public bool IsNeeded => Processors > 0 || Plan is not null || IsQuiet || Budget > 0 || HasNoDimmer;
+    public bool IsNeeded => Processors > 0 || Plan is not null || IsQuiet || Budget > 0 || HasNoDimmer || Priority > 0;
 }
 
 // The app, the plan it got, and what comes back when it closes.

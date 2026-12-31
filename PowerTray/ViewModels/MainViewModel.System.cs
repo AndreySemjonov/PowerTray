@@ -32,8 +32,9 @@ public sealed partial class MainViewModel
     // Startup apps mostly do not run.
     public bool HasSystemTrend => _systemView is SystemView.Services or SystemView.Connections;
     private string _startupNote = string.Empty;
-    public string SystemNote => _systemView == SystemView.Startup ? _startupNote : string.Empty;
-    public bool HasFourthColumn => _systemView == SystemView.Startup;
+    public string SystemNote => _systemView switch { SystemView.Startup => _startupNote, SystemView.Programs => _programsNote, _ => string.Empty };
+    public bool HasFourthColumn => _systemView is SystemView.Startup or SystemView.Programs;
+    public string FourthColumnToolTip => _systemView == SystemView.Startup ? "What its CPU work costs on battery. 1000 mWh are 1 Wh." : "What all its starts together used of the whole CPU.";
     // Next to nothing: 1% of the CPU, or 50 KB/s.
     public double SystemTrendLeast => _systemView == SystemView.Services ? 1 : 0.05;
     public string SystemTrendText => _systemView == SystemView.Services ? "CPU" : "Network";
@@ -106,7 +107,8 @@ public sealed partial class MainViewModel
         }
 
         // Columns with numbers: the highest first.
-        bool startsAscending = column is not (SystemColumn.Third or SystemColumn.Fourth) && (column != SystemColumn.Second || _systemView != SystemView.Startup);
+        bool isNumber = column is SystemColumn.Third or SystemColumn.Fourth || (column == SystemColumn.Second && _systemView is SystemView.Startup or SystemView.Programs) || (column == SystemColumn.Status && _systemView == SystemView.Programs);
+        bool startsAscending = !isNumber;
         if (_systemSort != column)
         {
             (_systemSort, _isSystemSortAscending) = (column, startsAscending);
@@ -205,7 +207,7 @@ public sealed partial class MainViewModel
             {
                 IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
                 Func<IEnumerable<int>, IReadOnlyList<float>> trendOf = _processStatsService.GetTrends(TrendControl.Readings, view == SystemView.Connections ? ProcessReading.Network : ProcessReading.Cpu);
-                (IReadOnlyList<SystemRow> rows, string text) = await Task.Run(() => view switch
+                (IReadOnlyList<SystemRow> rows, string text) = view == SystemView.Programs ? await ReadProgramStartsAsync() : await Task.Run(() => view switch
                 {
                     SystemView.Startup => ReadStartup(),
                     SystemView.Services => ReadServices(usage, trendOf),
@@ -329,10 +331,11 @@ public sealed partial class MainViewModel
         {
             SystemView.Startup => ["Name", "From", "CPU", "Disk", "Battery", "Status"],
             SystemView.Services => ["Name", "Starts", "PID", "CPU now", "", "Status"],
+            SystemView.Programs => ["Program", "Started by", "Starts", "Lasts", "CPU", "How often"],
             _ => ["App", "Other side", "Where", "Port here", "", "Status"]
         };
         SystemHeaders = Enum.GetValues<SystemColumn>().ToDictionary(column => column.ToString(), column => names[(int)column] + (column != _systemSort ? "" : _isSystemSortAscending ? " ↑" : " ↓"));
-        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasSystemTrend), nameof(HasFourthColumn), nameof(SystemNote), nameof(SystemTrendLeast), nameof(SystemTrendText) })
+        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasSystemTrend), nameof(HasFourthColumn), nameof(FourthColumnToolTip), nameof(SystemNote), nameof(SystemTrendLeast), nameof(SystemTrendText) })
         {
             OnPropertyChanged(property);
         }

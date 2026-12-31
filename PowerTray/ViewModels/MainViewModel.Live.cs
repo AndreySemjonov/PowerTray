@@ -17,6 +17,7 @@ public sealed partial class MainViewModel
     private readonly DiskAndNetwork _diskAndNetwork = new();
     private string _selectedCardKind = CpuCard;
     private string _selectedCardPart = string.Empty;
+    private (string Kind, string Part)? _secondCard;
     // Only read while their card is chosen.
     private MemoryParts? _memoryParts;
     private GpuMemory? _gpuMemory;
@@ -27,6 +28,7 @@ public sealed partial class MainViewModel
     private (DateTimeOffset At, string? App)? _slowedByHeat;
     private ICommand? _showCardDetailsCommand;
     private ICommand? _showLiveTimeCommand;
+    private ICommand? _closeSecondCardCommand;
 
     private TimeSpan? BatteryTimeLeft => _averageBatteryTimeRemaining ?? Battery.EstimatedTimeRemaining;
 
@@ -89,7 +91,7 @@ public sealed partial class MainViewModel
     public ObservableCollection<RowItem<LiveCore>> LiveCores { get; } = [];
     public IReadOnlyList<LiveFact> LiveFacts { get; private set; } = [];
     private string _coreScaleText = string.Empty;
-    public string LiveHintText => $"{(AreCoresVisible ? $"{_coreScaleText}. " : "")}Drag over a peak to see its apps";
+    public string LiveHintText => $"{(AreCoresVisible ? $"{_coreScaleText}. " : "")}Drag over a peak to see its apps{(HasSecondCard ? "" : ". Ctrl+click a card for a second graph")}";
     // Four of 16 in a row, like Task Manager.
     public int CoreColumns => Math.Max(Math.Min(4, LiveCores.Count), (int)Math.Ceiling(Math.Sqrt(LiveCores.Count)));
     public TimeSpan LivePeriod => LivePeriods[LivePeriodIndex];
@@ -110,6 +112,29 @@ public sealed partial class MainViewModel
             }
         }
     }
+
+    // Null while its card is the chosen one, or not there.
+    public RowItem<LiveCard>? SecondLiveCard => _secondCard is not { } second ? null
+        : LiveCards.FirstOrDefault(item => item.Row.Kind == second.Kind && item.Row.Part == second.Part) is { } item && item != SelectedLiveCard ? item : null;
+    public bool HasSecondCard => SecondLiveCard is not null;
+
+    // Shows the graph of this card below the chosen one, or takes it away again.
+    public void ToggleSecondCard(LiveCard card)
+    {
+        if (card.Kind == SelectedLiveCard?.Row.Kind && card.Part == SelectedLiveCard.Row.Part)
+        {
+            return;
+        }
+
+        _secondCard = _secondCard == (card.Kind, card.Part) ? null : (card.Kind, card.Part);
+        RefreshLive();
+    }
+
+    public ICommand CloseSecondCardCommand => _closeSecondCardCommand ??= new RelayCommand(() =>
+    {
+        _secondCard = null;
+        RefreshLive();
+    });
 
     public bool IsBatteryCardSelected => SelectedLiveCard?.Row.Kind == WattsCard;
     public bool IsCpuCardSelected => SelectedLiveCard?.Row.Kind == CpuCard;
@@ -150,7 +175,7 @@ public sealed partial class MainViewModel
         }
 
         SelectedUsageView = 0;
-        SelectedUsageGraph = SelectedLiveCard?.Row.Kind ?? CpuCard;
+        SelectedUsageGraph = SelectedLiveCard?.Row.Kind is { } kind and not NpuCard ? kind : CpuCard;
         ShowPage(DashboardPage.Apps);
     });
 
@@ -165,8 +190,8 @@ public sealed partial class MainViewModel
         bool isBattery = IsBatteryCardSelected && !Battery.IsPluggedIn;
         UsageAwayOnly = false;
         UsageOnBatteryOnly = isBattery;
-        // The battery has no card there; its watts mostly follow the CPU.
-        ShowUsage(UsagePeriods[0], selection: (from, to), graph: IsBatteryCardSelected ? CpuCard : SelectedLiveCard?.Row.Kind ?? CpuCard);
+        // The battery and the NPU have no card there; the watts mostly follow the CPU.
+        ShowUsage(UsagePeriods[0], selection: (from, to), graph: SelectedLiveCard?.Row.Kind is { } kind and not (WattsCard or NpuCard) ? kind : CpuCard);
     });
 
     private bool IsWattsCardOfBattery => !Battery.IsPluggedIn || BatteryPowerWatts > DellChargeRules.ChargingWatts;
@@ -198,6 +223,7 @@ public sealed partial class MainViewModel
             Card(TemperatureCard, CpuPackagePowerWatts is { } power ? $"CPU {power:N1} W" : string.Empty, limit: SystemAlertRules.HotCelsius),
             Card(MemoryCard, $"{memory.UsedText} of {memory.TotalText}"),
             Card(GpuCard, TopGpuProcesses.FirstOrDefault(process => process.GpuPercent >= 0.5)?.Name ?? "Idle"),
+            Card(NpuCard, BusiestOnNpu()?.Name ?? "Idle"),
         }.Concat(_diskAndNetwork.Drives.Count > 1
             ? _diskAndNetwork.Drives.Select(drive => PartCard(DiskCard, drive.Name, DriveName(drive.Name), DescribeBusy(drive.Speed)))
             : [Card(DiskCard, _diskAndNetwork.Disk is { } disk ? DescribeBusy(disk) : string.Empty)]).Concat(_diskAndNetwork.Adapters.Count > 1
@@ -209,7 +235,7 @@ public sealed partial class MainViewModel
 
         static string DescribeBusy(DiskSpeed speed) => $"{speed.BusyPercent:N0}% busy";
         static string DescribeSpeed(NetworkSpeed speed) => $"↓ {speed.Down:#,0.0#}  ↑ {speed.Up:#,0.0#}";
-        LiveCard? PartCard(string kind, string part, string name, string detail) => Card(kind, detail, PartOf(kind, part), name) is { } card ? card with { Part = part } : null;
+        LiveCard? PartCard(string kind, string part, string name, string detail) => Card(kind, detail, PartOf(kind, part), name) is { } card ? card with { Part = part, IsSecond = _secondCard == (kind, part) } : null;
 
         // Without any reading a card is left out, but not while the first ones are still coming.
         LiveCard? Card(string kind, string detail, Func<SensorSample, double?>? value = null, string? name = null, double? limit = null)
@@ -225,9 +251,12 @@ public sealed partial class MainViewModel
             double? now = shown.LastOrDefault(sample => valueOf(sample).HasValue) is { } last ? valueOf(last) : null;
             bool isOverLimit = now >= limit;
             return new LiveCard(kind, isOverLimit ? "Too hot" : name ?? reading.Name, now is { } number ? reading.Show(number) : "--", detail, points,
-                reading.Minimum, ScaleFor(points.Select(point => point.Value), reading.Scales), reading.Unit, reading.Format, limit, isOverLimit) { Period = LivePeriod };
+                reading.Minimum, ScaleFor(points.Select(point => point.Value), reading.Scales), reading.Unit, reading.Format, limit, isOverLimit) { Period = LivePeriod, IsSecond = _secondCard == (kind, string.Empty) };
         }
     }
+
+    private (string Name, double Percent)? BusiestOnNpu() => _processStatsService.Usage.Where(process => process.NpuPercent > 0).GroupBy(process => process.Name)
+        .Select(app => (app.Key, Percent: app.Sum(process => process.NpuPercent))).OrderByDescending(app => app.Percent).Where(app => app.Percent >= 0.05).Select(app => ((string, double)?)app).FirstOrDefault();
 
     // The drives and adapters by themselves, as a reading keeps them. One alone is the same as all together.
     private static Dictionary<string, double>? PartsOf(DiskAndNetwork speeds)
@@ -284,7 +313,7 @@ public sealed partial class MainViewModel
         }
 
         LiveFacts = SelectedLiveCard is { } card ? DescribeCard(card.Row).Where(fact => fact.Text.Length > 0).ToArray() : [];
-        foreach (string property in new[] { nameof(IsFullByVisible), nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveHintText), nameof(LiveFacts), nameof(SavesPower), nameof(IsLastUntilVisible) })
+        foreach (string property in new[] { nameof(IsFullByVisible), nameof(SelectedLiveCard), nameof(SecondLiveCard), nameof(HasSecondCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveHintText), nameof(LiveFacts), nameof(SavesPower), nameof(IsLastUntilVisible) })
         {
             OnPropertyChanged(property);
         }
@@ -337,6 +366,10 @@ public sealed partial class MainViewModel
             case GpuCard:
                 yield return new("Memory used", _gpuMemory is null ? "" : _gpuMemory.Own >= 1 << 20 ? $"{FormatGigabytes((ulong)_gpuMemory.Own)} own, {FormatGigabytes((ulong)_gpuMemory.Shared)} of the PC" : $"{FormatGigabytes((ulong)_gpuMemory.Shared)} of the PC");
                 yield return new("Busiest app", TopGpuProcesses.FirstOrDefault(process => process.GpuPercent >= 0.05) is { } busiest ? $"{busiest.Name}, {busiest.GpuDetailText}" : "none");
+                break;
+            case NpuCard:
+                yield return new("Busiest app", BusiestOnNpu() is { } user ? $"{user.Name}, {user.Percent:N1}%" : "none");
+                yield return new("Name", Npu.Name ?? "");
                 break;
             case DiskCard when (_diskAndNetwork.Drives.FirstOrDefault(drive => drive.Name == card.Part)?.Speed ?? _diskAndNetwork.Disk) is { } disk:
                 yield return new("Reading", $"{disk.Read:N1} MB/s");

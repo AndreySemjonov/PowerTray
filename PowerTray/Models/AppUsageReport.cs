@@ -128,7 +128,8 @@ public sealed record AppUsageRow(string Name, double AveragePercent, double MaxP
         WattHours > 0 ? $"Estimated battery use: {WattHours:N2} Wh" : null,
         LastWeek is not null ? $"The 7 days before: {LastWeek.AveragePercent:N1}% average CPU, {LastWeek.WattHours:N2} Wh" : null,
         WattHours > 0 ? "Battery use is estimated from CPU and GPU use: good for ranking apps, not an exact measurement." : null,
-        IsApp ? "Click for its processes, runs and history. Right-click for Efficiency mode." : null
+        IsApp ? "Click for its processes, runs and history. Right-click for Efficiency mode."
+            : Name == Services.AppUsageHistoryService.OtherName ? "Programs that started and ended between two readings. Click to see which ones start now." : null
     }.Where(line => line is not null));
 
     // Days and hours: a laptop runs for weeks.

@@ -49,6 +49,8 @@ public sealed class ProcessUsageInfo
     public double CpuPercent { get; init; }
     public double GpuPercent { get; init; }
     public string GpuEngine { get; init; } = string.Empty;
+    // Of the processor for AI.
+    public double NpuPercent { get; init; }
     public long MemoryBytes { get; init; }
     // Read and written, in megabytes per second.
     public double DiskSpeed { get; init; }

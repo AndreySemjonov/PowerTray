@@ -61,6 +61,8 @@ public sealed class ProcessStatsService
 
     // Of the whole GPU, by its busiest engine as in Task Manager. Null until there are two readings.
     public double? GpuPercent { get; private set; }
+    // Null without an NPU, and until there are two readings.
+    public double? NpuPercent { get; private set; }
 
     // The running processes by the name in the lists.
     public ILookup<string, AppProcess> Processes { get; private set; } = Array.Empty<AppProcess>().ToLookup(_ => string.Empty);
@@ -117,6 +119,7 @@ public sealed class ProcessStatsService
     {
         _previousGpuSamples = null;
         GpuPercent = null;
+        NpuPercent = null;
         Dictionary<int, ProcessCpuSnapshot> processes = _previousProcesses;
         _previousProcesses = [];
         foreach (ProcessCpuSnapshot process in processes.Values)
@@ -181,6 +184,7 @@ public sealed class ProcessStatsService
                 CpuPercent = cpuPercent,
                 GpuPercent = gpuUsage.Percent,
                 GpuEngine = gpuUsage.Engine ?? string.Empty,
+                NpuPercent = gpuUsage.NpuPercent,
                 MemoryBytes = process.MemoryBytes,
                 // shortcut: what a process does between the last reading and its end is not counted, read it from its handle if short jobs matter.
                 DiskSpeed = hasBaseline ? Math.Max(0, process.DiskBytes - (known ? previous.DiskBytes : 0)) / DiskAndNetwork.Megabyte / elapsedSeconds : 0,
@@ -348,6 +352,8 @@ public sealed class ProcessStatsService
             }
 
             var engines = new Dictionary<string, double>();
+            var npuEngines = new Dictionary<string, double>();
+            IReadOnlySet<string> npus = Npu.Name is null ? new HashSet<string>() : Npu.AdaptersIn(samples.Values.Cast<InstanceData>().Select(instance => instance.InstanceName).ToArray());
             foreach (InstanceData instance in samples.Values)
             {
                 if (previousSamples[instance.InstanceName] is not { } previous ||
@@ -363,17 +369,26 @@ public sealed class ProcessStatsService
                 }
 
                 string engineId = instance.InstanceName[Math.Max(0, instance.InstanceName.IndexOf("luid", StringComparison.Ordinal))..];
-                engines[engineId] = engines.GetValueOrDefault(engineId) + percent;
                 usageByPid.TryGetValue(processId, out GpuProcessUsage current);
+                if (npus.Contains(Npu.AdapterOf(instance.InstanceName)))
+                {
+                    npuEngines[engineId] = npuEngines.GetValueOrDefault(engineId) + percent;
+                    usageByPid[processId] = current with { NpuPercent = Math.Min(100, current.NpuPercent + percent) };
+                    continue;
+                }
+
+                engines[engineId] = engines.GetValueOrDefault(engineId) + percent;
                 string selectedEngine = percent > current.EnginePercent ? engine : current.Engine;
                 double selectedEnginePercent = Math.Max(current.EnginePercent, percent);
                 usageByPid[processId] = new GpuProcessUsage(
                     Math.Clamp(current.Percent + percent, 0, 100),
                     selectedEngine,
-                    selectedEnginePercent);
+                    selectedEnginePercent,
+                    current.NpuPercent);
             }
 
             GpuPercent = Math.Min(100, engines.Values.DefaultIfEmpty(0).Max());
+            NpuPercent = Npu.Name is null ? null : Math.Min(100, npuEngines.Values.DefaultIfEmpty(0).Max());
         }
         catch (Exception ex)
         {
@@ -760,7 +775,7 @@ public sealed class ProcessStatsService
     // App: the nearest one at or above it that is no script and no part of Windows.
     private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, long Wakes, string Name, string Origin, bool IsSilent, string Starter, string App, string Part, SafeProcessHandle? Handle);
 
-    private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent);
+    private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent, double NpuPercent);
 
     public sealed class EnergyHistoryState
     {

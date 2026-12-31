@@ -109,9 +109,9 @@ internal static class Program
 
             var left = new DashboardView
             {
-                LiveGraphShare = 0.7, AppsGraphShare = 0.6, HistoryGraphShare = 0.4, LiveCard = "Disk", LiveCardPart = "D:", IsOverallCpu = true, LivePeriod = 1, ProcessSort = ProcessColumn.Memory, IsProcessSortAscending = true,
+                LiveGraphShare = 0.7, AppsGraphShare = 0.6, HistoryGraphShare = 0.4, LiveCard = "Disk", LiveCardPart = "D:", SecondCard = "CPU", SecondCardPart = "", IsOverallCpu = true, LivePeriod = 1, ProcessSort = ProcessColumn.Memory, IsProcessSortAscending = true,
                 IsProcessDetailsOpen = true, ExpandedProcesses = [ProcessRows.BackgroundKey], UsageCard = "GPU", UsageSort = AppColumn.Busy, UsagePeriod = 3, UsageList = 1, UsageOnBatteryOnly = true,
-                UsageAwayOnly = true, AppPage = 2, HistoryCard = "CPU", HistorySort = AppColumn.Memory, History = 1, HistoryList = 2, System = SystemView.Services
+                UsageAwayOnly = true, AppPage = 2, HistoryCard = "CPU", HistorySort = AppColumn.Memory, History = 1, HistoryList = 4, System = SystemView.Programs
             };
             Check("the pages look the same after a restart", JsonSerializer.Serialize(AfterRestart(left)) == JsonSerializer.Serialize(left));
             Check("a view changed by hand falls back to what exists", AfterRestart(new DashboardView { LiveGraphShare = 7, LivePeriod = 9, UsagePeriod = -1, History = 9, ProcessSort = (ProcessColumn)99 })
@@ -208,7 +208,7 @@ internal static class Program
         service.Current.DashboardPlace = new WindowPlace(1, 2, 3, 4, true);
         service.Current.DashboardView = new DashboardView { LiveGraphShare = 0.7 };
         service.Current.SmallWindowPlace = new WindowPlace(5, 6, 7, 8, false);
-        service.Current.AppRules = [new AppRule("App", 2, WindowsPowerMode.BestPerformance)];
+        service.Current.AppRules = [new AppRule("App", 2, WindowsPowerMode.BestPerformance, Priority: 0x4000)];
         service.Current.BeforeAppPlan = new BeforeAppPlan("App", WindowsPowerMode.BestPerformance, WindowsPowerMode.Balanced, true);
         service.Current.LastWeeklyReport = DateTimeOffset.Now;
         service.Current.FullChargeBy = DateTimeOffset.Now;

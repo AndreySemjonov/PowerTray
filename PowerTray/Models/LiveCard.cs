@@ -7,6 +7,8 @@ public sealed record LiveCard(string Kind, string Name, string ValueText, string
 {
     // One drive or network adapter when there is more than one, otherwise empty.
     public string Part { get; init; } = string.Empty;
+    // Its graph is shown below the one of the chosen card.
+    public bool IsSecond { get; init; }
     // How full it is, only on the cards of the hardware.
     public double? Percent { get; init; }
     public TimeSpan Period { get; init; }

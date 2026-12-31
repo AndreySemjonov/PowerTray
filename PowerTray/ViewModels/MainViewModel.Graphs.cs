@@ -20,7 +20,7 @@ public sealed record TimeGraph(IReadOnlyList<double?> Values, DateTimeOffset Sta
 // What the cards of the Live, Apps and History pages have in common.
 public sealed partial class MainViewModel
 {
-    private const string WattsCard = "Watts", CpuCard = "CPU", GpuCard = "GPU", TemperatureCard = "Temperature", MemoryCard = "Memory", DiskCard = "Disk", NetworkCard = "Network", BatteryCard = "Battery";
+    private const string WattsCard = "Watts", CpuCard = "CPU", GpuCard = "GPU", NpuCard = "NPU", TemperatureCard = "Temperature", MemoryCard = "Memory", DiskCard = "Disk", NetworkCard = "Network", BatteryCard = "Battery";
     private static readonly double[] PercentScales = [25, 50, 100];
     private static readonly double[] TemperatureScales = [100, 120];
     private static readonly double[] WattScales = [10, 20, 30, 50, 75, 100, 150, 250];
@@ -33,6 +33,7 @@ public sealed partial class MainViewModel
         [TemperatureCard] = new("Temperature", sample => sample.CpuTemperatureCelsius, " °C", "N0", TemperatureScales, 30),
         [MemoryCard] = new("Memory", sample => sample.MemoryPercent, "%", "N0", [100]),
         [GpuCard] = new("GPU", sample => sample.GpuUsagePercent, "%", "N0", PercentScales),
+        [NpuCard] = new("NPU", sample => sample.NpuUsagePercent, "%", "N0", PercentScales),
         [DiskCard] = new("Disk", sample => sample.DiskSpeed, " MB/s", "#,0.0", SpeedScales),
         [NetworkCard] = new("Network", sample => sample.NetworkSpeed, " MB/s", "#,0.0#", SpeedScales)
     };
@@ -42,7 +43,7 @@ public sealed partial class MainViewModel
         public string Show(double value) => value.ToString(Format) + Unit;
     }
 
-    private static readonly string[] StandardCardOrder = [BatteryCard, WattsCard, CpuCard, TemperatureCard, MemoryCard, GpuCard, DiskCard, NetworkCard];
+    private static readonly string[] StandardCardOrder = [BatteryCard, WattsCard, CpuCard, TemperatureCard, MemoryCard, GpuCard, NpuCard, DiskCard, NetworkCard];
 
     // The user's order, and what it does not name at its usual place in the end.
     private string[] CardOrder => _settingsService.Current.CardOrder.Intersect(StandardCardOrder).Union(StandardCardOrder).ToArray();
@@ -94,6 +95,7 @@ public sealed partial class MainViewModel
             TemperatureCard => settings.ShowTemperatureLane,
             MemoryCard => settings.ShowMemoryCard,
             GpuCard => settings.ShowGpuLane,
+            NpuCard => settings.ShowNpuCard,
             DiskCard => settings.ShowDiskCard,
             NetworkCard => settings.ShowNetworkCard,
             _ => true

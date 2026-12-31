@@ -16,6 +16,7 @@ public sealed record PastAlertRow(PastAlert Alert)
 public sealed partial class MainViewModel
 {
     private const int DaysInWeek = 7;
+    private const int ShownWeeks = 8;
     private static readonly TimeSpan HistoryRefreshInterval = TimeSpan.FromMinutes(1);
     private int _historyView;
     private int _historyList;
@@ -61,7 +62,7 @@ public sealed partial class MainViewModel
     public IReadOnlyList<PastAlertRow> PastAlerts => _alertLog.NewestFirst.Select(alert => new PastAlertRow(alert)).ToArray();
     public string PastAlertsText => PastAlerts.Count == 0 ? "PowerTray has not told you anything yet. Settings > Alerts says what it looks for." : string.Empty;
 
-    // The list below the graph: 0 apps, 1 Windows data, 2 sleep, 3 two times compared.
+    // The list below the graph: 0 apps, 1 Windows data, 2 sleep, 3 two times compared, 4 charges.
     public int HistoryList
     {
         get => _historyList;
@@ -71,7 +72,7 @@ public sealed partial class MainViewModel
             {
                 OnPropertyChanged(nameof(IsHistoryApps));
                 OnPropertyChanged(nameof(IsHistoryWindows));
-                OnPropertyChanged(nameof(IsHistorySleep));
+                OnPropertyChanged(nameof(IsHistorySessions));
                 OnPropertyChanged(nameof(IsHistoryCompare));
                 OnPropertyChanged(nameof(HistoryListText));
                 _ = LoadHistoryListAsync();
@@ -81,7 +82,7 @@ public sealed partial class MainViewModel
 
     public bool IsHistoryApps => HistoryList == 0;
     public bool IsHistoryWindows => HistoryList == 1;
-    public bool IsHistorySleep => HistoryList == 2;
+    public bool IsHistorySessions => HistoryList is 2 or 4;
     public bool IsHistoryCompare => HistoryList == 3;
 
     private int HistoryDays => IsHistoryWeek ? DaysInWeek : 1;
@@ -114,6 +115,9 @@ public sealed partial class MainViewModel
 
     public BatteryUsageSnapshot BatteryUsage { get; private set; } = new();
     public IReadOnlyList<BatteryDay> BatteryDays => BatteryUsage.Days;
+    public IReadOnlyList<LiveFact> FullBatteryWeeks => BatteryHistory.FullBatteryPerWeek(BatteryDays, ShownWeeks).Reverse().Select(week => new LiveFact(
+        week.Monday.AddDays(DaysInWeek) > DateOnly.FromDateTime(DateTime.Today) ? "This week" : $"{week.Monday:d MMM} - {week.Monday.AddDays(DaysInWeek - 1):d MMM}", AppUsageRow.FormatMinutes(week.Lasts))).ToArray();
+    public bool HasFullBatteryWeeks => FullBatteryWeeks.Count > 0;
     public ObservableCollection<RowItem<LiveCard>> HistoryCards { get; } = [];
     public TimeGraph? HistoryGraph { get; private set; }
     public IReadOnlyList<LiveFact> HistoryFacts { get; private set; } = [];
@@ -125,6 +129,7 @@ public sealed partial class MainViewModel
         1 => "Share of the battery use Windows recorded in this time",
         2 => "Every sleep of a minute or more in this time",
         3 => "On average, as far as PowerTray recorded",
+        4 => $"Every charge of 2% or more in this time, kept for {BatteryUsageService.RetentionDays} days",
         _ => _historyAppsText
     };
 
@@ -204,8 +209,9 @@ public sealed partial class MainViewModel
 
     public ObservableCollection<WindowsBatteryUsageInfo> HistoryWindowsApps { get; } = [];
     public string HistoryWindowsText { get; private set; } = string.Empty;
-    public IReadOnlyList<SleepSession> Sleeps { get; private set; } = [];
-    public string SleepsEmptyText { get; private set; } = string.Empty;
+    // Sleeps or charges: both have the same lines.
+    public IReadOnlyList<object> HistorySessions { get; private set; } = [];
+    public string HistorySessionsEmptyText { get; private set; } = string.Empty;
     public string SleepTip { get; private set; } = string.Empty;
 
     private void ShowHistoryDate(DateTime date)
@@ -303,6 +309,8 @@ public sealed partial class MainViewModel
 
             BatteryUsage = battery;
             OnPropertyChanged(nameof(BatteryDays));
+            OnPropertyChanged(nameof(FullBatteryWeeks));
+            OnPropertyChanged(nameof(HasFullBatteryWeeks));
             if (report is not null)
             {
                 ShowHistoryRange(slices, slots, report, start, slot, from, to, forecast);
@@ -384,7 +392,7 @@ public sealed partial class MainViewModel
     private async Task LoadHistoryListAsync()
     {
         var wanted = (HistoryList, HistoryRange.From, HistoryRange.To);
-        if (IsHistoryApps || !IsHistoryRange || wanted == _historyListOf)
+        if (IsHistoryApps || !IsHistoryRange || (wanted == _historyListOf && HistoryList != 4)) // A charge goes on.
         {
             return;
         }
@@ -421,12 +429,19 @@ public sealed partial class MainViewModel
             return;
         }
 
-        ShowSleeps([], "", "Reading the sleep records of Windows...");
+        if (HistoryList == 4)
+        {
+            IReadOnlyList<ChargeSession> charges = _batteryUsageService.GetCharges(from, to);
+            ShowSessions(charges, "", charges.Count == 0 ? "No charge recorded in this time." : "");
+            return;
+        }
+
+        ShowSessions([], "", "Reading the sleep records of Windows...");
         IReadOnlyList<SleepSession> sleeps = await Task.Run(() => SleepReport.Read(to.AddDays(-SleepReport.TipDays), to));
         if (wanted == _historyListOf)
         {
             IReadOnlyList<SleepSession> shown = SleepReport.LongerThanAMoment(sleeps, from, to);
-            ShowSleeps(shown, SleepReport.Tip(sleeps), shown.Count == 0 ? "Windows has no sleep of a minute or more in this time." : "");
+            ShowSessions(shown, SleepReport.Tip(sleeps), shown.Count == 0 ? "Windows has no sleep of a minute or more in this time." : "");
         }
 
         void ShowWindowsText(string text)
@@ -435,12 +450,12 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(HistoryWindowsText));
         }
 
-        void ShowSleeps(IReadOnlyList<SleepSession> sessions, string tip, string emptyText)
+        void ShowSessions(IReadOnlyList<object> sessions, string tip, string emptyText)
         {
-            (Sleeps, SleepTip, SleepsEmptyText) = (sessions, tip, emptyText);
-            OnPropertyChanged(nameof(Sleeps));
+            (HistorySessions, SleepTip, HistorySessionsEmptyText) = (sessions, tip, emptyText);
+            OnPropertyChanged(nameof(HistorySessions));
             OnPropertyChanged(nameof(SleepTip));
-            OnPropertyChanged(nameof(SleepsEmptyText));
+            OnPropertyChanged(nameof(HistorySessionsEmptyText));
         }
     }
 

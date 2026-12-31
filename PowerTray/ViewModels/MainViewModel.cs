@@ -592,7 +592,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsScreenDimmerEnabled => _settingsService.Current.EnableScreenDimmer;
     public bool IsDellRowVisible => IsDellChargeModeAvailable && _settingsService.Current.ShowDellControls;
     public string WindowsThemeToggleToolTip => WindowsThemeService.IsLightMode() ? "Switch Windows to dark mode" : "Switch Windows to light mode";
-    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowMemoryCard: true } or { ShowGpuLane: true } or { ShowDiskCard: true } or { ShowNetworkCard: true };
+    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowMemoryCard: true } or { ShowGpuLane: true } or { ShowNpuCard: true } or { ShowDiskCard: true } or { ShowNetworkCard: true };
     public string CctkStatusText => _cctkService.IsConfigured ? "OK" : "missing";
     public string SampleIntervalText => $"Sample {_settingsService.Current.SensorSampleIntervalSeconds}s";
     public string PowerModeText => CurrentWindowsPowerMode is { } mode
@@ -782,10 +782,12 @@ public sealed partial class MainViewModel : ObservableObject
         ScreenRefreshRate.Apply(pluggedIn: true, batteryRate: 0);
         _chargeTopUpTimer.Stop();
         _keepAwake.Dispose();
+        _awakeUntilDone.Dispose();
         ConfigureTimer();
         _batteryUsageService.Flush();
         _processStatsService.Flush();
         _efficiencyMode.RestoreAll();
+        _appPriorities.RestoreAll();
         _processorLimits.RestoreAll();
         PutAppPlanBack();
         _pausedApps.Dispose();
@@ -910,6 +912,7 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateRefreshRate(Battery.IsPluggedIn, force: true);
         UpdateEfficiencyMode(Battery.IsPluggedIn);
         UpdateProcessorLimits();
+        UpdateAppPriorities();
         PauseDimmerForApp();
         OnPropertyChanged(nameof(SaveBatteryToolTip));
         OnPropertyChanged(nameof(IsOpenShortcutEnabled));
@@ -1174,6 +1177,7 @@ public sealed partial class MainViewModel : ObservableObject
 
                     _processesCpuPercent = processStats.OverallCpu;
                     RefreshProcesses();
+                    RefreshSlowCheck();
                     RefreshSinceUnplugged(snapshot.Timestamp);
                     RefreshUsagePeriod(force: false);
                     ReplaceIfChanged(TopCpuProcesses, processStats.TopCpu, AreProcessRowsEquivalent);
@@ -1213,6 +1217,7 @@ public sealed partial class MainViewModel : ObservableObject
                     Timestamp = snapshot.Timestamp,
                     CpuUsagePercent = sensors.CpuUsagePercent ?? snapshot.ProcessStats?.OverallCpu ?? CpuUsagePercent,
                     GpuUsagePercent = GpuUsagePercent,
+                    NpuUsagePercent = _processStatsService.NpuPercent,
                     MemoryPercent = snapshot.Memory.UsedPercent,
                     DiskSpeed = _diskAndNetwork.Disk?.Total,
                     NetworkSpeed = _diskAndNetwork.Network?.Total,
@@ -1235,6 +1240,7 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     UpdateEfficiencyMode(battery.IsPluggedIn);
                     UpdateProcessorLimits();
+                    UpdateAppPriorities();
                     _ = UpdateAppPlanAsync();
                     CheckDone(snapshot.Timestamp);
                     CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);

@@ -485,9 +485,9 @@ Expect("sleep records: length, deep sleep and what ended it", standby is { Woken
 Expect("a restless night is described", SleepReport.Describe([new(TimeSpan.FromHours(1), TimeSpan.Zero, "Network"), new(TimeSpan.FromHours(1), TimeSpan.Zero, "Network"), standby! with { DeepSleep = TimeSpan.FromHours(1) }]) is { } restless && restless.Contains("Only 1") && restless.Contains("Interrupted 2 times (Network).") && SleepReport.Describe([]) == "");
 
 SleepSession? night = SleepReport.Parse(507, System.Xml.Linq.XElement.Parse("<Event><System><TimeCreated SystemTime='2026-12-30T08:13:00.0000000Z' /></System><EventData><Data Name='DripsResidencyInUs'>10000000000</Data><Data Name='DurationInUs'>27748073865</Data><Data Name='ScreenOffEnergyCapacityAtStart'>53164</Data><Data Name='BatteryRemainingCapacityOnExit'>49164</Data><Data Name='BatteryFullChargeCapacityOnExit'>68607</Data></EventData></Event>"), "Reason: Lid.");
-Expect("one sleep: end, loss and why", night is { LostWattHours: 4, IsHighLoss: true } && Math.Abs(night.LostPercent!.Value - 5.83) < 0.01 && night.Woke.UtcDateTime == new DateTime(2026, 12, 30, 8, 13, 0) &&
+Expect("one sleep: end, loss and why", night is { LostWattHours: 4, IsBad: true } && Math.Abs(night.LostPercent!.Value - 5.83) < 0.01 && night.Woke.UtcDateTime == new DateTime(2026, 12, 30, 8, 13, 0) &&
     night.DetailText.Contains("something kept the PC busy") && night.DetailText.Contains($"{0.8:N1}% per hour") && night.LengthText.EndsWith(", woken by: Lid"));
-Expect("a sleep without battery numbers or on the charger", standby is { LossText: "Loss not recorded", IsHighLoss: false } && (standby with { LostPercent = -3, LostWattHours = -2 }).LossText == "Charged");
+Expect("a sleep without battery numbers or on the charger", standby is { ValueText: "Loss not recorded", IsBad: false } && (standby with { LostPercent = -3, LostWattHours = -2 }).ValueText == "Charged");
 SleepSession Night(int daysAgo, double lost, double deep, double hours = 4) => new(TimeSpan.FromHours(hours), TimeSpan.FromHours(hours * deep), "Lid") { Woke = new DateTimeOffset(DateTime.Today.AddDays(-daysAgo).AddHours(8)), LostPercent = lost };
 SleepSession[] badNights = [Night(9, 0, 1), Night(2, 4, 0.5), Night(2, 5, 0.5), Night(1, 9, 0.5), Night(0, 12, 0.5), Night(0, 0.1, 1, 0.1)];
 Expect("tip after three bad nights in a row", SleepReport.Tip(badNights).StartsWith("The last 3 nights on battery cost 10% each. Something keeps the PC busy") && SleepReport.Tip(badNights.Select(bad => bad with { DeepSleep = bad.Length })).Contains("hibernate sooner"));
@@ -557,7 +557,7 @@ IReadOnlyList<AppUsageRow> diskRows = AppUsageHistoryService.BuildTable(scripts,
 Expect("disk use per app: only the chosen part, largest first", diskUse["B"] == 950 && diskUse["A"] == 250 && diskRows is [{ Name: "B", DiskMegabytes: 950 }, { Name: "A" }, ..] && diskRows.All(row => row.NetworkMegabytes is null));
 
 // The battery lasts shorter: who is to blame.
-var changeNow = minute0.AddMinutes(30);
+DateTimeOffset changeNow = DateTime.Today.AddHours(12); // Some of it counts days: the hour it runs at may not matter.
 UsageSlice DayHour(double daysAgo, double watts, double brightness, params (string App, double Cpu)[] apps) => new(changeNow.AddDays(-daysAgo), 3600, true, apps.Sum(app => app.Cpu), 0, watts, apps.ToDictionary(app => app.App, app => app.Cpu * 3600), Brightness: brightness);
 UsageSlice[] usual = Enumerable.Range(4, 6).Select(day => DayHour(day, 8, 40, ("Browser", 4), ("Mail", 1))).ToArray();
 string? Change(params UsageSlice[] recent) => BatteryChange.Describe([.. usual, .. recent], changeNow, DrainModel.Empty);
@@ -756,6 +756,93 @@ Expect("drivers: the time goes to the driver whose code was called", driverUse.S
 Expect("drivers: over the pipe and back", DriverMeter.Parse(DriverMeter.Format(driverUse)).SequenceEqual(driverUse) && DriverMeter.Parse("rubbish\nx|y\n").Count == 0);
 Expect("drivers: names", DriverMeter.Describe("") == "An unknown driver" && DriverMeter.Describe(@"C:\none\some.sys") == "some.sys" && DriverMeter.Describe(Path.Combine(Environment.SystemDirectory, "ntoskrnl.exe")) == "Windows itself"
     && DriverMeter.Describe(Path.Combine(Environment.SystemDirectory, @"drivers\ndis.sys")).EndsWith("(ndis.sys)"));
+// Programs too short-lived for the lists. One event as Windows writes it: the start with the user before the file name, the end with its work.
+var shortLived = new ProgramStarts(null, cyclesPerSecond: 1000);
+void Starts(long number, int id, long starterNumber, int starterId, string file, double at)
+{
+    byte[] start = [.. new byte[48], 1, 2, .. new byte[14], .. System.Text.Encoding.Unicode.GetBytes(@"\Device\Disk\" + file + "\0"), .. new byte[8]];
+    BitConverter.TryWriteBytes(start.AsSpan(0), id);
+    BitConverter.TryWriteBytes(start.AsSpan(4), number);
+    BitConverter.TryWriteBytes(start.AsSpan(12), minute0.AddSeconds(at).ToFileTime());
+    BitConverter.TryWriteBytes(start.AsSpan(20), starterId);
+    BitConverter.TryWriteBytes(start.AsSpan(24), starterNumber);
+    shortLived.Add(1, 4, start);
+}
+
+void Ends(long number, double at, long cycles)
+{
+    var end = new byte[100];
+    BitConverter.TryWriteBytes(end.AsSpan(4), number);
+    BitConverter.TryWriteBytes(end.AsSpan(20), minute0.AddSeconds(at).ToFileTime());
+    BitConverter.TryWriteBytes(end.AsSpan(56), cycles);
+    shortLived.Add(2, 2, end);
+}
+
+Starts(1, 10, 99, 7, "script.exe", 0); // Lives long, so it is the one to name.
+Starts(2, 20, 1, 10, "shell.exe", 1); // Only passes it on.
+Starts(3, 30, 2, 20, "git.exe", 1);
+Ends(3, 1.5, 200);
+Starts(4, 30, 2, 20, "git.exe", 2); // Windows gave it the same process number again.
+Ends(4, 3.5, 400);
+Ends(2, 4, 50);
+Starts(5, 40, 98, 8, "still.exe", 5);
+Ends(77, 6, 5000); // Started before somebody listened.
+shortLived.Add(1, 4, new byte[10]);
+IReadOnlyList<ProgramStart> found77 = shortLived.Summarize();
+Expect("short-lived programs: counted by who really starts them", found77.Count == 2 && found77[0] is { Name: "git.exe", StarterId: 10, StarterName: "script.exe", Count: 2 } git && Math.Abs(git.CpuSeconds - 0.6) < 1e-9 && Math.Abs(git.Seconds - 1) < 0.001 && found77[1] is { Name: "shell.exe", StarterId: 10, Count: 1 });
+Ends(1, 100, 1);
+Expect("short-lived programs: a starter that ended keeps its name when it lived long", shortLived.Summarize() is [{ StarterId: 10, StarterName: "script.exe" }, { StarterName: "script.exe" }, { Name: "script.exe", StarterId: 7, StarterName: "" }]);
+Expect("short-lived programs: over the pipe and back", ProgramStarts.Parse(ProgramStarts.Format(TimeSpan.FromSeconds(90), found77)) is { Listening.TotalSeconds: 90 } sent && sent.Programs.Select(program => (program.Name, program.StarterId, program.Count)).SequenceEqual(found77.Select(program => (program.Name, program.StarterId, program.Count))) && ProgramStarts.Parse("rubbish\nx|y").Programs.Count == 0 && ProgramStarts.Parse("").Programs.Count == 0);
+Expect("short-lived programs: how often", PowerTray.ViewModels.MainViewModel.ProgramRow(new ProgramStart("git.exe", 10, "", 900, 60, 0.05), TimeSpan.FromMinutes(10), "Script") is { Second: var times, Third: "50 ms", Status: "90/min", Fourth.Length: > 0 } && times == $"{900:N0}");
+await CheckProgramStartsAsync();
+
+// Why is it slow?
+string[] Slow(SlowReadings now) => SlowCheck.Find(now).Select(reason => reason.Title).ToArray();
+var idlePc = new SlowReadings { CpuPercent = 5, MemoryPercent = 40, Processors = 16 };
+Expect("slow: nothing wrong is told too", Slow(idlePc) is ["Nothing holds this PC back right now"]);
+Expect("slow: every reason, what does not answer first", Slow(idlePc with { CpuPercent = 95, CpuApp = "Solver, 90%", MemoryPercent = 95, DiskBusyPercent = 99, GpuPercent = 99, NotAnswering = ["Editor"], HeldBackBy = "The power limit" }) is ["Editor does not answer", "The memory is full: 95%", "The processor is busy: 95%", "The disk is busy: 99%", "The graphics are busy: 99%", "The processor could run faster"]);
+Expect("slow: heat explains the speed by itself", Slow(idlePc with { CpuPercent = 75, IsSlowedByHeat = true, HeldBackBy = "Heat" }) is ["The processor is too hot, so it slows itself down"]);
+Expect("slow: one app that fills one processor", Slow(idlePc with { CpuPercent = 7, FullProcessors = 1, CpuApp = "Script, 6%" }) is ["One app works as fast as it can: Script, 6%"] && Slow(idlePc with { Slowed = ["Music"] }) is ["Slowed down by PowerTray: Music"]);
+Expect("slow: Windows can say which windows hang", AppWindows.ReadNotAnswering().All(id => id > 0));
+
+// The NPU is the adapter that computes but cannot draw.
+string Engine(string luid, string kind) => $"pid_4_luid_0x00000000_{luid}_phys_0_eng_1_engtype_{kind}";
+Expect("NPU: told apart from the graphics", Npu.AdaptersIn([Engine("0x0A", "3D"), Engine("0x0A", "Neural"), Engine("0x0B", "Neural"), Engine("0x0C", "Copy"), "nonsense"]).SequenceEqual([Npu.AdapterOf(Engine("0x0B", "Copy"))]) && Npu.AdapterOf("nonsense") == "");
+
+// The list of charges.
+ChargeReading Charge(double minutes, int percent, double? watts, bool pluggedIn = true) => new(minute0.AddMinutes(minutes), percent, pluggedIn, watts);
+IReadOnlyList<ChargeSession> charges = ChargeLog.Find(
+[
+    Charge(0, 50, -8, false), Charge(1, 50, 60), Charge(2, 51, 58), Charge(3, 53, 62), Charge(4, 53, 0), Charge(30, 53, 0), Charge(31, 53, -8, false), // Fast, then held at the limit.
+    .. Enumerable.Range(0, 10).Select(i => Charge(60 + i * 5, 20 + i, 7)), Charge(110, 29, -8, false), // Slow.
+    Charge(200, 28, -8, false), Charge(500, 80, 0), Charge(501, 80, -8, false), // Charged while it slept.
+    Charge(600, 78, 0), Charge(601, 79, 0), Charge(620, 79, -8, false) // The reading only wobbles.
+]);
+Expect("charges: when, how much and how fast", charges.Count == 3 && charges[0] is { FromPercent: 50, ToPercent: 53, HighestWatts: 62, AverageWatts: 60, IsBad: false } && charges[0].To == minute0.AddMinutes(3));
+Expect("charges: a slow one stands out, one nobody saw has no watts", charges[1] is { FromPercent: 20, ToPercent: 29, IsBad: true } && charges[2] is { FromPercent: 28, ToPercent: 80, AverageWatts: null, IsBad: false } && ChargeLog.Find([]).Count == 0);
+
+// How long a full battery lasts, week by week.
+var weekStart = new DateOnly(2026, 3, 2);
+IReadOnlyList<(DateOnly Monday, TimeSpan Lasts)> lasted = BatteryHistory.FullBatteryPerWeek([new(weekStart, 0, 40, 200), new(weekStart.AddDays(6), 0, 10, 50), new(weekStart.AddDays(7), 0, 29, 300), new(weekStart.AddDays(14), 0, 50, 300)], 8);
+Expect("full battery per week: from Monday to Sunday, weeks with little use left out", lasted.SequenceEqual([(weekStart.AddDays(14), TimeSpan.FromHours(10)), (weekStart, TimeSpan.FromMinutes(500))]) && BatteryHistory.FullBatteryPerWeek([], 8).Count == 0);
+Expect("check-up: what every newer laptop has is no problem", EnergyCheck.Describe([new(true, "System firmware (BIOS) does not support S3.", "", []), new(true, "Analysis Error", "", [])]).Count == 0);
+
+using (var kept = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 30 127.0.0.1") { RedirectStandardOutput = true, CreateNoWindow = true })!)
+{
+    (int, long)[] target = [(kept.Id, kept.StartTime.ToFileTime())];
+    var priorities = new AppPriorities();
+    uint own = EfficiencyModeService.GetPriority(target[0]);
+    const uint belowNormal = 0x4000, idle = 0x40;
+    priorities.Set("Ping", belowNormal, target);
+    Expect("a priority that stays: set once per process", EfficiencyModeService.GetPriority(target[0]) == belowNormal && priorities.Apps.SequenceEqual(["Ping"]));
+    EfficiencyModeService.SetPriority(target[0], idle);
+    priorities.Set("Ping", belowNormal, target);
+    Expect("a priority that stays: what the user sets by hand afterwards wins", EfficiencyModeService.GetPriority(target[0]) == idle);
+    priorities.RestoreAll();
+    Expect("a priority that stays: PowerTray puts the old one back", EfficiencyModeService.GetPriority(target[0]) == own && priorities.Apps.Count == 0);
+    kept.Kill();
+}
+
 CheckDrivers();
 CheckEnergyReport();
 
@@ -1395,6 +1482,33 @@ void CheckEnergyReport()
 
     // A PC in a data center always has a setting or a program that Windows does not like.
     Expect($"check-up: Windows examines this PC ({found.Count} findings, {result.Message.Split('\n')[0].Trim()})", result.Success && found.Count > 0 && found.All(finding => finding.Description.Length > 0) && found.Any(finding => finding.Details.Count > 0));
+}
+
+// Needs an administrator, so it runs for real on the build server.
+async Task CheckProgramStartsAsync()
+{
+    if (!new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+    {
+        Console.WriteLine("SKIP short-lived programs of Windows: only administrators may listen");
+        return;
+    }
+
+    using ProgramStarts starts = ProgramStarts.Listen();
+    await Task.Delay(500);
+    for (int i = 0; i < 3; i++)
+    {
+        using var tool = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("whoami") { RedirectStandardOutput = true, CreateNoWindow = true })!;
+        await tool.WaitForExitAsync();
+    }
+
+    ProgramStart? seen = null;
+    for (int i = 0; i < 50 && seen is not { Count: 3 }; i++)
+    {
+        await Task.Delay(100);
+        seen = starts.Summarize().FirstOrDefault(program => program.Name.Equals("whoami.exe", StringComparison.OrdinalIgnoreCase) && program.StarterId == Environment.ProcessId);
+    }
+
+    Expect($"short-lived programs: Windows tells of each ({seen?.Count} starts, {seen?.CpuSeconds:N3} s CPU, {seen?.Seconds:N3} s each)", seen is { Count: 3, CpuSeconds: > 0 and < 3, Seconds: > 0 and < 5 });
 }
 
 // Closes a window of its own and starts it again.

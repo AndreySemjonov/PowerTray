@@ -38,6 +38,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showTemperatureLane;
     private bool _showGpuLane;
     private bool _showMemoryCard;
+    private bool _showNpuCard;
     private bool _showDiskCard;
     private bool _showNetworkCard;
     private bool _showWattsColumn;
@@ -127,6 +128,7 @@ public sealed class SettingsViewModel : ObservableObject
         _showTemperatureLane = settings.ShowTemperatureLane;
         _showGpuLane = settings.ShowGpuLane;
         _showMemoryCard = settings.ShowMemoryCard;
+        _showNpuCard = settings.ShowNpuCard;
         _showDiskCard = settings.ShowDiskCard;
         _showNetworkCard = settings.ShowNetworkCard;
         _showWattsColumn = settings.ShowWattsColumn;
@@ -199,7 +201,8 @@ public sealed class SettingsViewModel : ObservableObject
             rule.Plan is { } plan ? $"{WindowsPowerModeService.ToDisplayName(plan)} while it runs" : null,
             rule.Budget > 0 ? $"{rule.Budget:N0} Wh a day on battery{(rule.SlowsOverBudget ? ", then slower" : "")}" : null,
             rule.IsQuiet ? "no warnings" : null,
-            rule.HasNoDimmer ? "no dimmer in front" : null
+            rule.HasNoDimmer ? "no dimmer in front" : null,
+            rule.Priority > 0 ? $"priority {MainViewModel.PriorityName(rule.Priority).ToLowerInvariant()}" : null
         }.Where(text => text is not null)))));
         RemoveAppRuleCommand = new RelayCommand(parameter =>
         {
@@ -427,6 +430,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _showMemoryCard;
         set => SetProperty(ref _showMemoryCard, value);
+    }
+
+    public bool ShowNpuCard
+    {
+        get => _showNpuCard;
+        set => SetProperty(ref _showNpuCard, value);
     }
 
     public bool ShowDiskCard
@@ -981,6 +990,7 @@ public sealed class SettingsViewModel : ObservableObject
             ShowTemperatureLane = ShowTemperatureLane,
             ShowGpuLane = ShowGpuLane,
             ShowMemoryCard = ShowMemoryCard,
+            ShowNpuCard = ShowNpuCard,
             ShowDiskCard = ShowDiskCard,
             ShowNetworkCard = ShowNetworkCard,
             ShowWattsColumn = ShowWattsColumn,

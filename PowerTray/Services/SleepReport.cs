@@ -14,10 +14,10 @@ public sealed record SleepSession(TimeSpan Length, TimeSpan DeepSleep, string Wo
     public double? LostPercent { get; init; }
 
     public double DeepShare => Length > TimeSpan.Zero ? Math.Min(1, DeepSleep / Length) : 0;
-    public bool IsHighLoss => LostPercent is { } lost && SleepDrainWatch.IsHighLoss(lost, Length);
+    public bool IsBad => LostPercent is { } lost && SleepDrainWatch.IsHighLoss(lost, Length);
     public string TimeText => $"{Woke - Length:ddd HH:mm} - {Woke:HH:mm}";
     public string LengthText => $"{AppUsageRow.FormatMinutes(Length)}{(WokenBy.Length > 0 ? $", woken by: {WokenBy}" : "")}";
-    public string LossText => LostPercent is not { } lost ? "Loss not recorded"
+    public string ValueText => LostPercent is not { } lost ? "Loss not recorded"
         : lost < 0 ? "Charged"
         : lost < 0.05 ? "No loss"
         : $"-{lost:N1}% ({LostWattHours:N1} Wh)";

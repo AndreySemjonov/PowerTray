@@ -106,6 +106,8 @@ public static class EnergyCheck
 
     // The worst first, the same thing about several devices or programs as one line.
     public static IReadOnlyList<EnergyAdvice> Describe(IEnumerable<EnergyFinding> findings) => findings
+        // Newer laptops have Modern Standby instead of these kinds of sleep.
+        .Where(finding => !finding.Name.StartsWith("System firmware (BIOS) does not support S", StringComparison.OrdinalIgnoreCase) && finding.Name != "Analysis Error")
         .GroupBy(finding => finding.Name, StringComparer.OrdinalIgnoreCase)
         .Select(same =>
         {

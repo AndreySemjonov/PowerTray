@@ -5,6 +5,8 @@ public sealed record SensorSample
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.Now;
     public double? CpuUsagePercent { get; init; }
     public double? GpuUsagePercent { get; init; }
+    // Null without an NPU.
+    public double? NpuUsagePercent { get; init; }
     public double? MemoryPercent { get; init; }
     // Both directions together, in megabytes per second.
     public double? DiskSpeed { get; init; }

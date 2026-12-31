@@ -56,6 +56,11 @@ public sealed partial class MainViewModel
 
         _isReadingSearch = true;
         _searchItems.Clear();
+        _searchItems.Add(new SearchItem("Why is it slow right now?", "Check", "What holds this PC back, and which app", () =>
+        {
+            ShowLiveCommand.Execute(null);
+            IsSlowCheckOpen = true;
+        }));
         var sources = new List<Func<IEnumerable<SearchItem>>> { FindApps };
         if (ShowSystemTab)
         {

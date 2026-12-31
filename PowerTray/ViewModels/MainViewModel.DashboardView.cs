@@ -17,6 +17,8 @@ public sealed partial class MainViewModel
         HistoryGraphShare = HistoryGraphShare,
         LiveCard = _selectedCardKind,
         LiveCardPart = _selectedCardPart,
+        SecondCard = _secondCard?.Kind,
+        SecondCardPart = _secondCard?.Part,
         IsOverallCpu = _isOverallCpu,
         LivePeriod = _livePeriodIndex,
         ProcessSort = _processSort,
@@ -44,6 +46,7 @@ public sealed partial class MainViewModel
         AppsGraphShare = Share(view.AppsGraphShare);
         HistoryGraphShare = Share(view.HistoryGraphShare);
         (_selectedCardKind, _selectedCardPart) = (view.LiveCard ?? CpuCard, view.LiveCardPart ?? string.Empty);
+        _secondCard = view.SecondCard is { } second ? (second, view.SecondCardPart ?? string.Empty) : null;
         _isOverallCpu = view.IsOverallCpu;
         _livePeriodIndex = Within(view.LivePeriod, LivePeriods.Length);
         _processSort = Known(view.ProcessSort, ProcessColumn.Watts);
@@ -60,7 +63,7 @@ public sealed partial class MainViewModel
         _historyCard = view.HistoryCard ?? BatteryCard;
         HistoryTable.Sort = Known(view.HistorySort, AppColumn.Battery);
         _historyView = Within(view.History, 5);
-        _historyList = Within(view.HistoryList, 4);
+        _historyList = Within(view.HistoryList, 5);
         _systemView = Known(view.System, SystemView.Startup);
 
         static double Share(double value) => Math.Clamp(value, 0.1, 0.9);

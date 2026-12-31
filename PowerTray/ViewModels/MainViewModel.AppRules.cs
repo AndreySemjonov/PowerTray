@@ -3,15 +3,27 @@ using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-// What the user set for single apps: how many processors they get, the power plan while they run, a battery budget, no warnings, no dimmer, and a message when they are done.
+// What happens until an app closes and then.
+public enum DoneAction
+{
+    Tell,
+    StayAwake,
+    ThenSleep
+}
+
+// What the user set for single apps: how many processors they get, the power plan while they run, a battery budget, their priority, no warnings, no dimmer, and what to do when they are done.
 public sealed partial class MainViewModel
 {
     private const string NeedsReadings = "Needs background readings while this window is closed.";
     private static readonly TimeSpan DoneShownFor = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan TimeToStayAwake = TimeSpan.FromMinutes(1);
     private readonly ProcessorLimits _processorLimits = new();
+    private readonly AppPriorities _appPriorities = new();
     private readonly AppPowerPlan _appPowerPlan;
     // shortcut: forgotten when PowerTray restarts, save them if that bothers anyone.
     private readonly List<DoneWatch> _doneWatches = [];
+    private readonly KeepAwake _awakeUntilDone = new("A program is not done yet, and you asked PowerTray to wait for it");
+    private CancellationTokenSource? _goingToSleep;
     // The day on which each app used up its budget.
     // shortcut: forgotten when PowerTray restarts, so it tells once more that day.
     private readonly Dictionary<string, DateTime> _overBudget = new(StringComparer.OrdinalIgnoreCase);
@@ -44,6 +56,41 @@ public sealed partial class MainViewModel
         SaveRule(RuleOf(app) with { Plan = plan });
         Notify(plan is { } mode ? $"{WindowsPowerModeService.ToDisplayName(mode)} while {app} runs, then your own power plan again.{ReadingsHint}" : $"{app} no longer changes the power plan.");
         _ = UpdateAppPlanAsync();
+    }
+
+    public static string PriorityToolTipOfRule => $"Who gets the CPU first when many programs want it. Efficiency mode goes before it. {NeedsReadings}";
+
+    public static string PriorityName(uint priority) => Priorities.FirstOrDefault(choice => choice.Value == priority)?.Name ?? "Unknown";
+
+    // 0: the app decides again.
+    public void KeepPriority(string app, uint priority)
+    {
+        IReadOnlyList<(int, long)> processes = _processStatsService.FindProcesses(app);
+        if (priority > 0 && processes.Count > 0 && !EfficiencyModeService.CanChange(processes))
+        {
+            Notify($"Windows does not allow PowerTray to change {app}.");
+            return;
+        }
+
+        SaveRule(RuleOf(app) with { Priority = priority });
+        Notify(priority > 0 ? $"{app} gets the priority \"{PriorityName(priority)}\" whenever it runs.{ReadingsHint}" : $"{app} has its own priority again.");
+        UpdateAppPriorities();
+        RefreshProcessDetails();
+    }
+
+    // Runs after every process reading. A slowed app has the lowest one until it is at normal speed again.
+    private void UpdateAppPriorities()
+    {
+        AppRule[] rules = _settingsService.Current.AppRules.Where(rule => rule.Priority > 0).ToArray();
+        foreach (string app in _appPriorities.Apps.Except(rules.Select(rule => rule.App), StringComparer.OrdinalIgnoreCase).Where(app => !_efficiencyMode.IsOn(app)))
+        {
+            _appPriorities.Restore(app);
+        }
+
+        foreach (AppRule rule in IsMonitoringPaused ? [] : rules.Where(rule => !_efficiencyMode.IsOn(rule.App)))
+        {
+            _appPriorities.Set(rule.App, rule.Priority, _processStatsService.FindProcesses(rule.App));
+        }
     }
 
     private HashSet<string> QuietApps => _settingsService.Current.AppRules.Where(rule => rule.IsQuiet).Select(rule => rule.App).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -199,14 +246,16 @@ public sealed partial class MainViewModel
     }
 
     // A line of an opened app is one process, all others stand for every process with that name.
-    public bool IsWatched(string app, ProcessRow? row) => _doneWatches.Any(watch => watch.Is(app, ProcessOf(row)));
+    public DoneAction? WhenDone(string app, ProcessRow? row) => _doneWatches.FirstOrDefault(watch => watch.Is(app, ProcessOf(row)))?.Action;
 
-    public void ToggleTellWhenDone(string app, ProcessRow? row)
+    // Null: nothing any more.
+    public void SetWhenDone(string app, ProcessRow? row, DoneAction? action)
     {
         (int Id, long StartFileTime)? process = ProcessOf(row);
-        if (_doneWatches.RemoveAll(watch => watch.Is(app, process)) > 0)
+        _doneWatches.RemoveAll(watch => watch.Is(app, process));
+        if (action is not { } chosen)
         {
-            StatusMessage = $"No message when {app} is done.";
+            StatusMessage = $"PowerTray does not wait for {app} any more.";
         }
         else
         {
@@ -214,11 +263,13 @@ public sealed partial class MainViewModel
             if (running.Length == 0)
             {
                 Notify($"{app} is not running now.");
-                return;
             }
-
-            _doneWatches.Add(new DoneWatch(app, process, running.Min(info => info.Started)));
-            Notify($"PowerTray tells you when {app} is done.");
+            else
+            {
+                _doneWatches.Add(new DoneWatch(app, process, running.Min(info => info.Started), chosen));
+                Notify(chosen == DoneAction.Tell ? $"PowerTray tells you when {app} is done."
+                    : $"The PC stays awake until {app} is done{(chosen == DoneAction.ThenSleep ? ", and then goes to sleep" : "")}. The screen may turn off. Leave the lid open.{(Battery.IsPluggedIn ? "" : " Plug in the charger: on battery Windows allows this only for some minutes.")}");
+            }
         }
 
         KeepsReadingChanged();
@@ -235,8 +286,29 @@ public sealed partial class MainViewModel
             // What a single process used is not in the history, only its name.
             AppUsageRow? use = watch.Process is not null ? null
                 : AppUsageHistoryService.BuildReport(history.GetSlices(watch.Started), watch.Started, now, batteryOnly: false, history.DrainModel, allApps: true).Rows.FirstOrDefault(row => row.Name.Equals(watch.App, StringComparison.OrdinalIgnoreCase));
-            ShowAlert(new Alert($"{watch.App} is done", DescribeDone(now - watch.Started, use, FullWattHours), DoneShownFor, [new("Show", "Open the Apps tab", () => ShowAppUsage(watch.App), OpensDashboard: true)]));
+            // Another job may still need the PC, and so does a full charge at a time.
+            bool sleeps = watch.Action == DoneAction.ThenSleep && !IsFullBySet && _doneWatches.All(other => other.Action == DoneAction.Tell);
+            var show = new AlertButton("Show", "Open the Apps tab", () => ShowAppUsage(watch.App), OpensDashboard: true);
+            string text = DescribeDone(now - watch.Started, use, FullWattHours);
+            ShowAlert(sleeps ? new Alert($"{watch.App} is done", $"{text} The PC goes to sleep in a minute, unless you use it.", TimeToStayAwake, [new("Stay awake", "The PC does not go to sleep now", () => _goingToSleep?.Cancel()), show], IsUrgent: true)
+                : new Alert($"{watch.App} is done", text, DoneShownFor, [show]));
             KeepsReadingChanged();
+            if (sleeps)
+            {
+                _ = GoToSleepAsync();
+            }
+        }
+    }
+
+    private async Task GoToSleepAsync()
+    {
+        _goingToSleep?.Cancel();
+        var going = _goingToSleep = new CancellationTokenSource();
+        await Task.Delay(TimeToStayAwake);
+        // Somebody at the PC, or a new job that needs it.
+        if (_started && !going.IsCancellationRequested && PcSleep.Idle >= TimeToStayAwake && _doneWatches.All(watch => watch.Action == DoneAction.Tell))
+        {
+            PcSleep.Start();
         }
     }
 
@@ -248,12 +320,13 @@ public sealed partial class MainViewModel
 
     private void KeepsReadingChanged()
     {
+        _awakeUntilDone.Set(_doneWatches.Any(watch => watch.Action != DoneAction.Tell));
         ConfigureTimer();
         _clearSamplesOnNextDashboardOpen |= IsMonitoringPaused;
         OnPropertyChanged(nameof(IsMonitoringPaused));
     }
 
-    private sealed record DoneWatch(string App, (int Id, long StartFileTime)? Process, DateTime Started)
+    private sealed record DoneWatch(string App, (int Id, long StartFileTime)? Process, DateTime Started, DoneAction Action)
     {
         public bool Is(string app, (int Id, long StartFileTime)? process) => App.Equals(app, StringComparison.OrdinalIgnoreCase) && Process == process;
     }

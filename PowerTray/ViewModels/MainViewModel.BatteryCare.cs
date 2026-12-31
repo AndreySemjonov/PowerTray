@@ -215,6 +215,12 @@ public sealed partial class MainViewModel
             return;
         }
 
+        // Looking for the app costs much more than the look at the temperature.
+        if (SystemAlertRules.DescribeHeat(_samples, now, null) is null)
+        {
+            return;
+        }
+
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         DateTimeOffset start = now - SystemAlertRules.HotTime;
         AppUsageRow? busiest = AppUsageHistoryService.BuildReport(Grouped(history.GetSlices(start)), start, now, batteryOnly: false, history.DrainModel).Rows.FirstOrDefault(row => row is { IsApp: true, SharePercent: >= 20 });

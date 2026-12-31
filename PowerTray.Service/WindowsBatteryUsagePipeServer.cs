@@ -9,7 +9,7 @@ namespace PowerTray.Service;
 public sealed class WindowsBatteryUsagePipeServer : IDisposable
 {
     private readonly WindowsBatteryUsageService _batteryUsageService = new();
-    private static readonly TimeSpan RequestReadTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(10);
     private readonly List<Task> _clientTasks = [];
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -47,6 +47,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
     public void Dispose()
     {
         NetworkMeter.StopShared();
+        ProgramStarts.StopShared();
         Task[] tasks;
         lock (_clientTasks)
         {
@@ -72,7 +73,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
             {
                 // A client that connects but never sends must not hold one of the few pipe instances.
                 using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                readTimeout.CancelAfter(RequestReadTimeout);
+                readTimeout.CancelAfter(ClientTimeout);
                 WindowsBatteryUsageRequest? request = await WindowsBatteryUsageIpc.ReadMessageAsync<WindowsBatteryUsageRequest>(pipe, readTimeout.Token);
                 object response = request?.RequestType switch
                 {
@@ -83,13 +84,17 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
                     WindowsBatteryUsageIpc.NetworkUseRequestType => NetworkMeter.Read(),
                     WindowsBatteryUsageIpc.DriverUseRequestType => await Task.Run(DriverMeter.Read, cancellationToken),
                     WindowsBatteryUsageIpc.EnergyCheckRequestType => await Task.Run(() => EnergyCheck.Run(), cancellationToken),
+                    WindowsBatteryUsageIpc.ProgramStartsRequestType => ProgramStarts.Read(),
                     _ when request?.RangeStart is { } start && request.RangeEnd is { } end => _batteryUsageService.GetSnapshot(start, end),
                     _ => _batteryUsageService.GetSnapshot()
                 };
 
-                await WindowsBatteryUsageIpc.WriteMessageAsync(pipe, response, cancellationToken);
-                // Keep the connection until the client has read the whole reply; disposing earlier can drop it.
-                pipe.WaitForPipeDrain();
+                // Nor may one that never reads its reply.
+                using var replyTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                replyTimeout.CancelAfter(ClientTimeout);
+                await WindowsBatteryUsageIpc.WriteMessageAsync(pipe, response, replyTimeout.Token);
+                // The client hangs up when it has read the whole reply; disposing earlier can drop it.
+                _ = await pipe.ReadAsync(new byte[1], replyTimeout.Token);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {

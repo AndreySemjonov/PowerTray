@@ -274,7 +274,9 @@ public partial class DashboardWindow : Window
     private (string Kind, System.Windows.Point From)? _draggedCard;
     private string? _draggedOver;
 
-    private static string? CardAt(object? source)
+    private static string? CardAt(object? source) => RowAt(source)?.Kind;
+
+    private static LiveCard? RowAt(object? source)
     {
         var element = source as DependencyObject;
         while (element is not null and not ListBoxItem)
@@ -282,11 +284,19 @@ public partial class DashboardWindow : Window
             element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
         }
 
-        return ((element as ListBoxItem)?.DataContext as RowItem<LiveCard>)?.Row.Kind;
+        return ((element as ListBoxItem)?.DataContext as RowItem<LiveCard>)?.Row;
     }
 
     private void Cards_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            // Otherwise the list would take the choice back.
+            e.Handled = true;
+            ToggleSecondCard(sender, e.OriginalSource);
+            return;
+        }
+
         _draggedCard = CardAt(e.OriginalSource) is { } kind ? (kind, e.GetPosition(this)) : null;
         _draggedOver = _draggedCard?.Kind;
     }
@@ -318,8 +328,24 @@ public partial class DashboardWindow : Window
         e.Handled = true;
     }
 
+    // Only the Live page has room for two graphs.
+    private void ToggleSecondCard(object list, object source)
+    {
+        if (list == LiveCardList && RowAt(source) is { } card)
+        {
+            _viewModel.ToggleSecondCard(card);
+        }
+    }
+
     private void Cards_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (e.KeyboardDevice.Modifiers == ModifierKeys.Control && e.Key is Key.Enter or Key.Space)
+        {
+            e.Handled = true;
+            ToggleSecondCard(sender, e.OriginalSource);
+            return;
+        }
+
         if (e.KeyboardDevice.Modifiers != ModifierKeys.Control || e.Key is not (Key.Up or Key.Down) || CardAt(e.OriginalSource) is not { } kind)
         {
             return;
@@ -417,6 +443,12 @@ public partial class DashboardWindow : Window
             AddChoice(processors, count == Environment.ProcessorCount ? $"All {count}" : $"{count} of {Environment.ProcessorCount}", (rule.Processors == 0 ? Environment.ProcessorCount : rule.Processors) == count, () => _viewModel.LimitProcessors(app.Name, count));
         }
 
+        MenuItem priorities = AddMenu("Priority", MainViewModel.PriorityToolTipOfRule);
+        foreach (PriorityChoice choice in MainViewModel.Priorities.Prepend(new PriorityChoice(0, "Do not change")))
+        {
+            AddChoice(priorities, choice.Name, rule.Priority == choice.Value, () => _viewModel.KeepPriority(app.Name, choice.Value));
+        }
+
         MenuItem plans = AddMenu("Power plan while it runs", MainViewModel.AppPlanToolTip);
         foreach (WindowsPowerMode? plan in new WindowsPowerMode?[] { null, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.Balanced, WindowsPowerMode.BestPerformance })
         {
@@ -438,13 +470,13 @@ public partial class DashboardWindow : Window
             AddSwitch("No screen dimmer while it is in front", "For photos and films: the dimmer comes back when you go to another window.", rule.HasNoDimmer, () => _viewModel.SetNoDimmer(app.Name, !rule.HasNoDimmer));
         }
 
-        var tell = new MenuItem
+        DoneAction? whenDone = _viewModel.WhenDone(app.Name, process);
+        MenuItem done = AddMenu($"{(whenDone is null ? "" : "✓ ")}When {(process is { IsProcess: true } ? $"process {process.ProcessId}" : app.Name)} is done", "For long jobs: a message with how long it ran and how much battery it used, and the PC stays awake for it.");
+        foreach ((DoneAction? action, string text) in new (DoneAction?, string)[] { (null, "Nothing"), (DoneAction.Tell, "Tell me"), (DoneAction.StayAwake, "Tell me, and keep the PC awake until then"), (DoneAction.ThenSleep, "Keep the PC awake until then, then let it sleep") })
         {
-            Header = $"{(_viewModel.IsWatched(app.Name, process) ? "✓ " : "")}Tell me when {(process is { IsProcess: true } ? $"process {process.ProcessId}" : app.Name)} is done",
-            ToolTip = "A message when it closes: how long it ran, and how much battery it used."
-        };
-        tell.Click += (_, _) => _viewModel.ToggleTellWhenDone(app.Name, process);
-        element.ContextMenu.Items.Add(tell);
+            AddChoice(done, text, whenDone == action, () => _viewModel.SetWhenDone(app.Name, process, action));
+        }
+
         if (process is not null && (process.IsPaused || MainViewModel.CanPause(process)))
         {
             element.ContextMenu.Items.Add(new MenuItem
@@ -657,13 +689,15 @@ public partial class DashboardWindow : Window
             return;
         }
 
+        bool isProgram = _viewModel.SystemViewIndex == (int)SystemView.Programs;
         var menu = new ContextMenu();
         if (_viewModel.CanShowProcess(row.ProcessId))
         {
-            Add("Show its process", () => _viewModel.ShowProcess(row.ProcessId));
+            Add(isProgram ? $"Show {row.First}" : "Show its process", () => _viewModel.ShowProcess(row.ProcessId));
         }
 
-        if (MainViewModel.FindFile(row) is { } file)
+        // There the process is the one that starts it.
+        if (!isProgram && MainViewModel.FindFile(row) is { } file)
         {
             Add("Open file location", () => ShowInFolder(file));
         }

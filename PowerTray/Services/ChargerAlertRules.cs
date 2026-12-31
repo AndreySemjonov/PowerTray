@@ -6,9 +6,9 @@ public static class ChargerAlertRules
 {
     public static readonly TimeSpan PowerWindow = TimeSpan.FromMinutes(10);
     private const double DrainWatts = 2;
-    private const double SlowChargeWatts = 10;
+    public const double SlowChargeWatts = 10;
     // Above this, slow charging is normal.
-    private const int SlowChargeMaxPercent = 70;
+    public const int SlowChargeMaxPercent = 70;
 
     // Alert text when the charger was connected for the whole window but the battery drained or barely charged, else null.
     // A battery held at its charge limit reads about 0 W and is fine.

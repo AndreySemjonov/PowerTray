@@ -29,6 +29,9 @@ public static class AppWindows
         return GetCursorPos(out Place mouse) && WindowFromPoint(mouse) is var window && window != IntPtr.Zero && ProcessOf(GetAncestor(window, root)) is > 0 and var processId ? processId : null;
     }
 
+    // Those that Windows calls "Not responding".
+    public static IEnumerable<int> ReadNotAnswering() => ReadAll().Where(window => IsHungAppWindow(window.Window)).Select(window => window.ProcessId).Distinct();
+
     private static List<(IntPtr Window, int ProcessId)> ReadAll()
     {
         var windows = new List<(IntPtr, int)>();
@@ -65,6 +68,9 @@ public static class AppWindows
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out Place place);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsHungAppWindow(IntPtr window);
 
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(Place place);

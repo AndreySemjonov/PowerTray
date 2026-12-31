@@ -50,6 +50,17 @@ public static class BatteryHistory
         return levels;
     }
 
+    // How long a full battery lasted in each week, sleep included, newest first. Weeks with little time on battery say nothing.
+    public static IReadOnlyList<(DateOnly Monday, TimeSpan Lasts)> FullBatteryPerWeek(IEnumerable<BatteryDay> days, int weeks)
+    {
+        const double leastPercent = 30;
+        return days.GroupBy(day => day.Date.AddDays(-(((int)day.Date.DayOfWeek + 6) % 7)))
+            .Select(week => (week.Key, Percent: week.Sum(day => day.Percent), Minutes: week.Sum(day => day.Minutes)))
+            .Where(week => week.Percent >= leastPercent && week.Minutes > 0)
+            .OrderByDescending(week => week.Key).Take(weeks)
+            .Select(week => (week.Key, TimeSpan.FromMinutes(week.Minutes / week.Percent * 100))).ToArray();
+    }
+
     public static IReadOnlyList<GraphBand> Bands(IReadOnlyList<BatteryUsageBucket> buckets)
     {
         var bands = new List<GraphBand>();

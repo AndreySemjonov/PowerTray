@@ -63,6 +63,8 @@ public sealed class WindowsBatteryUsagePipeClient
 
     public Task<CommandResult?> TryCheckEnergyAsync() => TryGetAsync(WindowsBatteryUsageIpc.EnergyCheckRequestType, EnergyCheck.Timeout + TimeSpan.FromSeconds(10));
 
+    public Task<CommandResult?> TryGetProgramStartsAsync() => TryGetAsync(WindowsBatteryUsageIpc.ProgramStartsRequestType, TimeSpan.FromSeconds(5));
+
     // Unsuccessful when the installed helper is older than this request.
     private static async Task<CommandResult?> TryGetAsync(string requestType, TimeSpan timeout)
     {

@@ -70,6 +70,18 @@ public sealed class BatteryUsageService
         }
     }
 
+    public IReadOnlyList<ChargeSession> GetCharges(DateTimeOffset from, DateTimeOffset to)
+    {
+        ChargeReading[] readings;
+        lock (_sync)
+        {
+            EnsureLoaded();
+            readings = _state.Samples.Select(sample => new ChargeReading(sample.Timestamp, sample.BatteryPercent, sample.IsPluggedIn, sample.BatteryWatts)).ToArray();
+        }
+
+        return ChargeLog.Find(readings).Where(charge => charge.To > from && charge.From < to).ToArray();
+    }
+
     public int? GetUnpluggedAtPercent()
     {
         lock (_sync)

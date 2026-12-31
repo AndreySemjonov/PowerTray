@@ -3,7 +3,7 @@ namespace PowerTray.Services;
 // Why the CPU does not run faster. Several can hold at once: the hardest one is told.
 public static class CpuLimits
 {
-    private const double BusyPercent = 70;
+    public const double BusyPercent = 70;
     private const double FullPercent = 90;
 
     // Everything as of the last seconds. Performance limit: how fast Windows and the BIOS let it run, 100 = no limit. Null is what nobody could tell.
