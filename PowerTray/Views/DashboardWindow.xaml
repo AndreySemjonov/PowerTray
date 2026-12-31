@@ -751,8 +751,12 @@
                             <ListBoxItem Content="Connections" />
                             <ListBoxItem Content="This PC" />
                             <ListBoxItem Content="Short-lived" ToolTip="Programs that start and end too fast for the other lists, and who starts them" />
+                            <ListBoxItem Content="May wake it" ToolTip="Devices, tasks and timers that may wake this PC from sleep" />
+                            <ListBoxItem Content="By PowerTray" ToolTip="Everything PowerTray slows, pauses, limits or changes now, and the way back" />
                         </ListBox>
-                        <Grid Width="180" Margin="12,0,0,0" Visibility="{Binding IsSystemListVisible, Converter={StaticResource Vis}}">
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Height="30" Margin="0,6,0,0" LastChildFill="False" Visibility="{Binding IsSystemListVisible, Converter={StaticResource Vis}}">
+                        <Grid Width="180">
                             <TextBox x:Name="SystemFilterBox" ToolTip="Ctrl+F. The down key goes on to the list." PreviewKeyDown="FilterBox_PreviewKeyDown" Text="{Binding SystemFilter, UpdateSourceTrigger=PropertyChanged}" Height="28" MinHeight="28" Padding="8,3" FontSize="12" VerticalContentAlignment="Center" AutomationProperties.Name="Filter the list" />
                             <TextBlock Text="Filter" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                 <TextBlock.Style>
@@ -767,10 +771,11 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Grid>
-                        <TextBlock Text="{Binding SystemText}" Visibility="{Binding IsSystemListVisible, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <TextBlock Text="{Binding SystemText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding HasSystemActions, Converter={StaticResource Vis}}">
                             <Button Style="{StaticResource ListButtonStyle}" Content="{Binding SwitchSelectedText}" Click="SwitchSystemRow_Click" IsEnabled="{Binding CanSwitchSelected}" ToolTip="{Binding SwitchSelectedToolTip}" />
-                            <Button Style="{StaticResource ListButtonStyle}" Content="{Binding OpenInWindowsText}" Command="{Binding OpenInWindowsCommand}" ToolTip="Opens the same list in Windows, where everything can be changed." />
+                            <Button Style="{StaticResource ListButtonStyle}" Content="{Binding OpenInWindowsText}" Command="{Binding OpenInWindowsCommand}" Visibility="{Binding HasWindowsList, Converter={StaticResource Vis}}" ToolTip="Opens the same list in Windows, where everything can be changed." />
+                            <Button Style="{StaticResource ListButtonStyle}" Content="Put everything back" Click="PutEverythingBack_Click" Visibility="{Binding IsChangesView, Converter={StaticResource Vis}}" ToolTip="Ends all of these changes for good" />
                         </StackPanel>
                     </DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{Binding SystemNote}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="4,6,8,0" />
@@ -1598,9 +1603,10 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Content="Save" Click="ContextMenuButton_Click" MinWidth="56" Height="26" MinHeight="26" Padding="8,0" FontSize="11" Margin="0,0,12,0" ToolTip="Saves the chosen time as a picture or as a table for Excel">
+                                    <Button Content="Save" Click="ContextMenuButton_Click" MinWidth="56" Height="26" MinHeight="26" Padding="8,0" FontSize="11" Margin="0,0,12,0" ToolTip="Saves the chosen time as a report, a picture or a table for Excel">
                                         <Button.ContextMenu>
                                             <ContextMenu>
+                                                <MenuItem Header="Report for the browser: all graphs and apps on one page (HTML)" Tag="Report" Click="SaveHistory_Click" />
                                                 <MenuItem Header="Picture of this page (PNG)" Tag="Picture" Click="SaveHistory_Click" />
                                                 <MenuItem Header="Apps as a table for Excel (CSV)" Tag="Apps" Click="SaveHistory_Click" />
                                                 <MenuItem Header="Readings as a table for Excel (CSV)" Tag="Readings" Click="SaveHistory_Click" />

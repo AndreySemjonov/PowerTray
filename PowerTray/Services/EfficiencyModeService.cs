@@ -17,6 +17,10 @@ public sealed class EfficiencyModeService
 
     public bool IsOn(string app) => _changed.Values.Any(change => IsSame(change.App, app));
 
+    public IEnumerable<ChangedProcess> Changes => _changed.Select(change => new ChangedProcess(change.Key.Id, change.Key.StartFileTime, change.Value.Priority, true, 0));
+
+    public static bool EndThrottling((int Id, long StartFileTime) process) => WithProcess(process, handle => SetThrottling(handle, on: false));
+
     // Slows down every process of the app that is not slowed yet. Call it again to include processes that started later.
     public void SlowDown(string app, IReadOnlyList<(int Id, long StartFileTime)> processes)
     {

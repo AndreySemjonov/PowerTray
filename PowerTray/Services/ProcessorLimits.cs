@@ -10,6 +10,10 @@ public sealed class ProcessorLimits
 
     public IReadOnlyCollection<string> Apps => _limited.Values.Select(limit => limit.App).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    public IEnumerable<ChangedProcess> Changes => _limited.Select(limit => new ChangedProcess(limit.Key.Id, limit.Key.StartFileTime, 0, false, limit.Value.Before));
+
+    public static bool SetProcessors((int Id, long StartFileTime) process, long mask) => EfficiencyModeService.WithProcess(process, handle => SetProcessAffinityMask(handle, (nint)mask));
+
     // The slow ones first: they heat less, and the fast ones stay free for everything else.
     // shortcut: at most 64 processors, use CPU sets if a larger PC ever needs it.
     public static long MaskFor(int count, IReadOnlyList<bool> areFast, int processors) =>
@@ -53,7 +57,7 @@ public sealed class ProcessorLimits
     {
         foreach ((int, long) process in Of(app).ToArray())
         {
-            EfficiencyModeService.WithProcess(process, handle => SetProcessAffinityMask(handle, (nint)_limited[process].Before));
+            SetProcessors(process, _limited[process].Before);
             _limited.Remove(process);
         }
     }

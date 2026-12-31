@@ -36,7 +36,7 @@ public static class SleepReport
     public const double GoodDeepSleep = 0.8;
     public const int TipDays = 14;
     private const int TipNights = 3;
-    private static readonly TimeSpan ShortestNight = TimeSpan.FromHours(3);
+    public static readonly TimeSpan ShortestNight = TimeSpan.FromHours(3);
 
     // The same in every Windows language, unlike the text.
     private static readonly Dictionary<string, string> PlainReasons = new()
@@ -117,6 +117,41 @@ public static class SleepReport
     // Windows also logs many naps of a few seconds.
     public static IReadOnlyList<SleepSession> LongerThanAMoment(IEnumerable<SleepSession> sessions, DateTimeOffset from, DateTimeOffset to) =>
         sessions.Where(session => session.Length >= TimeSpan.FromMinutes(1) && session.Woke > from && session.Woke - session.Length < to).ToArray();
+
+    // Later in the day nobody asks about the night any more.
+    public static bool IsMorning(DateTimeOffset now) => now.LocalDateTime.TimeOfDay is var time && time >= TimeSpan.FromHours(4) && time < TimeSpan.FromHours(14);
+
+    // The sleeps between the evening before that day and its early afternoon, oldest first. Empty when they were too short for a night.
+    public static IReadOnlyList<SleepSession> NightBefore(DateTime day, IEnumerable<SleepSession> sessions)
+    {
+        SleepSession[] night = LongerThanAMoment(sessions, DateTimeOffset.MinValue, DateTimeOffset.MaxValue)
+            .Where(session => session.Woke.LocalDateTime <= day.AddHours(14) && (session.Woke - session.Length).LocalDateTime >= day.AddHours(-6)).OrderBy(session => session.Woke).ToArray();
+        return night.Sum(session => session.Length.TotalHours) >= ShortestNight.TotalHours ? night : [];
+    }
+
+    // topApp: what used the most in this time and how many watt-hours.
+    public static string DescribeNight(IReadOnlyList<SleepSession> night, IReadOnlyList<SleepSession> nightBefore, (string Name, double WattHours)? topApp)
+    {
+        double? wattHours = Total(night, session => session.LostWattHours);
+        string text = $"Asleep {AppUsageRow.FormatMinutes(TimeSpan.FromSeconds(night.Sum(session => session.Length.TotalSeconds)))}, {LostText(night)}{(wattHours >= 0.05 ? $" ({wattHours:N1} Wh)" : "")}.{Describe(night)}";
+        // A tenth of the loss is not "because of" anybody.
+        if (topApp is { } app && app.WattHours >= 0.1 && app.WattHours >= wattHours * 0.1)
+        {
+            text += $" Of the apps, {app.Name} used the most: about {app.WattHours:N1} Wh.";
+        }
+
+        return nightBefore.Count > 0 ? $"{text} The night before: {LostText(nightBefore)}." : text;
+
+        static double? Total(IReadOnlyList<SleepSession> sessions, Func<SleepSession, double?> of) => sessions.Any(session => of(session) is null) ? null : sessions.Sum(session => of(session)!.Value);
+
+        static string LostText(IReadOnlyList<SleepSession> sessions) => Total(sessions, session => session.LostPercent) switch
+        {
+            null => "the loss was not recorded",
+            < -0.5 => "charged meanwhile",
+            < 0.5 => "lost nothing",
+            { } lost => $"lost {lost:N0}%"
+        };
+    }
 
     // What to do when the last nights all cost a lot. Empty when they did not.
     public static string Tip(IEnumerable<SleepSession> sessions)

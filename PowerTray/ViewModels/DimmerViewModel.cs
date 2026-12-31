@@ -40,6 +40,16 @@ public sealed class DimmerViewModel : ObservableObject
         }
     }
 
+    public bool HasLevelPerPower
+    {
+        get => _screenDimmerService.HasLevelPerPower;
+        set
+        {
+            _screenDimmerService.SetLevelPerPower(value, System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online);
+            NotifyStateChanged();
+        }
+    }
+
     public ICommand SetPresetCommand { get; }
     public ICommand ToggleCommand { get; }
     public string ToggleToolTip => IsDimming ? "Dimmer off. Right-click for presets." : "Dimmer back to its last level. Right-click for presets.";
@@ -76,6 +86,7 @@ public sealed class DimmerViewModel : ObservableObject
         OnPropertyChanged(nameof(DimLevel));
         OnPropertyChanged(nameof(DimLevelText));
         OnPropertyChanged(nameof(ExtendBrightnessKeys));
+        OnPropertyChanged(nameof(HasLevelPerPower));
         OnPropertyChanged(nameof(StatusText));
     }
 }

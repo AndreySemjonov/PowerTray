@@ -32,6 +32,39 @@ public static class SystemAlertRules
         return limitPercent > 0 && recent.Length > 0 && recent.All(sample => sample.MemoryPercent >= limitPercent);
     }
 
+    public static readonly TimeSpan LongestGrowth = TimeSpan.FromHours(12);
+    private static readonly TimeSpan[] GrowthWindows = [LongestGrowth, TimeSpan.FromHours(3)];
+    private static readonly TimeSpan ShortestGrowth = TimeSpan.FromHours(1);
+    private const double LeastGrowth = 1000;
+
+    // An app whose memory only ever went up, by a gigabyte or more and to at least twice as much: it probably never gives any back.
+    public static (string Name, string Text)? FindGrowing(IReadOnlyList<UsageSlice> slices, DateTimeOffset now, IReadOnlySet<string> leftAlone)
+    {
+        foreach (TimeSpan window in GrowthWindows)
+        {
+            UsageSlice[] recent = slices.Where(slice => slice.AppMemory is not null && slice.Start >= now - window).OrderBy(slice => slice.Start).ToArray();
+            if (recent.Length == 0 || now - recent[^1].Start > TimeSpan.FromMinutes(5))
+            {
+                continue;
+            }
+
+            foreach ((string name, AppMemory memory) in AppUsageHistoryService.MemoryOf(recent, now - window, now, batteryOnly: false).Where(app => app.Value.Growth >= LeastGrowth && !leftAlone.Contains(app.Key) && !ProcessUsageInfo.IsSystemName(app.Key)).OrderByDescending(app => app.Value.Growth))
+            {
+                UsageSlice first = recent.First(slice => slice.AppMemory!.ContainsKey(name));
+                double before = first.AppMemory![name] / first.Seconds, after = recent[^1].AppMemory!.GetValueOrDefault(name) / recent[^1].Seconds;
+                TimeSpan time = now - first.Start;
+                if (after >= before * 2 && time >= ShortestGrowth)
+                {
+                    return (name, $"{name} grew from {Size(before)} to {Size(after)} in {AppUsageRow.FormatMinutes(time)}, without ever giving memory back. A restart of the app frees it.");
+                }
+            }
+        }
+
+        return null;
+
+        static string Size(double megabytes) => AppProcess.FormatMemory((long)(megabytes * DiskAndNetwork.Megabyte));
+    }
+
     // Empty when there are no readings of the whole time, for example after a short sleep.
     private static SensorSample[] Last(IReadOnlyList<SensorSample> samples, DateTimeOffset now, TimeSpan time)
     {

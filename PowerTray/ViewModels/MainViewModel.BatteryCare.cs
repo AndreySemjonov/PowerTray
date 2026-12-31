@@ -17,6 +17,11 @@ public sealed partial class MainViewModel
     private DateTimeOffset _lastDrainAlert = DateTimeOffset.MinValue;
     private DateTimeOffset _lastHeatAlert;
     private DateTimeOffset _lastMemoryAlert;
+    private static readonly TimeSpan NightCheckInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan GrowthCheckInterval = TimeSpan.FromMinutes(10);
+    private DateTimeOffset _lastNightCheck, _lastGrowthCheck, _lastDriveCheck;
+    // shortcut: forgotten when PowerTray restarts, so it tells once more that day.
+    private readonly Dictionary<string, DateTimeOffset> _growthTold = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan ChargerAlertCooldown = TimeSpan.FromHours(3);
     private readonly ChargerDropoutCounter _chargerDropouts = new();
     private DateTimeOffset _lastChargerAlert = DateTimeOffset.MinValue;
@@ -315,7 +320,9 @@ public sealed partial class MainViewModel
 
     private void CheckSleepDrain(BatteryStatus battery, DateTimeOffset now)
     {
-        if (_sleepDrain.Observe(now, battery.Percentage, battery.IsPluggedIn) is { } loss && _settingsService.Current.EnableSleepDrainAlert)
+        if (_sleepDrain.Observe(now, battery.Percentage, battery.IsPluggedIn) is { } loss && _settingsService.Current.EnableSleepDrainAlert &&
+            // The report of the night tells it too.
+            !(IsNightReportDue(now) && SleepReport.IsMorning(loss.Woke) && loss.Woke - loss.Asleep >= SleepReport.ShortestNight))
         {
             _ = NotifySleepLossAsync(loss);
         }
@@ -323,6 +330,97 @@ public sealed partial class MainViewModel
 
     private async Task NotifySleepLossAsync(SleepLoss loss) =>
         Warn("Battery loss during sleep", loss.Text + await Task.Run(() => SleepReport.Describe(SleepReport.Read(loss.Asleep, loss.Woke))));
+
+    private bool IsNightReportDue(DateTimeOffset now) =>
+        _settingsService.Current.EnableNightReport && SleepReport.IsMorning(now) && _settingsService.Current.LastNightReport?.LocalDateTime.Date != now.LocalDateTime.Date;
+
+    // Once in the morning, with somebody at the PC.
+    private async Task CheckNightAsync(DateTimeOffset now)
+    {
+        if (!IsNightReportDue(now) || (now - _lastNightCheck).Duration() < NightCheckInterval ||
+            _processStatsService.UsageHistory.GetSlices(now - TimeSpan.FromMinutes(1)).LastOrDefault() is not { Away: false })
+        {
+            return;
+        }
+
+        _lastNightCheck = now;
+        DateTime today = now.LocalDateTime.Date;
+        IReadOnlyList<SleepSession> sessions = await Task.Run(() => SleepReport.Read(now.AddDays(-2), now)), night = SleepReport.NightBefore(today, sessions);
+        if (night.Count == 0)
+        {
+            return;
+        }
+
+        _settingsService.Current.LastNightReport = now;
+        _settingsService.Save(_settingsService.Current);
+        WindowsBatteryUsageInfo? top = null;
+        if (night.Sum(session => session.LostPercent ?? 0) >= 1)
+        {
+            top = (await Task.Run(() => _windowsBatteryUsageService.GetSnapshot(night[0].Woke - night[0].Length, night[^1].Woke))).Apps.FirstOrDefault(app => !app.IsOther);
+        }
+
+        const double milliJoulesPerWattHour = 3_600_000;
+        ShowAlert(new Alert("Last night", SleepReport.DescribeNight(night, SleepReport.NightBefore(today.AddDays(-1), sessions), top is null ? null : (top.Name, top.EnergyMilliJoules / milliJoulesPerWattHour)), TimeSpan.FromMinutes(1),
+        [
+            new("Show", "Open the sleeps on the History tab", ShowSleeps, OpensDashboard: true)
+        ]));
+    }
+
+    // Once a day per app. In the last hours, or since this morning when it grows slowly.
+    private void CheckMemoryGrowth(DateTimeOffset now)
+    {
+        if (!_settingsService.Current.EnableMemoryGrowthAlert || (now - _lastGrowthCheck).Duration() < GrowthCheckInterval)
+        {
+            return;
+        }
+
+        _lastGrowthCheck = now;
+        HashSet<string> leftAlone = QuietApps;
+        leftAlone.UnionWith(_growthTold.Where(told => (now - told.Value).Duration() < TimeSpan.FromDays(1)).Select(told => told.Key));
+        if (SystemAlertRules.FindGrowing(Grouped(_processStatsService.UsageHistory.GetSlices(now - SystemAlertRules.LongestGrowth)), now, leftAlone) is not { } app)
+        {
+            return;
+        }
+
+        _growthTold[app.Name] = now;
+        var row = new ProcessRow(app.Name, app.Name, 0, 0, _processStatsService.FindProcesses(app.Name).Count, 0, TimeSpan.Zero, 0, 0, 0, 0, new ProcessTotals(0, 0, 0, 0, 0)) { FileName = _processStatsService.FindFileNames(app.Name) };
+        var buttons = new List<AlertButton>();
+        if (CanRestart(row))
+        {
+            buttons.Add(new("Restart", "It is asked to close first, so it can offer to save your work. Then it starts again.", () => _ = RestartAppAsync(row, () => false)));
+        }
+        else if (row.CanEnd)
+        {
+            buttons.Add(EndButton(app.Name));
+        }
+
+        buttons.Add(new("Show", "Open the Apps tab with the memory of the last 24 hours", () => ShowUsage(UsagePeriods[^2], app.Name, graph: MemoryCard), OpensDashboard: true));
+        buttons.Add(QuietButton(app.Name));
+        ShowAlert(new Alert("Memory keeps growing", app.Text, TimeSpan.FromMinutes(1), buttons));
+    }
+
+    private async Task CheckDrivesAsync(DateTimeOffset now)
+    {
+        if (!_settingsService.Current.EnableDriveAlert || (now - _lastDriveCheck).Duration() < TimeSpan.FromHours(6))
+        {
+            return;
+        }
+
+        _lastDriveCheck = now;
+        DriveHealth? bad = (await Task.Run(DriveHealth.ReadAll)).FirstOrDefault(drive => drive.Problem.Length > 0);
+        string problem = bad is null ? string.Empty : $"{bad.Name}: {bad.Problem}";
+        if (problem == _settingsService.Current.DriveProblem)
+        {
+            return;
+        }
+
+        _settingsService.Current.DriveProblem = problem;
+        _settingsService.Save(_settingsService.Current);
+        if (bad is not null)
+        {
+            Warn("SSD", $"{problem} Make a backup of your files.", isUrgent: true);
+        }
+    }
 
     // Lowers the screen's refresh rate when unplugged. Only on a change, so a rate the user picks meanwhile stays.
     private void UpdateRefreshRate(bool pluggedIn, bool force = false, bool wasLowered = false)

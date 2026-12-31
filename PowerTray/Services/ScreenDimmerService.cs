@@ -116,6 +116,54 @@ public sealed class ScreenDimmerService : IDisposable
         SaveAndApply();
     }
 
+    // Call it on every change of the charger.
+    public void FollowPower(bool pluggedIn)
+    {
+        if (SwitchPower(_settingsService.Current, pluggedIn))
+        {
+            SaveAndApply();
+        }
+    }
+
+    // Keeps the level for the power source that was used until now and brings back the one of the other. True when something changed.
+    public static bool SwitchPower(AppSettings settings, bool pluggedIn)
+    {
+        bool? before = settings.DimmerPluggedIn, now = settings is { EnableScreenDimmer: true, EnableDimmerPerPower: true } ? pluggedIn : null;
+        if (before == now)
+        {
+            return false;
+        }
+
+        settings.DimmerPluggedIn = now;
+        if (before is null || now is null)
+        {
+            return true;
+        }
+
+        // In the evening the schedule goes first: this is what comes back in the morning.
+        double level = settings.DimmerLevelBeforeEvening ?? settings.ScreenDimmerLevel;
+        double next = (pluggedIn ? settings.DimmerLevelOnCharger : settings.DimmerLevelOnBattery) ?? level;
+        if (pluggedIn)
+        {
+            settings.DimmerLevelOnBattery = level;
+        }
+        else
+        {
+            settings.DimmerLevelOnCharger = level;
+        }
+
+        if (settings.DimmerLevelBeforeEvening is not null)
+        {
+            settings.DimmerLevelBeforeEvening = next;
+        }
+        else
+        {
+            settings.ScreenDimmerLevel = next;
+        }
+
+        return true;
+    }
+
     public void ApplySettings()
     {
         _settingsService.Current.ScreenDimmerLevel = Math.Clamp(_settingsService.Current.ScreenDimmerLevel, 0, MaximumDimLevel);
@@ -154,6 +202,15 @@ public sealed class ScreenDimmerService : IDisposable
         {
             SetDimLevel(_settingsService.Current.ScreenDimmerLastLevel);
         }
+    }
+
+    public bool HasLevelPerPower => _settingsService.Current.EnableDimmerPerPower;
+
+    public void SetLevelPerPower(bool value, bool pluggedIn)
+    {
+        _settingsService.Current.EnableDimmerPerPower = value;
+        SwitchPower(_settingsService.Current, pluggedIn);
+        SaveAndApply();
     }
 
     public void SetExtendBrightnessKeys(bool value)

@@ -85,6 +85,7 @@ public sealed class WindowsBatteryUsagePipeServer : IDisposable
                     WindowsBatteryUsageIpc.DriverUseRequestType => await Task.Run(DriverMeter.Read, cancellationToken),
                     WindowsBatteryUsageIpc.EnergyCheckRequestType => await Task.Run(() => EnergyCheck.Run(), cancellationToken),
                     WindowsBatteryUsageIpc.ProgramStartsRequestType => ProgramStarts.Read(),
+                    WindowsBatteryUsageIpc.WakeTimersRequestType => PowerRequests.RunWakeTimers(),
                     _ when request?.RangeStart is { } start && request.RangeEnd is { } end => _batteryUsageService.GetSnapshot(start, end),
                     _ => _batteryUsageService.GetSnapshot()
                 };

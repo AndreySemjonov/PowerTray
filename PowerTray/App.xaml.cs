@@ -49,6 +49,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        CrashRestart.Register();
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         // The graphics card costs about 80 MB more memory, so only the dashboard with its moving graphs uses it, while it is open.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
@@ -125,6 +126,10 @@ public partial class App : System.Windows.Application
         bool isBackgroundLaunch = forceMinimized || settingsService.Current.StartMinimized;
         _mainViewModel.Start(allowStartupElevation: !isBackgroundLaunch);
         _ = Task.Run(StartupCosts.WatchAsync);
+        if (e.Args.Contains(CrashRestart.Argument))
+        {
+            _mainViewModel.TellRestarted();
+        }
 
         if (settingsService.IsNew)
         {

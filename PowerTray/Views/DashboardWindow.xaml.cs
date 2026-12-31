@@ -600,10 +600,7 @@ public partial class DashboardWindow : Window
         }
 
         string what = row.IsProcess ? $"process {row.ProcessId} of {row.Name}" : row.Count > 1 ? $"{row.Name} with its {row.Count} processes{(row.ScriptCount > 0 ? $", {row.ScriptCount} of them scripts started in it" : "")}" : row.Name;
-        _keepsOpen = true;
-        MessageBoxResult answer = System.Windows.MessageBox.Show(this, $"End {what}?\n\nWork that is not saved will be lost.", "PowerTray", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
-        _keepsOpen = false;
-        if (answer == MessageBoxResult.OK)
+        if (Ask($"End {what}?\n\nWork that is not saved will be lost."))
         {
             _viewModel.EndProcesses(row);
         }
@@ -615,14 +612,14 @@ public partial class DashboardWindow : Window
         {
             await _viewModel.RestartAppAsync(row, () => Ask($"{row.Name} is still open. Maybe it asks you something.\n\nEnd it anyway? Work that is not saved will be lost."));
         }
+    }
 
-        bool Ask(string question)
-        {
-            _keepsOpen = true;
-            MessageBoxResult answer = System.Windows.MessageBox.Show(this, question, "PowerTray", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
-            _keepsOpen = false;
-            return answer == MessageBoxResult.OK;
-        }
+    private bool Ask(string question)
+    {
+        _keepsOpen = true;
+        MessageBoxResult answer = System.Windows.MessageBox.Show(this, question, "PowerTray", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+        _keepsOpen = false;
+        return answer == MessageBoxResult.OK;
     }
 
     // After the menu is closed, which allows an auto-hiding window to close again.
@@ -631,21 +628,27 @@ public partial class DashboardWindow : Window
 
     private void SaveHistory(string what)
     {
-        bool isPicture = what == "Picture";
+        (string extension, string filter) = what switch { "Picture" => (".png", "Picture|*.png"), "Report" => (".html", "Page for the browser|*.html"), _ => (".csv", "Table for Excel|*.csv") };
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            FileName = $"{_viewModel.HistoryFileName}{(isPicture ? "" : $" {what.ToLowerInvariant()}")}",
-            DefaultExt = isPicture ? ".png" : ".csv",
-            Filter = isPicture ? "Picture|*.png" : "Table for Excel|*.csv"
+            FileName = $"{_viewModel.HistoryFileName}{(what == "Picture" ? "" : $" {what.ToLowerInvariant()}")}",
+            DefaultExt = extension,
+            Filter = filter
         };
         _keepsOpen = true;
         try
         {
             if (dialog.ShowDialog(this) == true)
             {
-                if (isPicture)
+                if (what == "Picture")
                 {
                     SavePicture(HistoryPage, dialog.FileName);
+                }
+                else if (what == "Report")
+                {
+                    System.IO.File.WriteAllText(dialog.FileName, _viewModel.HistoryReport());
+                    // They chose to make it, so they want to see it.
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dialog.FileName) { UseShellExecute = true })?.Dispose();
                 }
                 else
                 {
@@ -653,7 +656,7 @@ public partial class DashboardWindow : Window
                 }
             }
         }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) // Mostly: still open in Excel.
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) // Mostly: still open in Excel.
         {
             System.Windows.MessageBox.Show(this, ex.Message, "PowerTray", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -749,6 +752,24 @@ public partial class DashboardWindow : Window
         finally
         {
             _keepsOpen = false;
+        }
+    }
+
+    private async void PutEverythingBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Ask("Put everything in this list back?\n\nWhat you set for single apps here is deleted too: processors, priority, power plan and Efficiency mode on battery."))
+        {
+            return;
+        }
+
+        try
+        {
+            await _viewModel.PutEverythingBackAsync();
+        }
+        catch (Exception ex)
+        {
+            Services.LogService.Error(ex, "Could not put everything back.");
+            System.Windows.MessageBox.Show(this, ex.Message, "PowerTray", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

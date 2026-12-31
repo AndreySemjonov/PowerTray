@@ -1016,7 +1016,7 @@ Expect("the point on a graph follows the line between two readings, and shows no
     && PowerTray.Controls.GraphCurve.HeightAt(line, 12) > PowerTray.Controls.GraphCurve.HeightAt(line, 13) && Math.Abs(PowerTray.Controls.GraphCurve.HeightAt(line, 33)!.Value - 10) < 0.01
     && PowerTray.Controls.GraphCurve.HeightAt(line, 9) is null && PowerTray.Controls.GraphCurve.HeightAt(line, 41) is null && PowerTray.Controls.GraphCurve.HeightAt([], 5) is null);
 Expect("CPU watts: energy over time, and none after a reset", Math.Abs(BuiltInSensorProvider.Watts(10388300000, 1527)!.Value - 24.49) < 0.01 && BuiltInSensorProvider.Watts(-5, 1000) is null && BuiltInSensorProvider.Watts(5, 0) is null);
-Expect("new version: only a higher one counts", UpdateCheck.ParseNewer("{\"tag_name\":\"v1.2.0\"}", new Version(1, 1, 9, 0))?.ToString() == "1.2.0" && UpdateCheck.ParseNewer("{\"tag_name\":\"v1.2.0\"}", new Version(1, 2, 0, 0)) is null &&
+Expect("new version: only a higher one counts", UpdateCheck.ParseNewer("{\"tag_name\":\"v1.2.0\"}", new Version(1, 1, 9, 0))?.Version.ToString() == "1.2.0" && UpdateCheck.ParseNewer("{\"tag_name\":\"v1.2.0\"}", new Version(1, 2, 0, 0)) is null &&
     UpdateCheck.ParseNewer("{\"tag_name\":\"0.9.3\"}", new Version(0, 14, 0, 0)) is null && UpdateCheck.ParseNewer("{\"message\":\"Not Found\"}", new Version(1, 0)) is null);
 Expect("history of an app without records", AppHistory.Build([], "A", noon, DrainModel.Empty) is { Summary: "No battery use recorded in the last 14 days." } empty && empty.Hours.All(hour => hour.Value == 0));
 
@@ -1185,6 +1185,104 @@ StartupApp ByPath(string name, string path) => new(name, path, "Registry", false
 StartupApp chatApp = ByPath("Chat", @"C:\Apps\Chat\chat.exe"), syncApp = ByPath("Sync", "sync.exe"), windowsApp = ByPath("Tray", @"C:\Windows\System32\tray.exe"), storeApp = ByPath("Contoso.Notes_abc123 StartTask", "");
 IReadOnlyDictionary<StartupApp, StartupCost> matchedCosts = StartupCosts.Match([chatApp, syncApp, windowsApp, storeApp], [.. startCosts, new(@"C:\Windows\System32\other.exe", 9, 0), new(@"C:\Program Files\WindowsApps\Contoso.Notes_1.2.0.0_x64__abc123\notes.exe", 6, 0)]);
 Expect("startup costs: found by path, by folder, by file name and by Store app, but not by a Windows folder", matchedCosts.Count == 3 && matchedCosts[chatApp].CpuSeconds == 7 && matchedCosts[syncApp].CpuSeconds == 3 && matchedCosts[storeApp].CpuSeconds == 6);
+
+string WakeXml(string settings) => $"""<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Settings>{settings}</Settings></Task>""";
+Expect("wake: a task only with its own setting", ScheduledTasks.MayWake(WakeXml("<WakeToRun>true</WakeToRun>")) && !ScheduledTasks.MayWake(WakeXml("<WakeToRun>false</WakeToRun>")) && !ScheduledTasks.MayWake(WakeXml("")));
+IReadOnlyList<WakeDevice> wakeDevices = WakeSources.Devices("Mouse\r\nBuilt-in thing\r\n\r\n", "Mouse\r\nKeyboard\r\n");
+Expect("wake: devices that may and those that could, each once", wakeDevices.SequenceEqual([new("Mouse", true), new("Built-in thing", true), new("Keyboard", false)]) && WakeSources.Devices("NONE\r\n\r\n", "").Count == 0);
+IReadOnlyList<WakeTimer> wakeTimers = WakeSources.ParseTimers("""
+    Timer set by [SERVICE] \Device\HarddiskVolume3\Windows\System32\svchost.exe (SystemEventsBroker) expires at 3:15:32 AM on 1/2/2027.
+      Reason: Windows will execute 'NT TASK\Sync' scheduled task that requested waking the computer.
+
+    Timer set by [PROCESS] \Device\HarddiskVolume3\Users\me\Alarm.exe expires at 07:00:00 on 02.01.2027.
+    """);
+Expect("wake: timers with who, when and why, without paths", wakeTimers.Count == 2 && wakeTimers[0] is { Name: "SystemEventsBroker service", When: "3:15:32 AM" } && wakeTimers[0].Reason.StartsWith("Windows will execute") && wakeTimers[1] == new WakeTimer("Alarm", "", "07:00:00") && WakeSources.ParseTimers("There are no active wake timers in the system.").Count == 0);
+ScheduledTasks.ReadWaking([]);
+WakeSources.ReadTimerSetting(pluggedIn: true);
+
+byte[] driveLog = new byte[512];
+driveLog[1] = 310 & 255; driveLog[2] = 310 >> 8; driveLog[3] = 100; driveLog[4] = 50; driveLog[5] = 7;
+BitConverter.TryWriteBytes(driveLog.AsSpan(48), 20_000_000L);
+BitConverter.TryWriteBytes(driveLog.AsSpan(128), 1323L);
+DriveHealth? goodDrive = DriveHealth.Parse("Disk X", driveLog);
+Expect("SSD: wear, temperature and data written", goodDrive is { LeftPercent: 93, Celsius: 37, WrittenTerabytes: > 10.23 and < 10.25, Hours: 1323, Problem: "" } && DriveHealth.Parse("Disk X", new byte[512]) is null);
+Expect("SSD: warnings, but not for a hot moment", (goodDrive! with { Warnings = 2 }).Problem == "" && (goodDrive with { Warnings = 4 }).Problem.Length > 0 && (goodDrive with { Warnings = 8 }).Problem.Contains("read") && (goodDrive with { UsedPercent = 91 }).Problem.Contains("90%") && (goodDrive with { Spare = 40 }).Problem.Length > 0);
+DriveHealth.ReadAll();
+
+SleepSession Slept(int day, double from, double hours, double? lost, string by = "") => new(TimeSpan.FromHours(hours), TimeSpan.FromHours(hours * 0.9), by) { Woke = new DateTimeOffset(new DateTime(2026, 3, day).AddHours(from + hours)), LostPercent = lost, LostWattHours = lost * 0.7 };
+SleepSession[] nights = [Slept(3, -1, 8, 2), Slept(3, 13, 0.5, 1), Slept(4, -2, 5, 4, "Mouse"), Slept(4, 4, 3, 2, "Lid"), Slept(4, 15, 4, 9)];
+IReadOnlyList<SleepSession> lastNight = SleepReport.NightBefore(new DateTime(2026, 3, 4), nights), nightBefore = SleepReport.NightBefore(new DateTime(2026, 3, 3), nights);
+string nightText = SleepReport.DescribeNight(lastNight, nightBefore, ("Mail", 1.5));
+Expect("night: its parts together, without the afternoon", lastNight.Count == 2 && nightBefore.Count == 2 && SleepReport.NightBefore(new DateTime(2026, 3, 5), nights).Count == 0);
+Expect("night: loss, who used the most and the night before", nightText.StartsWith("Asleep 8h 0m") && nightText.Contains("lost 6%") && nightText.Contains("Interrupted once (Mouse)") && nightText.Contains("Mail used the most") && nightText.EndsWith("The night before: lost 3%."));
+Expect("night: charged, unknown, and an app that hardly counts", SleepReport.DescribeNight([Slept(4, 0, 6, -20)], [], null).Contains("charged meanwhile") && SleepReport.DescribeNight([Slept(4, 0, 6, null)], [], null).Contains("not recorded") && !SleepReport.DescribeNight(lastNight, [], ("Mail", 0.2)).Contains("Mail"));
+
+var dimmerSettings = new AppSettings { EnableScreenDimmer = true, EnableDimmerPerPower = true, ScreenDimmerLevel = 60 };
+ScreenDimmerService.SwitchPower(dimmerSettings, pluggedIn: false);
+bool firstKeeps = dimmerSettings.ScreenDimmerLevel == 60;
+ScreenDimmerService.SwitchPower(dimmerSettings, pluggedIn: true);
+dimmerSettings.ScreenDimmerLevel = 20;
+ScreenDimmerService.SwitchPower(dimmerSettings, pluggedIn: false);
+bool batteryLevel = dimmerSettings.ScreenDimmerLevel == 60;
+ScreenDimmerService.SwitchPower(dimmerSettings, pluggedIn: true);
+Expect("dimmer: each power source gets its last level back", firstKeeps && batteryLevel && dimmerSettings.ScreenDimmerLevel == 20 && !ScreenDimmerService.SwitchPower(dimmerSettings, pluggedIn: true));
+(dimmerSettings.DimmerLevelBeforeEvening, dimmerSettings.ScreenDimmerLevel) = (20, 45);
+ScreenDimmerService.SwitchPower(dimmerSettings, pluggedIn: false);
+Expect("dimmer: in the evening the schedule goes first, and the morning gets the right level", dimmerSettings.ScreenDimmerLevel == 45 && dimmerSettings.DimmerLevelBeforeEvening == 60);
+Expect("dimmer: without the setting nothing changes", !ScreenDimmerService.SwitchPower(new AppSettings { EnableScreenDimmer = true, ScreenDimmerLevel = 60 }, pluggedIn: false));
+
+DateTimeOffset growthNow = noon;
+UsageSlice MemorySlice(int minutesAgo, double leaky, double steady) => new(growthNow.AddMinutes(-minutesAgo), 60, false, 0, null, 0, [], AppMemory: new() { ["Leaky"] = leaky * 60, ["Steady"] = steady * 60 });
+UsageSlice[] growth = Enumerable.Range(1, 240).Reverse().Select(ago => MemorySlice(ago, 400 + (240 - ago) * 20, 3000 + ago % 7 * 300)).ToArray();
+var growing = SystemAlertRules.FindGrowing(growth, growthNow, new HashSet<string>());
+Expect("memory that keeps growing: only the app that never gives any back", growing is { Name: "Leaky" } && growing.Value.Text.Contains("381 MB") && SystemAlertRules.FindGrowing(growth, growthNow, new HashSet<string> { "Leaky" }) is null);
+Expect("memory that keeps growing: not old news and not a big app that grew a little", SystemAlertRules.FindGrowing(growth, growthNow.AddHours(1), new HashSet<string>()) is null && SystemAlertRules.FindGrowing(growth.Select(slice => slice with { AppMemory = new() { ["Big"] = (8000 + slice.AppMemory!["Leaky"] / 60 / 4) * 60 } }).ToArray(), growthNow, new HashSet<string>()) is null);
+
+string reportPage = HtmlReport.Build("Day <1>", noon.AddHours(-2), noon, [new("Used", "5%")], [new LiveCard("Cpu", "CPU", "12%", "Average", [new(noon.AddHours(-1.5), 50), new(noon.AddHours(-1), null), new(noon.AddMinutes(-30), 100)], 0, 100, "%", "N0")],
+    [new AppUsageRow("<script>alert(1)</script>", 5, 10, TimeSpan.FromMinutes(3), 1, 50, true)], [new GraphEvent(noon.AddHours(-1), "A & B")]);
+Expect("report: names of programs are only text", !reportPage.Contains("<script>alert") && reportPage.Contains("&lt;script&gt;alert(1)") && reportPage.Contains("Day &lt;1&gt;") && reportPage.Contains("A &amp; B"));
+Expect("report: a gap stays a gap", reportPage.Contains("d=\"M250 70h.1M750 0h.1\""));
+
+string updateFile = Path.Combine(Path.GetTempPath(), $"powertray-check-{Guid.NewGuid():N}.exe");
+File.WriteAllText(updateFile, "setup");
+string rightHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("setup"u8)).ToLowerInvariant();
+using (UpdateCheck.OpenChecked(updateFile, rightHash))
+{
+    bool isLocked = false;
+    try { File.WriteAllText(updateFile, "other"); } catch (IOException) { isLocked = true; }
+    Expect("update: the checked file cannot be replaced before it runs", isLocked);
+}
+
+bool isRefused = false;
+try { UpdateCheck.OpenChecked(updateFile, new string('0', 64)); } catch (InvalidDataException) { isRefused = true; }
+Expect("update: another file is refused and deleted", isRefused && !File.Exists(updateFile));
+string ReleaseJson(string url, string digest) => $$"""{"tag_name":"v2.0.0","assets":[{"name":"notes.txt"},{"name":"PowerTraySetup-2.0.0.exe","browser_download_url":"{{url}}","digest":{{digest}}}]}""";
+Expect("update: installs only from the release page and only with a checksum", UpdateCheck.ParseNewer(ReleaseJson("https://github.com/AndreySemjonov/PowerTray/releases/download/v2.0.0/x.exe", "\"sha256:ab\""), new Version(1, 0)) is { Setup: not null, Sha256: "ab" }
+    && UpdateCheck.ParseNewer(ReleaseJson("https://example.com/x.exe", "\"sha256:ab\""), new Version(1, 0)) is { Setup: null } && UpdateCheck.ParseNewer(ReleaseJson("https://github.com/AndreySemjonov/PowerTray/releases/download/v2.0.0/x.exe", "null"), new Version(1, 0)) is { Setup: null });
+
+// A throwaway process that a "crash" leaves slow, with a low priority and one processor.
+using (var left = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping.exe", "-n 60 127.0.0.1") { CreateNoWindow = true, RedirectStandardOutput = true })!)
+{
+    try
+    {
+        var leftKey = (left.Id, left.StartTime.ToFileTime());
+        nint allProcessors = left.ProcessorAffinity;
+        var slowed = new EfficiencyModeService();
+        slowed.SlowDown("ping", [leftKey]);
+        var limited = new ProcessorLimits();
+        limited.Limit("ping", 1, [leftKey]);
+        CrashRestart.Remember(slowed.Changes.Concat(limited.Changes));
+        left.Refresh();
+        bool wasChanged = left.PriorityClass == System.Diagnostics.ProcessPriorityClass.Idle && left.ProcessorAffinity != allProcessors;
+        int putBack = CrashRestart.PutBack();
+        left.Refresh();
+        Expect("after a crash: other programs are as they were before", wasChanged && putBack == 2 && left.PriorityClass != System.Diagnostics.ProcessPriorityClass.Idle && left.ProcessorAffinity == allProcessors && CrashRestart.PutBack() == 0);
+    }
+    finally
+    {
+        left.Kill();
+    }
+}
 
 IReadOnlyList<WindowsServiceInfo> services = WindowsServices.ReadAll();
 Expect("services: all with their state, start and process", services.Count > 50 && services.Single(service => service.Id == "RpcSs") is { IsRunning: true, ProcessId: > 0, Start: "Automatic", CanStop: false, CanStart: false });

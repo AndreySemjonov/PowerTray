@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PowerTray Dimmer"
         Width="420"
-        Height="320"
+        Height="372"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         WindowStyle="None"
@@ -73,6 +73,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <Grid>
@@ -110,6 +111,12 @@
                                   Content="Extend brightness keys below hardware minimum"
                                   IsChecked="{Binding ExtendBrightnessKeys}"
                                   Margin="0,16,0,0" />
+                        <CheckBox Grid.Row="4"
+                                  Content="Own level for battery and charger"
+                                  IsChecked="{Binding HasLevelPerPower}"
+                                  IsEnabled="{Binding IsFeatureEnabled}"
+                                  ToolTip="The last level you used on battery comes back when you unplug the charger, and the other one when you plug it in."
+                                  Margin="0,8,0,0" />
                     </Grid>
                 </Border>
 

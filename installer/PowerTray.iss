@@ -54,6 +54,8 @@ Name: "pawnio"; Description: "Install the PawnIO driver, to show the CPU tempera
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch PowerTray"; Flags: nowait postinstall skipifsilent
+; An update from inside PowerTray: it closed itself for this, so it comes back.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-service.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "PowerTrayBatteryImpactService"
@@ -67,6 +69,11 @@ const
 var
   IsRestartNeeded: Boolean;
   RuntimePage: TDownloadWizardPage;
+
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
 
 function NeedRestart: Boolean;
 begin

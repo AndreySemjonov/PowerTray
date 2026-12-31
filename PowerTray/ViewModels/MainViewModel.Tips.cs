@@ -89,13 +89,15 @@ public sealed partial class MainViewModel
             SystemViewIndex = (int)SystemView.Startup;
             ShowPage(DashboardPage.System);
         }),
-        _ => new("Show", "Open the sleeps on the History tab", () =>
-        {
-            HistoryView = 1;
-            HistoryList = 2;
-            ShowPage(DashboardPage.History);
-        })
+        _ => new("Show", "Open the sleeps on the History tab", ShowSleeps)
     };
+
+    private void ShowSleeps()
+    {
+        HistoryView = 1;
+        HistoryList = 2;
+        ShowPage(DashboardPage.History);
+    }
 
     private void SetTipBrightness(int percent)
     {

@@ -32,7 +32,7 @@ public sealed partial class MainViewModel
     // Startup apps mostly do not run.
     public bool HasSystemTrend => _systemView is SystemView.Services or SystemView.Connections;
     private string _startupNote = string.Empty;
-    public string SystemNote => _systemView switch { SystemView.Startup => _startupNote, SystemView.Programs => _programsNote, _ => string.Empty };
+    public string SystemNote => _systemView switch { SystemView.Startup => _startupNote, SystemView.Programs => _programsNote, SystemView.Wake => _wakeNote, SystemView.Changes => ChangesNote, _ => string.Empty };
     public bool HasFourthColumn => _systemView is SystemView.Startup or SystemView.Programs;
     public string FourthColumnToolTip => _systemView == SystemView.Startup ? "What its CPU work costs on battery. 1000 mWh are 1 Wh." : "What all its starts together used of the whole CPU.";
     // Next to nothing: 1% of the CPU, or 50 KB/s.
@@ -42,14 +42,19 @@ public sealed partial class MainViewModel
     public bool IsComputerView => _systemView == SystemView.Computer;
     public bool IsSystemListVisible => !IsComputerView;
     // Connections have nothing to switch.
-    public bool HasSystemActions => _systemView is SystemView.Startup or SystemView.Services;
+    public bool HasSystemActions => _systemView is SystemView.Startup or SystemView.Services or SystemView.Wake or SystemView.Changes;
+    public bool HasWindowsList => HasSystemActions && !IsChangesView;
     public bool CanSwitchSelected => SelectedSystemRow?.Row.Action.Length > 0;
-    public string SwitchSelectedText => SelectedSystemRow?.Row is { Action.Length: > 0 } row ? row.Action : _systemView == SystemView.Startup ? "Turn off" : "Stop";
-    public string SwitchSelectedToolTip => _systemView == SystemView.Startup
-        ? "From the next sign-in on. Apps for everyone and from the Store can only be switched in Windows settings."
-        : "Windows asks for an administrator. Some services cannot be stopped or started.";
-    public string OpenInWindowsText => _systemView != SystemView.Startup ? "Windows services" : IsTaskSelected ? "Task Scheduler" : "Windows settings";
-    private bool IsTaskSelected => _systemView == SystemView.Startup && SelectedSystemRow?.Row.First.StartsWith(ScheduledTasks.Source) == true;
+    public string SwitchSelectedText => SelectedSystemRow?.Row is { Action.Length: > 0 } row ? row.Action : _systemView switch { SystemView.Services => "Stop", SystemView.Changes => "Put back", _ => "Turn off" };
+    public string SwitchSelectedToolTip => _systemView switch
+    {
+        SystemView.Startup => "From the next sign-in on. Apps for everyone and from the Store can only be switched in Windows settings.",
+        SystemView.Wake => "Whether it may wake this PC. For a device Windows asks for an administrator.",
+        SystemView.Changes => "Ends the chosen change for good.",
+        _ => "Windows asks for an administrator. Some services cannot be stopped or started."
+    };
+    public string OpenInWindowsText => IsTaskSelected ? "Task Scheduler" : _systemView switch { SystemView.Startup => "Windows settings", SystemView.Wake => "Device Manager", _ => "Windows services" };
+    private bool IsTaskSelected => _systemView is SystemView.Startup or SystemView.Wake && SelectedSystemRow?.Row.First.StartsWith(ScheduledTasks.Source) == true;
 
     public int SystemViewIndex
     {
@@ -129,7 +134,7 @@ public sealed partial class MainViewModel
     {
         try
         {
-            Process.Start(new ProcessStartInfo(_systemView != SystemView.Startup ? "services.msc" : IsTaskSelected ? "taskschd.msc" : "ms-settings:startupapps") { UseShellExecute = true })?.Dispose();
+            Process.Start(new ProcessStartInfo(IsTaskSelected ? "taskschd.msc" : _systemView switch { SystemView.Startup => "ms-settings:startupapps", SystemView.Wake => "devmgmt.msc", _ => "services.msc" }) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) // Also when the administrator question is answered with No.
         {
@@ -154,7 +159,7 @@ public sealed partial class MainViewModel
         SelectedProcess = Processes.FirstOrDefault(item => item.Row.ProcessId == processId) ?? Processes.FirstOrDefault(item => !item.Row.IsGroup);
     }
 
-    // Switches a startup app, or starts or stops a service. The window asks first where that can hurt.
+    // Switches a startup app or what may wake the PC, starts or stops a service, or ends what PowerTray does. The window asks first where that can hurt.
     public async Task SwitchSystemRowAsync(SystemRow row)
     {
         if (row.Action.Length == 0)
@@ -162,7 +167,15 @@ public sealed partial class MainViewModel
             return;
         }
 
-        if (_systemView == SystemView.Startup)
+        if (_systemView == SystemView.Wake)
+        {
+            await SwitchWakeAsync(row);
+        }
+        else if (_systemView == SystemView.Changes)
+        {
+            await PutBackAsync(row);
+        }
+        else if (_systemView == SystemView.Startup)
         {
             if (StartupApps.ReadAll().FirstOrDefault(app => app.CanSwitch && app.IsOn == row.IsOn && KeyOf(app) == row.Key) is { } app)
             {
@@ -199,7 +212,7 @@ public sealed partial class MainViewModel
                 await CheckBluetoothAsync(DateTimeOffset.Now);
                 IReadOnlyList<BluetoothBattery> devices = _bluetoothBatteries;
                 (ComputerFacts, ComputerCards) = await Task.Run<(IReadOnlyList<LiveFact>, IReadOnlyList<LiveCard>)>(() =>
-                    ([.. CameraFacts(), .. BluetoothFacts(devices), .. ComputerInfo.Read(memory)], [.. ReadComputerCards(battery, samples), .. BluetoothCards(devices)]));
+                    ([.. CameraFacts(), .. BluetoothFacts(devices), .. ComputerInfo.Read(memory)], [.. ReadComputerCards(battery, samples), .. DriveCards(), .. BluetoothCards(devices)]));
                 OnPropertyChanged(nameof(ComputerFacts));
                 OnPropertyChanged(nameof(ComputerCards));
             }
@@ -207,7 +220,7 @@ public sealed partial class MainViewModel
             {
                 IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
                 Func<IEnumerable<int>, IReadOnlyList<float>> trendOf = _processStatsService.GetTrends(TrendControl.Readings, view == SystemView.Connections ? ProcessReading.Network : ProcessReading.Cpu);
-                (IReadOnlyList<SystemRow> rows, string text) = view == SystemView.Programs ? await ReadProgramStartsAsync() : await Task.Run(() => view switch
+                (IReadOnlyList<SystemRow> rows, string text) = view == SystemView.Programs ? await ReadProgramStartsAsync() : view == SystemView.Wake ? await ReadWakeAsync() : view == SystemView.Changes ? ReadChanges() : await Task.Run(() => view switch
                 {
                     SystemView.Startup => ReadStartup(),
                     SystemView.Services => ReadServices(usage, trendOf),
@@ -238,6 +251,9 @@ public sealed partial class MainViewModel
             await RefreshSystemAsync();
         }
     }
+
+    private static IEnumerable<LiveCard> DriveCards() => DriveHealth.ReadAll()
+        .Select(drive => new LiveCard("Device", drive.Name, $"{drive.LeftPercent}%", drive.Text, [], 0, 0, "%", "N0", IsOverLimit: drive.Problem.Length > 0) { Percent = drive.LeftPercent });
 
     // A drive letter gets the graph of the disk it is on. The letters of cloud storage are on none.
     private IReadOnlyList<LiveCard> ReadComputerCards(BatteryHealthInfo battery, SensorSample[] samples)
@@ -332,10 +348,12 @@ public sealed partial class MainViewModel
             SystemView.Startup => ["Name", "From", "CPU", "Disk", "Battery", "Status"],
             SystemView.Services => ["Name", "Starts", "PID", "CPU now", "", "Status"],
             SystemView.Programs => ["Program", "Started by", "Starts", "Lasts", "CPU", "How often"],
+            SystemView.Wake => ["Name", "What it is", "Next time", "", "", "Status"],
+            SystemView.Changes => ["App", "How long", "", "", "", "Status"],
             _ => ["App", "Other side", "Where", "Port here", "", "Status"]
         };
         SystemHeaders = Enum.GetValues<SystemColumn>().ToDictionary(column => column.ToString(), column => names[(int)column] + (column != _systemSort ? "" : _isSystemSortAscending ? " ↑" : " ↓"));
-        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasSystemTrend), nameof(HasFourthColumn), nameof(FourthColumnToolTip), nameof(SystemNote), nameof(SystemTrendLeast), nameof(SystemTrendText) })
+        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasWindowsList), nameof(IsChangesView), nameof(HasSystemTrend), nameof(HasFourthColumn), nameof(FourthColumnToolTip), nameof(SystemNote), nameof(SystemTrendLeast), nameof(SystemTrendText) })
         {
             OnPropertyChanged(property);
         }

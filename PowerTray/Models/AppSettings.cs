@@ -97,6 +97,12 @@ public sealed class AppSettings
     public int DimmerEveningLevel { get; set; } = 45;
     // Set while the schedule dims: what comes back in the morning.
     public double? DimmerLevelBeforeEvening { get; set; }
+    // Another level on battery than with the charger. The last one of each comes back when the charger is plugged in or out.
+    public bool EnableDimmerPerPower { get; set; }
+    public double? DimmerLevelOnBattery { get; set; }
+    public double? DimmerLevelOnCharger { get; set; }
+    // Which of the two the level now belongs to.
+    public bool? DimmerPluggedIn { get; set; }
     public int DrainAlertWatts { get; set; }
     public int AppDrainAlertPercent { get; set; } = 20;
     // 0 = off.
@@ -108,6 +114,12 @@ public sealed class AppSettings
     public bool EnableChargerAlert { get; set; } = true;
     public bool EnableBatterySummary { get; set; } = true;
     public bool EnableSleepDrainAlert { get; set; } = true;
+    public bool EnableNightReport { get; set; } = true;
+    public DateTimeOffset? LastNightReport { get; set; }
+    public bool EnableMemoryGrowthAlert { get; set; } = true;
+    public bool EnableDriveAlert { get; set; } = true;
+    // What was told about the drives, so it is told once.
+    public string DriveProblem { get; set; } = string.Empty;
     public bool EnableWeeklyReport { get; set; } = true;
     public DateTimeOffset? LastWeeklyReport { get; set; }
     public bool EnableBatteryChangeAlert { get; set; } = true;
@@ -120,6 +132,8 @@ public sealed class AppSettings
     public DateTimeOffset? LastUpdateCheck { get; set; }
     public List<string> EfficiencyModeAppsOnBattery { get; set; } = [];
     public List<AppRule> AppRules { get; set; } = [];
+    // Scheduled tasks that may not wake the PC any more, to be able to undo it.
+    public List<string> WakeTasksTurnedOff { get; set; } = [];
     // Set while an app has another power plan than the user's.
     public BeforeAppPlan? BeforeAppPlan { get; set; }
     // What "Save battery" does besides the power plan. The brightness is a percentage of the one before, 100 = no change.

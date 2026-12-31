@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Windows.Input;
 using PowerTray.Models;
 using PowerTray.Services;
@@ -71,8 +72,6 @@ public sealed partial class MainViewModel
     private static readonly TimeSpan AppDrainAlertCooldown = TimeSpan.FromHours(2);
     private readonly Dictionary<string, DateTimeOffset> _lastAppDrainAlerts = new(StringComparer.OrdinalIgnoreCase);
     private readonly EfficiencyModeService _efficiencyMode = new();
-
-    public event EventHandler<string>? UpdateFound;
 
     public static IReadOnlyList<UsagePeriod> UsagePeriods { get; } =
     [
@@ -384,6 +383,21 @@ public sealed partial class MainViewModel
         }
     }
 
+    private async Task InstallUpdateAsync(NewVersion version)
+    {
+        try
+        {
+            StatusMessage = $"Downloading {version.Name}...";
+            await UpdateCheck.InstallAsync(version);
+            System.Windows.Application.Current.Shutdown();
+        }
+        catch (Exception ex) // Also when Windows' question is answered with No.
+        {
+            LogService.Error(ex, "Could not install the new version.");
+            Notify($"{version.Name} was not installed: {ex.Message}");
+        }
+    }
+
     // At most once a week, and only when the user turned it on.
     private async Task CheckForUpdateAsync(DateTimeOffset now)
     {
@@ -398,7 +412,9 @@ public sealed partial class MainViewModel
         {
             if (await UpdateCheck.FindNewerAsync() is { } version)
             {
-                UpdateFound?.Invoke(this, $"PowerTray {version} is out, you have {UpdateCheck.CurrentVersion.ToString(3)}. Click to open the download page.");
+                var page = new AlertButton("What is new", "Opens the page of the new version", () => Process.Start(new ProcessStartInfo(UpdateCheck.ReleasesPage) { UseShellExecute = true })?.Dispose());
+                ShowAlert(new Alert("New version", $"{version.Name} is out, you have {UpdateCheck.CurrentVersion.ToString(3)}.", TimeSpan.FromMinutes(1),
+                    version.Setup is null ? [page] : [new("Install", "Downloads it from GitHub, checks it and installs it. PowerTray closes and starts again.", () => _ = InstallUpdateAsync(version)), page]));
             }
         }
         catch (Exception ex)

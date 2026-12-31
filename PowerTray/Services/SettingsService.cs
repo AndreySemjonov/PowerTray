@@ -120,6 +120,12 @@ public sealed class SettingsService
         settings.BrightnessToPutBack = own.BrightnessToPutBack;
         settings.ChargeTopUpRestoreMode = own.ChargeTopUpRestoreMode;
         settings.FullChargeBy = own.FullChargeBy;
+        settings.WakeTasksTurnedOff = own.WakeTasksTurnedOff;
+        settings.DimmerLevelOnBattery = own.DimmerLevelOnBattery;
+        settings.DimmerLevelOnCharger = own.DimmerLevelOnCharger;
+        settings.DimmerPluggedIn = own.DimmerPluggedIn;
+        settings.LastNightReport = own.LastNightReport;
+        settings.DriveProblem = own.DriveProblem;
     }
 
     public void Save(AppSettings settings)

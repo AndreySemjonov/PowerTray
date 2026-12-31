@@ -354,6 +354,15 @@ internal static class Program
         yield return ("save battery: and then it comes back", brightness == 80);
         var darker = new BrightnessToPutBack(80, 40);
         yield return ("save battery: a brightness the user chose on battery stays", MainViewModel.ShouldPutBack(darker, 70, pluggedIn: false) == false && MainViewModel.ShouldPutBack(darker, 41, pluggedIn: false) == true);
+
+        service.Current.AppRules = [new AppRule("Some app", Processors: 2, Plan: WindowsPowerMode.Balanced, IsQuiet: true, Priority: 0x4000)];
+        service.Current.EfficiencyModeAppsOnBattery = ["Other app"];
+        Run("StartSavingBatteryAsync");
+        var listed = ((IReadOnlyList<SystemRow>, string))typeof(MainViewModel).GetMethod("ReadChanges", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, [])!;
+        yield return ("what PowerTray changes: everything is listed", listed.Item1.Count == 5 && listed.Item1.Count(row => row.IsOn) == 1 && listed.Item1.All(row => row.Action.Length > 0));
+        RunTask(viewModel.PutEverythingBackAsync());
+        yield return ("what PowerTray changes: all of it goes back, other rules stay", !viewModel.IsSavingBattery && plans.OnBattery == WindowsPowerMode.BestPerformance && brightness == 80
+            && service.Current.EfficiencyModeAppsOnBattery.Count == 0 && service.Current.AppRules is [{ App: "Some app", IsQuiet: true, Processors: 0, Plan: null, Priority: 0 }]);
         viewModel.Stop();
 
         void Plug(bool isIn)
@@ -367,7 +376,11 @@ internal static class Program
         void Run(string method, object? argument = null, Action? first = null)
         {
             first?.Invoke();
-            Task task = argument is null ? Call(method) : Call(method, argument);
+            RunTask(argument is null ? Call(method) : Call(method, argument));
+        }
+
+        void RunTask(Task task)
+        {
             // The steps after an await run on this thread.
             var frame = new DispatcherFrame();
             task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);

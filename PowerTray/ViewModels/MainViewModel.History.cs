@@ -260,6 +260,17 @@ public sealed partial class MainViewModel
         .Select(app => (IReadOnlyList<object?>)[app.Name, app.WattHours, app.AveragePercent, app.MaxPercent, app.GpuPercent, app.Memory.Average, app.DiskMegabytes, app.ActiveTime.TotalMinutes])
         .Prepend(["App", "Battery (Wh)", "CPU average (%)", "CPU highest (%)", "GPU average (%)", "Memory average (MB)", "Disk (MB)", "Busy (minutes)"]);
 
+    // The shown day, week or marked time as a page. The future is left out.
+    public string HistoryReport()
+    {
+        DateTimeOffset now = DateTimeOffset.Now;
+        (DateTimeOffset from, DateTimeOffset to) = HistoryRange;
+        to = to > now && from < now ? now : to;
+        return HtmlReport.Build(IsHistoryWeek ? $"{from.LocalDateTime:d MMMM} - {to.AddTicks(-1).LocalDateTime:d MMMM yyyy}" : from.LocalDateTime.ToString("dddd d MMMM yyyy"), from, to,
+            DescribeBattery(BatteryHistory.Sum(BatteryUsage.Buckets, from, to)).Where(fact => fact.Text.Length > 0).ToArray(), HistoryCards.Select(card => card.Row).ToArray(),
+            _historyApps.OrderByDescending(app => app.WattHours).ThenByDescending(app => app.AveragePercent).ToArray(), EventsBetween(from, to));
+    }
+
     public IEnumerable<IReadOnlyList<object?>> HistoryReadingsTable()
     {
         (DateTimeOffset from, DateTimeOffset to) = HistoryRange;

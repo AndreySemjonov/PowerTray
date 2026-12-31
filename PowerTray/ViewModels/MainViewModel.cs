@@ -661,7 +661,12 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        PutAppPlanBack(); // Only left over after a crash.
+        PutAppPlanBack(); // Only left over after a crash, like the next one.
+        if (CrashRestart.PutBack() is > 0 and var processes)
+        {
+            LogService.Info($"PowerTray did not end normally the last time. {processes} processes have their own priority and processors again.");
+        }
+
         _started = true;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -705,9 +710,15 @@ public sealed partial class MainViewModel : ObservableObject
         _efficiencyMode.RestoreAll();
         _appPriorities.RestoreAll();
         _processorLimits.RestoreAll();
+        RememberChanges();
         PutAppPlanBack();
         _pausedApps.Dispose();
     }
+
+    // The slowed ones first: what they had before that can be a priority the user chose, and that goes back too.
+    private void RememberChanges() => CrashRestart.Remember(_efficiencyMode.Changes.Concat(_appPriorities.Changes).Concat(_processorLimits.Changes));
+
+    public void TellRestarted() => Warn("PowerTray was restarted", "It stopped by itself, and Windows started it again. What it had changed is back to normal, and your rules work again. The reason is in the log file.");
 
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
@@ -757,6 +768,7 @@ public sealed partial class MainViewModel : ObservableObject
         SyncDellThermalForPowerSourceChangeIfNeeded(status.IsPluggedIn, mode);
         RunChargeTopUpCheck(status);
         UpdateRefreshRate(status.IsPluggedIn);
+        _screenDimmerService.FollowPower(status.IsPluggedIn);
         if (status.IsPluggedIn)
         {
             _ = StopSavingBatteryAsync(pluggedIn: true);
@@ -836,6 +848,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(KeepsWindowReady));
         NotifyDashboardWindowBehaviorChanged();
         _screenDimmerService.ApplySettings();
+        _screenDimmerService.FollowPower(Battery.IsPluggedIn);
         NotifyScreenDimmerChanged();
         NotifyWindowsThemeToggleChanged();
         OnPropertyChanged(nameof(IsDellChargeModeAvailable));
@@ -1150,16 +1163,20 @@ public sealed partial class MainViewModel : ObservableObject
                 CheckDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
                 CheckHeat(snapshot.Timestamp);
                 CheckMemory(snapshot.Timestamp);
+                _ = CheckNightAsync(snapshot.Timestamp);
+                _ = CheckDrivesAsync(snapshot.Timestamp);
                 if (snapshot.ProcessStats is not null)
                 {
                     UpdateEfficiencyMode(battery.IsPluggedIn);
                     UpdateProcessorLimits();
                     UpdateAppPriorities();
+                    RememberChanges();
                     _ = UpdateAppPlanAsync();
                     CheckDone(snapshot.Timestamp);
                     CheckAppDrainAlert(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckForgottenApps(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckBudgets(battery.IsPluggedIn, snapshot.Timestamp);
+                    CheckMemoryGrowth(snapshot.Timestamp);
                     CheckBatterySession(battery.IsPluggedIn, snapshot.Timestamp);
                     CheckWeeklyReport(snapshot.Timestamp);
                     CheckBatteryChange(snapshot.Timestamp);

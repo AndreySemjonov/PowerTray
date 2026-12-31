@@ -10,7 +10,9 @@ public enum SystemView
     Services,
     Connections,
     Computer,
-    Programs
+    Programs,
+    Wake,
+    Changes
 }
 
 public enum SystemColumn
@@ -23,7 +25,7 @@ public enum SystemColumn
     Status
 }
 
-// One line of a list on the System tab: a startup app, a service or a connection. What the middle columns mean depends on the list.
+// One line of a list on the System tab: a startup app, a service, a connection and so on. What the middle columns mean depends on the list.
 public sealed record SystemRow(string Key, string Name, string Detail, string First, string Second, string Third, string Status, bool IsOn)
 {
     public ImageSource? Icon { get; init; }

@@ -276,9 +276,12 @@
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding MemoryAlertPercent}" AutomationProperties.Name="Memory alert, % in use (0 = off)" />
                                     <TextBlock Text="Memory alert, % in use (0 = off)" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <CheckBox Content="App whose memory keeps growing" IsChecked="{Binding EnableMemoryGrowthAlert}" ToolTip="Notify when the memory of an app only ever went up, by at least 1 GB, and is now at least twice as much. Once a day per app, with a button to restart it." />
+                                <CheckBox Content="SSD wears out or has problems" IsChecked="{Binding EnableDriveAlert}" ToolTip="Notify when an SSD reports a problem, or 90% of its planned life is used. Once." />
                                 <CheckBox Content="CPU too hot" IsChecked="{Binding EnableHeatAlert}" ToolTip="Notify when the CPU was at 95 °C or slowed itself down for 3 minutes, and which app did the most work. At most every two hours." />
                                 <CheckBox Content="Charger problems" IsChecked="{Binding EnableChargerAlert}" ToolTip="Notify when the charger keeps dropping out, or when the battery drains or barely charges for 10 minutes while plugged in." />
                                 <CheckBox Content="Battery loss during sleep" IsChecked="{Binding EnableSleepDrainAlert}" ToolTip="Notify when the battery lost 5% or more in an hour or more of sleep, at 0.5% per hour or faster." />
+                                <CheckBox Content="Report of the night" IsChecked="{Binding EnableNightReport}" ToolTip="Once in the morning, after at least 3 hours of sleep: how long the PC was asleep, what the battery lost, which app used the most of it, and the night before." />
                                 <CheckBox Content="Summary when plugged in" IsChecked="{Binding EnableBatterySummary}" ToolTip="After at least 10 minutes on battery: how long it was, how much it used, and the five apps that used the most, each with a button to slow it down on battery." />
                                 <CheckBox Content="Battery lasts shorter than before" IsChecked="{Binding EnableBatteryChangeAlert}" ToolTip="At most once a week: when the last 3 days on battery used clearly more than the 11 days before, and which app or part is the likely reason." />
                                 <CheckBox Content="App got busier with an update" IsChecked="{Binding EnableAppUpdateAlert}" ToolTip="When a new version of an app uses at least half as much CPU or GPU again as the one before. Told once per version, after two hours of use." />
@@ -361,7 +364,7 @@
                                 <CheckBox Content="Open the window faster (uses about 55 MB more memory)" IsChecked="{Binding KeepWindowReady}" ToolTip="Prepares the window right after the start and keeps it. Without this it is prepared when you open it, and given back 10 minutes after you close it." />
                                 <CheckBox Content="Background readings" IsChecked="{Binding EnableBackgroundReadings}" ToolTip="Off pauses battery, sensor and process readings while hidden. Live readings resume when you open the dashboard." />
                                 <CheckBox Content="Open PowerTray with Ctrl+Alt+P" IsChecked="{Binding EnableOpenShortcut}" ToolTip="Works everywhere in Windows. Press it again to close the window. Word and Visual Studio use the same keys; while this is on, PowerTray gets them." />
-                                <CheckBox Content="Tell me about new versions" IsChecked="{Binding EnableUpdateCheck}" ToolTip="Asks GitHub once a week for the newest release. Nothing is downloaded by itself, and nothing about you or this PC is sent." />
+                                <CheckBox Content="Tell me about new versions" IsChecked="{Binding EnableUpdateCheck}" ToolTip="Asks GitHub once a week for the newest release. It is downloaded and installed only when you click Install, and nothing about you or this PC is sent." />
                                 <TextBlock Text="Look" Style="{StaticResource GroupTitle}" />
                                 <DockPanel Margin="0,0,0,8">
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding Themes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Theme}" AutomationProperties.Name="Theme" />
@@ -380,6 +383,7 @@
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding DimmerEveningLevel}" AutomationProperties.Name="Dimmer in the evening, %" />
                                     <TextBlock Text="Dimmer in the evening, %" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <CheckBox Content="Own dimmer level for battery and charger" IsChecked="{Binding EnableDimmerPerPower}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show). The last level you used on battery comes back when you unplug the charger, and the other one when you plug it in." />
                                 <TextBlock Text="To keep the dimmer off for photos or films, right-click the app in a list." Style="{StaticResource Note}" />
                                 <TextBlock Text="New PC or fresh start" Style="{StaticResource GroupTitle}" />
                                 <TextBlock Text="A file with all settings except the BIOS password. It holds the names of your Wi-Fi networks if you made Wi-Fi profiles." Style="{StaticResource Note}" />

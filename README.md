@@ -134,6 +134,12 @@ Missed one? *Alerts* on the History tab keeps the last 100 messages.
 
 **Sleep loss alert** (on by default, *Battery loss during sleep* in Settings): notifies you after waking up when the battery lost 5% or more in at least an hour of sleep, at 0.5% per hour or faster. It also says what Windows recorded about that sleep: how much of it was deep sleep, how often it was interrupted, and what ended it. PowerTray must have been running, with background readings on if the dashboard is closed.
 
+**Report of the night** (on by default, in Settings under *Alerts*): once in the morning, after at least 3 hours of sleep, one message with how long the PC was asleep, what the battery lost, how often the sleep was interrupted, which app used the most of it, and what the night before lost.
+
+**Memory that keeps growing** (on by default, *App whose memory keeps growing* in Settings): names an app whose memory only ever went up, by at least 1 GB, and is now at least twice as much. Buttons: *Restart* or *End*, *Show*, and *Don't warn again*. At most once a day per app.
+
+**SSD alert** (on by default, *SSD wears out or has problems* in Settings): tells you once when an NVMe SSD reports a problem, or when 90% of its planned life is used.
+
 **Lower refresh rate on battery** (off by default, *Screen refresh rate* under *Battery* in Settings): lowers the built-in screen to the rate you pick when you unplug, and goes back to your own rate when you plug in or close PowerTray. It never raises the rate. The screen can go dark for a moment. Windows keeps your own rate saved, so signing out also brings it back.
 
 <a id="save-battery-by-itself"></a>**Save battery by itself** (off by default, *Save battery button* under *Battery* in Settings): below that level on battery, PowerTray turns on *Save battery* and tells you. The button or the charger puts everything back. If you turn it off by hand, it stays off until you plug in or restart PowerTray. It waits while an app test runs, and Wi-Fi profiles do not change the power plan while it is on. It needs background readings while the dashboard is closed.
@@ -189,7 +195,7 @@ The **quick bar** stays at the top of every tab:
 
 - **Power plan**: Efficiency, Balanced or Performance, one click each. These are always there.
 - **Save battery**: one click sets the power plan to Power efficiency, halves the screen brightness (never below 20%), lowers the built-in screen to 60 Hz, and runs busy apps you are not using in Efficiency mode. *Save battery button* under *Battery* in Settings chooses how dark the screen gets, and whether it changes the refresh rate and slows apps. Another click puts everything back, and so does plugging in the charger. What you changed yourself in between stays as you set it. External screens keep their brightness. The button is there only on battery. It can also turn on by itself: see [Save battery by itself](#save-battery-by-itself).
-- **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets. *Dim by itself in the evening* under *General* in Settings (off by default) darkens the screen between two times and then goes back to your level; what you change by hand in between stays. For photos or films, right-click the app and choose *No screen dimmer while it is in front*.
+- **Screen dimmer**: drag the slider. Click the sun to turn it off or back to the last level, right-click it for presets. *Dim by itself in the evening* under *General* in Settings (off by default) darkens the screen between two times and then goes back to your level; what you change by hand in between stays. With *Own dimmer level for battery and charger* (off by default) the last level you used on battery comes back when you unplug the charger, and the other one when you plug it in. For photos or films, right-click the app and choose *No screen dimmer while it is in front*.
 - **Charge** and thermal: two small buttons for the Dell charge mode and thermal profile. They need Dell Command | Configure.
 
 The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), [small window](#small-window), dark or light Windows, Wi-Fi profiles, search, and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
@@ -285,7 +291,7 @@ The switch at the top picks **Day**, **Week**, **3 months**, **Battery health** 
 
 **The dashed line** on today's battery graph shows where the battery goes if you use the PC as on the last 7 days, by what it usually lost at each time of day. It is there only on battery, and *Battery forecast* under *What to show* in Settings turns it off.
 
-**Save** keeps the chosen time as a picture, or as a table for Excel (CSV) with every app or with the readings of the graph. The picture also shows what is on the page, such as the names of your apps.
+**Save** keeps the chosen time as a report, as a picture, or as a table for Excel (CSV) with every app or with the readings of the graph. The report is one page for the browser (HTML) with all graphs, the apps that used the most and what happened in that time. It is one file that loads nothing from the internet. The report and the picture also show what is on the page, such as the names of your apps: look at them before you send them to somebody.
 
 Below the graph are five lists:
 
@@ -307,14 +313,16 @@ The top of the page names the programs and drivers that keep the PC or its scree
 
 ## System Tab
 
-Five lists. Click a column to sort by it, again to turn the order around, and a third time for the first order. The filter looks in every column.
+Six lists and a page about this PC. Click a column to sort by it, again to turn the order around, and a third time for the first order. The filter looks in every column.
 
 - **Startup apps**: what starts when you sign in, from the registry, the startup folders, the Store and scheduled tasks, whether it is on, and what it costs: the CPU time, the disk use and the battery that the app and everything it started used in the first 5 minutes after your last sign-in. PowerTray measures that at every sign-in when it starts with Windows itself. Programs that ran for less than about 10 seconds can be missing. The battery number counts only the CPU work. *Turn off* works for your own apps, from the next sign-in on. Apps for everyone and from the Store can only be switched in Windows: *Windows settings* opens that page. Scheduled tasks are listed when they start at sign-in or with Windows; those of Windows itself are left out. *Task Scheduler* opens the list of Windows.
 - **Services**: every Windows service with how it starts, its process, and the CPU that process uses, with a small graph of the last 5 minutes. Several services can share one process. *Stop* asks first, and Windows asks for an administrator. *Windows services* opens the list of Windows, where you can also change how a service starts.
 - **Connections**: every TCP connection with its app, the address of the other side, and whether that is on the internet, in your local network or on this PC. *Waiting* means the app lets others connect to it. The small graph is the network use of its app; it needs the helper service, like the Network column on the Live tab. Windows does not tell the other side of UDP connections, which browsers also use, so those are not listed. PowerTray does not look up names for the addresses.
 - **Short-lived**: programs that start and end too fast for the other lists, how often they start, how long they last, the CPU they use, and which app or script starts them. A script that starts a program many times a second can keep a quiet PC busy, and no list with one reading every 2 seconds shows it. PowerTray listens only while this list is open. Windows tells it to administrators only, so it needs the helper service of version 0.30.0 or newer.
+- **May wake it**: what Windows lets wake this PC from sleep: the setting of the power plan for battery and for the charger, scheduled tasks with their next time, devices such as a mouse or the network card, and programs that set a wake-up time. *Turn off* works for all but the last. A task that is off here still runs while the PC is awake. Windows asks for an administrator for devices. Programs with a wake-up time need the helper service of version 0.31.0 or newer.
+- **By PowerTray**: everything PowerTray changes at the moment or when an app runs: slowed and paused apps, processor limits, priorities, power plan rules, *Save battery* and staying awake. *Put back* ends one of them for good, *Put everything back* all of them.
 - **Right-click** a line to open the folder of its file, to copy it, or to go from a connection or service to its process.
-- **This PC**: on top a card for each drive, with the free space and what was read and written in the last 10 minutes, one for the battery, and one for each connected Bluetooth device that tells its battery level. Below: which app uses the **camera** and the **microphone** now or used them last, then model, Windows version, processor, memory, graphics driver, screens, drives, battery, network address and BIOS version. Your serial number is not shown.
+- **This PC**: on top a card for each drive, with the free space and what was read and written in the last 10 minutes, one for the battery, one for each NVMe SSD with its health (what is left of its planned life), temperature, total written and hours on, and one for each connected Bluetooth device that tells its battery level. Below: which app uses the **camera** and the **microphone** now or used them last, then model, Windows version, processor, memory, graphics driver, screens, drives, battery, network address and BIOS version. Your serial number is not shown.
 
 ## Advanced Sensors
 
@@ -432,13 +440,23 @@ The last 500 power plan changes, app updates and switches of *Save battery*, for
 %AppData%\PowerTray\events.jsonl
 ```
 
+Other programs that PowerTray slowed, limited or gave another priority, so they can go back after a crash. Only process numbers, and only while there are any:
+
+```text
+%AppData%\PowerTray\changed-processes.json
+```
+
 Logs:
 
 ```text
 %AppData%\PowerTray\logs\app.log
 ```
 
-No telemetry or analytics. PowerTray goes online only when you turn on *Tell me about new versions* under *General* in Settings (off by default): once a week it asks GitHub for the newest release and tells you when there is one. It sends nothing about you or your PC, and downloads nothing by itself.
+**After a crash** Windows starts PowerTray again by itself, if it ran for at least a minute. It then puts back what it had changed on other programs, tells you, and your rules work again.
+
+No telemetry or analytics. PowerTray goes online only when you click *Check for updates* under *About* in Settings, or turn on *Tell me about new versions* under *General* (off by default): once a week it then asks GitHub for the newest release and tells you when there is one. It sends nothing about you or your PC, and downloads nothing by itself.
+
+**Install** in that message, or in *About*, downloads the setup of the new version from the release page on GitHub. PowerTray compares it with the SHA-256 checksum that GitHub shows for the file, deletes it when it is different, and otherwise starts it. Windows asks for an administrator, PowerTray closes, and the new version starts. The checksum protects against a damaged or exchanged download, not against somebody who can publish a release.
 
 ## Known Limitations
 

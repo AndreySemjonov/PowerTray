@@ -16,6 +16,8 @@ public sealed class PausedApps : IDisposable
 
     public int Count => _paused.Count;
 
+    public IReadOnlyCollection<(int Id, long StartFileTime)> Processes => _paused.Keys;
+
     public bool IsPaused(int processId, long startFileTime) => _paused.ContainsKey((processId, startFileTime));
 
     // How many of them are paused now. Never PowerTray itself.

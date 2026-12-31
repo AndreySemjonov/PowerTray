@@ -95,12 +95,18 @@
                 </Border>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <Button x:Name="UpdateButton"
+                            Content="Check for updates"
+                            Width="150"
+                            Margin="0,0,8,0"
+                            ToolTip="Asks GitHub for the newest release. Nothing about you or this PC is sent."
+                            Click="UpdateButton_Click" />
                     <Button Content="Open GitHub"
-                            Width="130"
+                            Width="110"
                             Margin="0,0,8,0"
                             Click="OpenGitHubButton_Click" />
                     <Button Content="Close"
-                            Width="100"
+                            Width="80"
                             Click="CloseButton_Click" />
                 </StackPanel>
             </Grid>

@@ -8,6 +8,8 @@ public sealed class AppPriorities
 
     public IReadOnlyCollection<string> Apps => _changed.Values.Select(change => change.App).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    public IEnumerable<ChangedProcess> Changes => _changed.Select(change => new ChangedProcess(change.Key.Id, change.Key.StartFileTime, change.Value.Before, false, 0));
+
     // Call it again to include processes that started later. Once per process: what the user sets by hand afterwards stays.
     public void Set(string app, uint priority, IReadOnlyList<(int Id, long StartFileTime)> processes)
     {

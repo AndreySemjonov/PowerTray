@@ -70,6 +70,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showWindowsThemeToggle;
     private bool _extendBrightnessKeysWithDimmer;
     private bool _enableDimmerSchedule;
+    private bool _enableDimmerPerPower;
     private int _dimmerEveningStart;
     private int _dimmerEveningEnd;
     private int _dimmerEveningLevel;
@@ -84,6 +85,9 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableAppUpdateAlert;
     private bool _enableDeviceBatteryAlert;
     private bool _enableSleepDrainAlert;
+    private bool _enableDriveAlert;
+    private bool _enableMemoryGrowthAlert;
+    private bool _enableNightReport;
     private bool _enableWeeklyReport;
     private bool _holdAlertsInFullScreen;
     private int _saveBatteryBelowPercent;
@@ -162,6 +166,7 @@ public sealed class SettingsViewModel : ObservableObject
         _enableScreenDimmer = settings.EnableScreenDimmer;
         _extendBrightnessKeysWithDimmer = settings.ExtendBrightnessKeysWithDimmer;
         _enableDimmerSchedule = settings.EnableDimmerSchedule;
+        _enableDimmerPerPower = settings.EnableDimmerPerPower;
         _dimmerEveningStart = settings.DimmerEveningStart;
         _dimmerEveningEnd = settings.DimmerEveningEnd;
         _dimmerEveningLevel = settings.DimmerEveningLevel;
@@ -176,6 +181,9 @@ public sealed class SettingsViewModel : ObservableObject
         _enableAppUpdateAlert = settings.EnableAppUpdateAlert;
         _enableDeviceBatteryAlert = settings.EnableDeviceBatteryAlert;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
+        _enableDriveAlert = settings.EnableDriveAlert;
+        _enableMemoryGrowthAlert = settings.EnableMemoryGrowthAlert;
+        _enableNightReport = settings.EnableNightReport;
         _enableWeeklyReport = settings.EnableWeeklyReport;
         _holdAlertsInFullScreen = settings.HoldAlertsInFullScreen;
         _saveBatteryBelowPercent = settings.SaveBatteryBelowPercent;
@@ -629,6 +637,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _dimmerEveningStart, value);
     }
 
+    public bool EnableDimmerPerPower
+    {
+        get => _enableDimmerPerPower;
+        set => SetProperty(ref _enableDimmerPerPower, value);
+    }
+
     public bool EnableDimmerSchedule
     {
         get => _enableDimmerSchedule;
@@ -701,6 +715,24 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _enableBatteryChangeAlert;
         set => SetProperty(ref _enableBatteryChangeAlert, value);
+    }
+
+    public bool EnableNightReport
+    {
+        get => _enableNightReport;
+        set => SetProperty(ref _enableNightReport, value);
+    }
+
+    public bool EnableMemoryGrowthAlert
+    {
+        get => _enableMemoryGrowthAlert;
+        set => SetProperty(ref _enableMemoryGrowthAlert, value);
+    }
+
+    public bool EnableDriveAlert
+    {
+        get => _enableDriveAlert;
+        set => SetProperty(ref _enableDriveAlert, value);
     }
 
     public bool EnableSleepDrainAlert
@@ -1045,6 +1077,7 @@ public sealed class SettingsViewModel : ObservableObject
             EnableScreenDimmer = EnableScreenDimmer,
             ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
             EnableDimmerSchedule = EnableDimmerSchedule,
+            EnableDimmerPerPower = EnableDimmerPerPower,
             DimmerEveningStart = DimmerEveningStart,
             DimmerEveningEnd = DimmerEveningEnd,
             DimmerEveningLevel = DimmerEveningLevel,
@@ -1059,6 +1092,9 @@ public sealed class SettingsViewModel : ObservableObject
             EnableAppUpdateAlert = EnableAppUpdateAlert,
             EnableDeviceBatteryAlert = EnableDeviceBatteryAlert,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
+            EnableDriveAlert = EnableDriveAlert,
+            EnableMemoryGrowthAlert = EnableMemoryGrowthAlert,
+            EnableNightReport = EnableNightReport,
             EnableWeeklyReport = EnableWeeklyReport,
             HoldAlertsInFullScreen = HoldAlertsInFullScreen,
             EfficiencyModeAppsOnBattery = _settingsService.Current.EfficiencyModeAppsOnBattery.Except(_removedEfficiencyApps).ToList(),

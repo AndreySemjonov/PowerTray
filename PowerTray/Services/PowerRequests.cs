@@ -17,6 +17,9 @@ public static class PowerRequests
 
     public static CommandResult Run() => WindowsBatteryUsageService.RunPowerCfg("/requests");
 
+    // What will wake the PC by itself, for WakeSources.
+    public static CommandResult RunWakeTimers() => WindowsBatteryUsageService.RunPowerCfg("/waketimers");
+
     // Only names: the paths in the output can hold the user's name.
     public static IReadOnlyList<PowerRequest> Parse(string output)
     {
@@ -45,7 +48,7 @@ public static class PowerRequests
     }
 
     // "\Device\...\chrome.exe", "\Device\...\svchost.exe (wuauserv)" or "Realtek Audio (HDAUDIO\...)".
-    private static string NameOf(string source)
+    public static string NameOf(string source)
     {
         Match detail = Regex.Match(source, @"^(?<main>.*?)\s+\((?<detail>.*)\)$");
         string main = detail.Success ? detail.Groups["main"].Value : source;
