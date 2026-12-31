@@ -1,7 +1,7 @@
 <Project>
   <!-- The one place for the release version: both projects, and the installer via build-installer.ps1. -->
   <PropertyGroup>
-    <Version>0.27.1</Version>
+    <Version>0.28.0</Version>
     <!-- Compiling the code again while it runs cost more CPU than everything PowerTray does. -->
     <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
