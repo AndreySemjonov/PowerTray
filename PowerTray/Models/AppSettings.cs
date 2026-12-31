@@ -39,6 +39,8 @@ public sealed class AppSettings
     public bool ShowMemoryCard { get; set; } = true;
     public bool ShowDiskCard { get; set; } = true;
     public bool ShowNetworkCard { get; set; } = true;
+    // The cards of all pages, by their kinds, once the user moved one.
+    public List<string> CardOrder { get; set; } = [];
     // The columns of the process list.
     public bool ShowWattsColumn { get; set; } = true;
     public bool ShowGpuColumn { get; set; } = true;
@@ -50,6 +52,8 @@ public sealed class AppSettings
     public bool ShowTrendColumn { get; set; } = true;
     // Apps with a window above, everything else below.
     public bool SeparateBackground { get; set; } = true;
+    // The dashed line on today's battery graph.
+    public bool ShowBatteryForecast { get; set; } = true;
     // The History tab; the name is from before there were tabs.
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;
@@ -61,9 +65,13 @@ public sealed class AppSettings
     public bool ShowWindowBehaviorButton { get; set; } = true;
     public bool ShowWifiProfilesButton { get; set; } = true;
     public DashboardWindowBehavior DashboardWindowBehavior { get; set; } = DashboardWindowBehavior.AutoHide;
+    // Prepares the window with Windows and keeps it: it opens faster and takes more memory.
+    public bool KeepWindowReady { get; set; }
     // Null until the window was closed once: then it opens next to the tray.
     public WindowPlace? DashboardPlace { get; set; }
     public bool ShowSmallWindowButton { get; set; } = true;
+    // Watts, heat and CPU of the last minute as lines.
+    public bool ShowSmallWindowGraphs { get; set; } = true;
     public WindowPlace? SmallWindowPlace { get; set; }
     public bool IsSmallWindowOpen { get; set; }
     public AppTheme Theme { get; set; } = AppTheme.FollowSystem;

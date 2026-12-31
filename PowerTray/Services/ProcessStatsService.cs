@@ -12,11 +12,20 @@ namespace PowerTray.Services;
 // What else goes into the history with the processes. SlowedShare: the part of the time in which the CPU slowed itself down because of the heat.
 public readonly record struct SystemReadings(double? DiskSpeed = null, double? NetworkSpeed = null, double? Temperature = null, double SlowedShare = 0, double? MemoryPercent = null);
 
+public enum ProcessReading
+{
+    Cpu,
+    Gpu,
+    Memory,
+    Disk,
+    Network
+}
+
 public sealed class ProcessStatsService
 {
     private const string GpuEngineCategoryName = "GPU Engine";
     // They start most programs, so naming them would say nothing.
-    private static readonly HashSet<string> SilentParents = new(StringComparer.OrdinalIgnoreCase) { "services", "wininit", "winlogon", "userinit", "smss", "csrss", "sihost", "svchost", "explorer" };
+    internal static readonly HashSet<string> SilentParents = new(StringComparer.OrdinalIgnoreCase) { "services", "wininit", "winlogon", "userinit", "smss", "csrss", "sihost", "svchost", "explorer" };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly TimeSpan MaxSampleGap = TimeSpan.FromMinutes(3);
     private readonly ProcessReader _processReader = new();
@@ -33,7 +42,8 @@ public sealed class ProcessStatsService
     private EnergyHistoryState _energyState = new();
     private bool _energyStateLoaded;
     private readonly object _energySync = new();
-    private readonly List<(DateTimeOffset At, Dictionary<int, float> Percents, Dictionary<int, float> NetworkSpeeds)> _recentCpu = [];
+    // One value per process for every ProcessReading, only of those that did something. Null where it was not read.
+    private readonly List<(DateTimeOffset At, Dictionary<int, float>?[] Values)> _recentReadings = [];
     private bool _gpuCountersUnavailableLogged;
     private bool? _lastPluggedIn;
 
@@ -59,23 +69,24 @@ public sealed class ProcessStatsService
     public IReadOnlyList<ProcessUsageInfo> Usage { get; private set; } = [];
     public int ThreadCount { get; private set; }
 
-    // CPU use of single processes in the last 10 minutes, for the graph of a chosen one.
-    public IReadOnlyList<GraphPoint> GetRecentCpu(IReadOnlySet<int> processIds, DateTime since)
+    // What a few processes did together in the last 10 minutes, for the graphs of a chosen one: percent, megabytes, or megabytes per second.
+    public IReadOnlyList<GraphPoint> GetRecent(ProcessReading reading, IReadOnlySet<int> processIds, DateTime since)
     {
-        lock (_recentCpu)
+        lock (_recentReadings)
         {
             // Windows reuses process numbers: before its start it was another one.
-            return _recentCpu.Where(reading => reading.At >= since).Select(reading => new GraphPoint(reading.At, processIds.Sum(id => (double)reading.Percents.GetValueOrDefault(id)))).ToArray();
+            return _recentReadings.Where(read => read.At >= since)
+                .Select(read => new GraphPoint(read.At, read.Values[(int)reading] is { } values ? processIds.Sum(id => (double)values.GetValueOrDefault(id)) : null)).ToArray();
         }
     }
 
-    // The last readings of a few processes together, for a tiny graph: their CPU use, or their network use in megabytes per second. Empty when they did nothing.
-    public Func<IEnumerable<int>, IReadOnlyList<float>> GetTrends(int readings, bool ofNetwork = false)
+    // The last readings of a few processes together, for a tiny graph. Empty when they did nothing.
+    public Func<IEnumerable<int>, IReadOnlyList<float>> GetTrends(int readings, ProcessReading reading = ProcessReading.Cpu)
     {
-        Dictionary<int, float>[] last;
-        lock (_recentCpu)
+        Dictionary<int, float>?[] last;
+        lock (_recentReadings)
         {
-            last = _recentCpu.TakeLast(readings).Select(reading => ofNetwork ? reading.NetworkSpeeds : reading.Percents).ToArray();
+            last = _recentReadings.TakeLast(readings).Select(read => read.Values[(int)reading]).ToArray();
         }
 
         return processIds =>
@@ -86,7 +97,7 @@ public sealed class ProcessStatsService
             {
                 for (int i = 0; i < last.Length; i++)
                 {
-                    if (last[i].TryGetValue(id, out float value))
+                    if (last[i]?.TryGetValue(id, out float value) == true)
                     {
                         values[i] += value;
                         isIdle = false;
@@ -205,13 +216,19 @@ public sealed class ProcessStatsService
         }
 
         Usage = usage;
-        lock (_recentCpu)
+        lock (_recentReadings)
         {
-            _recentCpu.RemoveAll(reading => reading.At < now - AppUsageHistoryService.RecentPeriod || reading.At > now);
+            _recentReadings.RemoveAll(reading => reading.At < now - AppUsageHistoryService.RecentPeriod || reading.At > now);
             if (hasBaseline)
             {
-                _recentCpu.Add((now, usage.Where(process => process.Started != default && process.CpuPercent >= 0.05).ToDictionary(process => process.ProcessId, process => (float)process.CpuPercent),
-                    usage.Where(process => process.Started != default && process.NetworkSpeed >= 0.001).ToDictionary(process => process.ProcessId, process => (float)process.NetworkSpeed!.Value)));
+                _recentReadings.Add((now,
+                [
+                    ValuesOf(process => process.CpuPercent, 0.05),
+                    ValuesOf(process => process.GpuPercent, 0.05),
+                    ValuesOf(process => process.MemoryBytes / DiskAndNetwork.Megabyte, 1),
+                    ValuesOf(process => process.DiskSpeed, 0.001),
+                    networkBytes is null || previousNetworkBytes is null ? null : ValuesOf(process => process.NetworkSpeed ?? 0, 0.001)
+                ]));
             }
         }
 
@@ -239,6 +256,9 @@ public sealed class ProcessStatsService
             .ToArray();
         IReadOnlyList<ProcessUsageInfo> energy = BuildEnergyImpactList(usage).Take(5).ToArray();
         return (overallCpu, topCpu, topMemory, topGpu, energy, BuildEnergyImpactTitle(now), "Score");
+
+        Dictionary<int, float> ValuesOf(Func<ProcessUsageInfo, double> value, double least) => usage
+            .Where(process => process.Started != default && value(process) >= least).ToDictionary(process => process.ProcessId, process => (float)value(process));
     }
 
     private static UsageSlice BuildUsageSlice(IReadOnlyList<ProcessUsageInfo> usage, DateTimeOffset start, double seconds, double overallCpu, double otherCpu, BatteryStatus battery, double? gpuPercent)

@@ -29,6 +29,7 @@ public sealed class TrayIconManager : IDisposable
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon _appIcon;
     private static readonly TimeSpan DashboardKeptReady = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan PrepareAfter = TimeSpan.FromSeconds(20);
     private DashboardWindow? _dashboardWindow;
     private SettingsWindow? _settingsWindow;
     private DimmerWindow? _dimmerWindow;
@@ -62,6 +63,14 @@ public sealed class TrayIconManager : IDisposable
     {
         _notifyIcon.Visible = true;
         UpdateOpenShortcut(); // After the icon, which has to tell when the keys are taken.
+        // Later: right after the sign-in everything else starts too.
+        var prepareTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = PrepareAfter };
+        prepareTimer.Tick += (_, _) =>
+        {
+            prepareTimer.Stop();
+            PrepareDashboard();
+        };
+        prepareTimer.Start();
         if (_viewModel.WasSmallWindowOpen)
         {
             ToggleSmallWindow();
@@ -107,13 +116,37 @@ public sealed class TrayIconManager : IDisposable
         });
     }
 
+    // Does everything for the window that does not need it on the screen.
+    private void PrepareDashboard()
+    {
+        if (_disposed || _dashboardWindow is not null || !_viewModel.KeepsWindowReady)
+        {
+            return;
+        }
+
+        DashboardWindow window = _dashboardWindow = CreateDashboardWindow();
+        PlaceDashboard(window, _viewModel.DashboardPlace);
+        new WindowInteropHelper(window).EnsureHandle();
+        var content = (UIElement)window.Content;
+        content.Measure(new System.Windows.Size(window.Width, window.Height));
+        content.Arrange(new Rect(content.DesiredSize));
+        content.UpdateLayout();
+    }
+
     private DashboardWindow CreateDashboardWindow()
     {
         var window = new DashboardWindow(_viewModel);
-        // Kept ready it takes about 65 MB, so not all day.
+        // Kept ready it takes about 65 MB, so not all day without being asked to.
         var discardTimer = new DispatcherTimer { Interval = DashboardKeptReady };
-        discardTimer.Tick += (_, _) => window.Discard();
-        window.IsVisibleChanged += (_, _) => discardTimer.IsEnabled = !window.IsVisible;
+        discardTimer.Tick += (_, _) =>
+        {
+            discardTimer.Stop();
+            if (!_viewModel.KeepsWindowReady) // Turned on meanwhile.
+            {
+                window.Discard();
+            }
+        };
+        window.IsVisibleChanged += (_, _) => discardTimer.IsEnabled = !window.IsVisible && !_viewModel.KeepsWindowReady;
         window.Closed += (_, _) =>
         {
             discardTimer.Stop();
@@ -318,6 +351,17 @@ public sealed class TrayIconManager : IDisposable
         if (e.PropertyName == nameof(MainViewModel.IsOpenShortcutEnabled))
         {
             UpdateOpenShortcut();
+        }
+        else if (e.PropertyName == nameof(MainViewModel.KeepsWindowReady))
+        {
+            if (_viewModel.KeepsWindowReady)
+            {
+                PrepareDashboard();
+            }
+            else if (_dashboardWindow is { IsVisible: false } window)
+            {
+                window.Discard();
+            }
         }
         else if (e.PropertyName is nameof(MainViewModel.TrayText)
             or nameof(MainViewModel.IsMonitoringPaused)

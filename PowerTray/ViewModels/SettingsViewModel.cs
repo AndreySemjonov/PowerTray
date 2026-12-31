@@ -58,6 +58,9 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showDellControls;
     private bool _showWindowBehaviorButton;
     private bool _showSmallWindowButton;
+    private bool _showSmallWindowGraphs;
+    private bool _showBatteryForecast;
+    private bool _keepWindowReady;
     private bool _showWifiProfilesButton;
     private bool _showWindowsThemeToggle;
     private bool _extendBrightnessKeysWithDimmer;
@@ -133,6 +136,9 @@ public sealed class SettingsViewModel : ObservableObject
         _showDellControls = settings.ShowDellControls;
         _showWindowBehaviorButton = settings.ShowWindowBehaviorButton;
         _showSmallWindowButton = settings.ShowSmallWindowButton;
+        _showSmallWindowGraphs = settings.ShowSmallWindowGraphs;
+        _showBatteryForecast = settings.ShowBatteryForecast;
+        _keepWindowReady = settings.KeepWindowReady;
         _showWifiProfilesButton = settings.ShowWifiProfilesButton;
         _showWindowsThemeToggle = settings.ShowWindowsThemeToggle;
         _theme = settings.Theme;
@@ -438,6 +444,24 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _showTrendColumn;
         set => SetProperty(ref _showTrendColumn, value);
+    }
+
+    public bool ShowSmallWindowGraphs
+    {
+        get => _showSmallWindowGraphs;
+        set => SetProperty(ref _showSmallWindowGraphs, value);
+    }
+
+    public bool ShowBatteryForecast
+    {
+        get => _showBatteryForecast;
+        set => SetProperty(ref _showBatteryForecast, value);
+    }
+
+    public bool KeepWindowReady
+    {
+        get => _keepWindowReady;
+        set => SetProperty(ref _keepWindowReady, value);
     }
 
     public bool SeparateBackground
@@ -837,6 +861,10 @@ public sealed class SettingsViewModel : ObservableObject
             ShowDellControls = ShowDellControls,
             ShowWindowBehaviorButton = ShowWindowBehaviorButton,
             ShowSmallWindowButton = ShowSmallWindowButton,
+            ShowSmallWindowGraphs = ShowSmallWindowGraphs,
+            ShowBatteryForecast = ShowBatteryForecast,
+            KeepWindowReady = KeepWindowReady,
+            CardOrder = _settingsService.Current.CardOrder,
             ShowWifiProfilesButton = ShowWifiProfilesButton,
             ShowWindowsThemeToggle = ShowWindowsThemeToggle,
             WindowsThemeAutomationMode = _settingsService.Current.WindowsThemeAutomationMode,

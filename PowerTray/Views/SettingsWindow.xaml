@@ -125,6 +125,7 @@
                                 <CheckBox Content="GPU" IsChecked="{Binding ShowGpuLane}" />
                                 <CheckBox Content="Disk" IsChecked="{Binding ShowDiskCard}" />
                                 <CheckBox Content="Network" IsChecked="{Binding ShowNetworkCard}" />
+                                <CheckBox Content="Battery forecast on today's History graph" IsChecked="{Binding ShowBatteryForecast}" ToolTip="A dashed line: where the battery goes if you use the PC as on the last days. Only on battery." />
                                 <TextBlock Text="Live tab: processes" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Process list" IsChecked="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Battery column" IsChecked="{Binding ShowWattsColumn}" IsEnabled="{Binding ShowTopDrain}" />
@@ -141,6 +142,7 @@
                                 <CheckBox Content="System" IsChecked="{Binding ShowSystemTab}" />
                                 <TextBlock Text="Top buttons" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Small window" IsChecked="{Binding ShowSmallWindowButton}" ToolTip="It is in the menu of the tray icon too." />
+                                <CheckBox Content="Graphs in the small window" IsChecked="{Binding ShowSmallWindowGraphs}" />
                                 <CheckBox Content="Window behavior" IsChecked="{Binding ShowWindowBehaviorButton}" />
                                 <CheckBox Content="Dark or light Windows" IsChecked="{Binding ShowWindowsThemeToggle}" />
                                 <CheckBox Content="Wi-Fi profiles" IsChecked="{Binding ShowWifiProfilesButton}" />
@@ -333,6 +335,7 @@
                             <StackPanel Margin="0,0,8,0">
                                 <CheckBox Content="Start with Windows" IsChecked="{Binding StartWithWindows}" />
                                 <CheckBox Content="Start minimized to tray" IsChecked="{Binding StartMinimized}" />
+                                <CheckBox Content="Open the window faster (uses about 55 MB more memory)" IsChecked="{Binding KeepWindowReady}" ToolTip="Prepares the window right after the start and keeps it. Without this it is prepared when you open it, and given back 10 minutes after you close it." />
                                 <CheckBox Content="Background readings" IsChecked="{Binding EnableBackgroundReadings}" ToolTip="Off pauses battery, sensor and process readings while hidden. Live readings resume when you open the dashboard." />
                                 <CheckBox Content="Open PowerTray with Ctrl+Alt+P" IsChecked="{Binding EnableOpenShortcut}" ToolTip="Works everywhere in Windows. Press it again to close the window. Word and Visual Studio use the same keys; while this is on, PowerTray gets them." />
                                 <CheckBox Content="Tell me about new versions" IsChecked="{Binding EnableUpdateCheck}" ToolTip="Asks GitHub once a week for the newest release. Nothing is downloaded by itself, and nothing about you or this PC is sent." />

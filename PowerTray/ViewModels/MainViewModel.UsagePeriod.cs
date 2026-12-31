@@ -467,6 +467,8 @@ public sealed partial class MainViewModel
     public AppTable UsageTable => field ??= new AppTable(SelectUsageAppCommand, () => RefreshUsagePeriod());
     public ObservableCollection<RowItem<LiveCard>> UsageCards { get; } = [];
     public TimeGraph? UsageGraph { get; private set; }
+    // The app of the second line in the graph.
+    public string UsageLineText { get; private set; } = string.Empty;
     public IReadOnlyList<LiveFact> UsageFacts { get; private set; } = [];
 
     public RowItem<LiveCard>? SelectedUsageCard
@@ -547,7 +549,7 @@ public sealed partial class MainViewModel
 
         (DateTimeOffset from, DateTimeOffset to) = _usageSelectionTime ?? (_usageStart, end);
         string[] kinds = new[] { CpuCard, TemperatureCard, MemoryCard, GpuCard, DiskCard, NetworkCard }.Where(IsCardShown).DefaultIfEmpty(CpuCard).ToArray();
-        UpdateItems(UsageCards, kinds.Select(kind => PastCard(kind, slots, _usageStart, slot, selection)));
+        UpdateItems(UsageCards, InOrder(kinds.Select(kind => PastCard(kind, slots, _usageStart, slot, selection))));
         LiveCard card = SelectedUsageCard!.Row;
         if (UsageAwayOnly)
         {
@@ -583,8 +585,9 @@ public sealed partial class MainViewModel
         UsageGraph = PastGraph(card, slots, _usageStart, slot, timeLabels) with
         {
             Selection = selection,
-            Overlay = card.Kind == CpuCard && _selectedUsageApp is { } app ? AppUsageHistoryService.BuildAppSlots(GroupedFor(app, allSlices), _usageStart, slot, count, app) : null
+            Overlay = _selectedUsageApp is { } app ? AppLine(card.Kind, app, GroupedFor(app, allSlices), _usageStart, slot, count) : null
         };
+        UsageLineText = UsageGraph.Overlay is null ? string.Empty : _selectedUsageApp!;
         UsageFacts = DescribePast(card.Kind, slots, slot, selection, report.Apps, AppUsageHistoryService.SlowedTime(allSlices, from, to)).Where(fact => fact.Text.Length > 0).ToArray();
         string timeFormat = slot < TimeSpan.FromMinutes(1) ? "HH:mm:ss" : isWeek ? "ddd HH:mm" : "HH:mm";
         UsageRangeText = _usageSelectionTime is null
@@ -594,13 +597,27 @@ public sealed partial class MainViewModel
 
         foreach (string property in new[]
         {
-            nameof(SelectedUsageCard), nameof(UsageGraph), nameof(UsageFacts), nameof(UsageRangeText), nameof(UsageSummaryText), nameof(UsageExtraTimeText), nameof(UsageSummaryToolTip)
+            nameof(SelectedUsageCard), nameof(UsageGraph), nameof(UsageLineText), nameof(UsageFacts), nameof(UsageRangeText), nameof(UsageSummaryText), nameof(UsageExtraTimeText), nameof(UsageSummaryToolTip)
         })
         {
             OnPropertyChanged(property);
         }
 
         RefreshAppDetails(now);
+    }
+
+    // The part of one app in a graph. Its heat is not known, and its network use only as a sum.
+    private double?[]? AppLine(string kind, string app, IReadOnlyList<UsageSlice> slices, DateTimeOffset start, TimeSpan slot, int count)
+    {
+        double?[] Line(Func<UsageSlice, Dictionary<string, double>?> amounts) => AppUsageHistoryService.BuildAppSlots(slices, start, slot, count, app, amounts);
+        return kind switch
+        {
+            CpuCard => Line(slice => slice.AppCpuSeconds),
+            GpuCard => Line(slice => slice.AppGpuSeconds),
+            DiskCard => Line(slice => slice.AppDiskMegabytes),
+            MemoryCard when Memory.TotalBytes > 0 => Line(slice => slice.AppMemory).Select(megabytes => megabytes * DiskAndNetwork.Megabyte / Memory.TotalBytes * 100).ToArray(),
+            _ => null
+        };
     }
 
     // Asked again once a minute, and at once for another time.

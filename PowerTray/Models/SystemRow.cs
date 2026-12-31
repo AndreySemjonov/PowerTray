@@ -18,6 +18,7 @@ public enum SystemColumn
     First,
     Second,
     Third,
+    Fourth,
     Status
 }
 
@@ -33,8 +34,13 @@ public sealed record SystemRow(string Key, string Name, string Detail, string Fi
     // CPU use of a service, or network use of the app behind a connection, at the last readings.
     public IReadOnlyList<float> Trend { get; init; } = [];
 
+    // Only startup apps have a fourth one.
+    public string Fourth { get; init; } = string.Empty;
+    // To sort columns by that hold numbers with units.
+    public IReadOnlyDictionary<SystemColumn, double>? Amounts { get; init; }
+
     // For screen readers.
-    public string Label => string.Join(", ", new[] { Name, Detail, First, Second, Third, Status }.Where(text => text.Length > 0));
+    public string Label => string.Join(", ", new[] { Name, Detail, First, Second, Third, Fourth, Status }.Where(text => text.Length > 0));
 }
 
 public static class SystemRows
@@ -57,9 +63,10 @@ public static class SystemRows
                 SystemColumn.First => row.First,
                 SystemColumn.Second => row.Second,
                 SystemColumn.Third => row.Third,
+                SystemColumn.Fourth => row.Fourth,
                 _ => row.Status
             };
-            return (row, text, double.TryParse(text.TrimEnd('%'), NumberStyles.Float, CultureInfo.CurrentCulture, out double number) ? number : (double?)null);
+            return (row, text, row.Amounts is { } amounts && amounts.TryGetValue(column, out double amount) ? amount : double.TryParse(text.TrimEnd('%'), NumberStyles.Float, CultureInfo.CurrentCulture, out double number) ? number : (double?)null);
         });
         // Empty cells stay at the end in both directions.
         var filledFirst = cells.OrderBy(cell => cell.Text.Length == 0);

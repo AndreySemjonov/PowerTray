@@ -25,6 +25,7 @@ public sealed partial class MainViewModel
     private int? _unpluggedAtPercent;
     private (DateTimeOffset At, string? App)? _slowedByHeat;
     private ICommand? _showCardDetailsCommand;
+    private ICommand? _showLiveTimeCommand;
 
     private TimeSpan? BatteryTimeLeft => _averageBatteryTimeRemaining ?? Battery.EstimatedTimeRemaining;
 
@@ -86,7 +87,8 @@ public sealed partial class MainViewModel
     public ObservableCollection<RowItem<LiveCard>> LiveCards { get; } = [];
     public ObservableCollection<RowItem<LiveCore>> LiveCores { get; } = [];
     public IReadOnlyList<LiveFact> LiveFacts { get; private set; } = [];
-    public string CoreScaleText { get; private set; } = string.Empty;
+    private string _coreScaleText = string.Empty;
+    public string LiveHintText => $"{(AreCoresVisible ? $"{_coreScaleText}. " : "")}Drag over a peak to see its apps";
     // Four of 16 in a row, like Task Manager.
     public int CoreColumns => Math.Max(Math.Min(4, LiveCores.Count), (int)Math.Ceiling(Math.Sqrt(LiveCores.Count)));
     public TimeSpan LivePeriod => LivePeriods[LivePeriodIndex];
@@ -151,6 +153,21 @@ public sealed partial class MainViewModel
         ShowPage(DashboardPage.Apps);
     });
 
+    // Who was behind a peak: the Apps tab with the time chosen on a live graph.
+    public ICommand ShowLiveTimeCommand => _showLiveTimeCommand ??= new RelayCommand(parameter =>
+    {
+        if (parameter is not (DateTimeOffset from, DateTimeOffset to))
+        {
+            return;
+        }
+
+        bool isBattery = IsBatteryCardSelected && !Battery.IsPluggedIn;
+        UsageAwayOnly = false;
+        UsageOnBatteryOnly = isBattery;
+        // The battery has no card there; its watts mostly follow the CPU.
+        ShowUsage(UsagePeriods[0], selection: (from, to), graph: IsBatteryCardSelected ? CpuCard : SelectedLiveCard?.Row.Kind ?? CpuCard);
+    });
+
     private bool IsWattsCardOfBattery => !Battery.IsPluggedIn || BatteryPowerWatts > DellChargeRules.ChargingWatts;
 
     // The smallest scale that fits.
@@ -173,7 +190,7 @@ public sealed partial class MainViewModel
         // On battery the watts it uses point up, on the charger the watts it gets.
         Func<SensorSample, double?> watts = !IsWattsCardOfBattery ? sample => sample.CpuPackagePowerWatts
             : Battery.IsPluggedIn ? sample => sample.BatteryPowerWatts : sample => 0 - sample.BatteryPowerWatts;
-        UpdateItems(LiveCards, new[]
+        UpdateItems(LiveCards, InOrder(new[]
         {
             Card(WattsCard, NowTitleText.Contains('%') ? NowTitleText : $"{BatteryPercentText}, {NowTitleText}", watts, !IsWattsCardOfBattery ? "CPU power" : Battery.IsPluggedIn ? "Charging" : "Battery"),
             Card(CpuCard, _cpuCores.Gigahertz is { } speed ? $"{speed:N1} GHz" : $"{Environment.ProcessorCount} processors"),
@@ -185,7 +202,7 @@ public sealed partial class MainViewModel
             : [Card(DiskCard, _diskAndNetwork.Disk is { } disk ? DescribeBusy(disk) : string.Empty)]).Concat(_diskAndNetwork.Adapters.Count > 1
             // By name: the busiest one changes.
             ? _diskAndNetwork.Adapters.OrderBy(adapter => adapter.Adapter, StringComparer.Ordinal).Select(adapter => PartCard(NetworkCard, adapter.Adapter, adapter.Adapter, DescribeSpeed(adapter)))
-            : [Card(NetworkCard, _diskAndNetwork.Network is { } network ? DescribeSpeed(network) : string.Empty)]).OfType<LiveCard>());
+            : [Card(NetworkCard, _diskAndNetwork.Network is { } network ? DescribeSpeed(network) : string.Empty)]).OfType<LiveCard>()));
         RefreshCores(shown);
         RefreshSelectedCard();
 
@@ -249,8 +266,8 @@ public sealed partial class MainViewModel
         double scale = ScaleFor(shown.SelectMany(sample => sample.CorePercents).Select(value => (double?)value), PercentScales);
         UpdateItems(LiveCores, Enumerable.Range(0, count).Select(core => new LiveCore($"CPU {core}", CpuCores.AreFast.ElementAtOrDefault(core), $"{shown[^1].CorePercents[core]:N0}%",
             Points(shown, sample => core < sample.CorePercents.Count ? sample.CorePercents[core] : null), scale)));
-        CoreScaleText = $"every graph goes up to {scale:N0}%";
-        OnPropertyChanged(nameof(CoreScaleText));
+        _coreScaleText = $"Every graph goes up to {scale:N0}%";
+        OnPropertyChanged(nameof(LiveHintText));
         if (count != before)
         {
             OnPropertyChanged(nameof(CoreColumns));
@@ -266,7 +283,7 @@ public sealed partial class MainViewModel
         }
 
         LiveFacts = SelectedLiveCard is { } card ? DescribeCard(card.Row).Where(fact => fact.Text.Length > 0).ToArray() : [];
-        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveFacts), nameof(SavesPower), nameof(IsLastUntilVisible) })
+        foreach (string property in new[] { nameof(SelectedLiveCard), nameof(IsBatteryCardSelected), nameof(IsCpuCardSelected), nameof(AreCoresVisible), nameof(LiveHintText), nameof(LiveFacts), nameof(SavesPower), nameof(IsLastUntilVisible) })
         {
             OnPropertyChanged(property);
         }

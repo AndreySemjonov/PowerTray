@@ -143,7 +143,8 @@ Four tabs with a quick bar above them. The window opens on **Live**. You can res
   - **Temperature** has a dashed line at 95 °C. From there on the card says *Too hot*. Below the graph it names the apps behind the heat, going by the CPU work of the last 10 minutes, and when the processor last slowed itself down because of it. That last part needs the helper service of version 0.23.0 or newer.
   - **Disk** and **Network** show reading and writing, or download and upload, together in megabytes per second. With more than one drive or network adapter in use, each has its own card. Network counts only real adapters, because a VPN or a virtual switch sends the same bytes through them again.
   - **Memory** shows below the graph what fills it: programs, Windows and drivers, files kept ready, and what is empty. **GPU** shows how much memory the graphics use.
-  - Switch between the last minute and the last 10 minutes. Point at a large graph for the value at that moment. *Details* opens the page with longer times.
+  - Switch between the last minute and the last 10 minutes. Point at a large graph for the value at that moment. **Drag over a peak** to open the Apps tab with the apps of exactly that time. *Details* opens the page with longer times.
+  - **Your order**: drag a card up or down, or press Ctrl with the up or down key. The order is the same on the Live, Apps and History tabs.
 - Below that, **every app and its processes**, highest battery use first:
   - Click a column to sort by it, again to turn the order around. The stronger the color, the larger the share. The header has the totals. Filter by name or process number (PID).
   - **Apps** (what has a window) come first, **Background processes** below. Click a group to close it. *Apps above, background processes below* in Settings turns this off and makes it one list again.
@@ -154,7 +155,7 @@ Four tabs with a quick bar above them. The window opens on **Live**. You can res
   - **Disk** is what the app reads from and writes to the disks right now. What Windows takes from memory instead does not count.
   - **Network** is what the app sends and receives right now, also inside this PC. Windows tells that to administrators only, so the column needs the helper service of version 0.22.0 or newer. The service counts only while this list is open.
   - **Slow down** runs the chosen app in Efficiency mode, **End** ends it after asking, and **History** opens its page with runs, history and test. Double-click and right-click work too. Windows needs an administrator to end some processes, and PowerTray does not end parts of Windows.
-  - **Details** opens a panel beside the list for the chosen app or process: its CPU use over the last 10 minutes, its file, what started it and what it started, and its connections. There you can also change its **priority**, until it closes, and **pause** it.
+  - **Details** opens a panel beside the list for the chosen app or process: small graphs of its CPU, memory, GPU, disk and network use over the last 10 minutes, its file, what started it and what it started, and its connections. There you can also change its **priority**, until it closes, and **pause** it.
   - **Pause** stops an app where it is without losing work, for example a long calculation while you are on battery. Its window does not answer until you click *Continue*. Paused apps also go on by themselves when PowerTray closes. It needs Windows 11, and does not work for parts of Windows. A program that waits for an answer from the internet may lose its connection.
   - An app that did something but does not run any more says *ended*.
 
@@ -172,13 +173,15 @@ The **quick bar** stays at the top of every tab:
 
 The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), [small window](#small-window), dark or light Windows, Wi-Fi profiles, and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
 
-The first opening after a start takes longest. For 10 minutes after you close it, the window stays ready in memory and opens almost at once; then PowerTray gives that memory back.
+**Keys**: Ctrl+1 to Ctrl+4 open the four tabs, Ctrl+F goes to the filter of the list, and Delete ends the chosen process after asking.
+
+The first opening after a start takes longest. For 10 minutes after you close it, the window stays ready in memory and opens almost at once; then PowerTray gives that memory back. *Open the window faster* under *General* in Settings (off by default) prepares it 20 seconds after the start and keeps it ready all the time. That takes about 55 MB more memory.
 
 **Hide what you do not use** under *What to show* in Settings: the *Save battery* button, the dimmer, the Dell buttons, each card, the process list and its columns, the Apps, History and System tabs, and every top button except Settings. This only changes what you see: readings and history are still recorded. The exception is the dimmer: switching it off there also ends the dimming.
 
 ### Small Window
 
-A small window that stays on top of all others: watts, temperature, CPU use, and the three apps that use the most battery right now. Open it with its button at the top or in the tray menu, and drag it where you like. A double-click opens the dashboard. It remembers its place, and is there again after a restart if you left it open. PowerTray keeps reading while it is open.
+A small window that stays on top of all others: watts, temperature and CPU use, with small graphs of the last minute, and the three apps that use the most battery right now. *Graphs in the small window* in Settings turns the graphs off. Open it with its button at the top or in the tray menu, and drag it where you like. A double-click opens the dashboard. It remembers its place, and is there again after a restart if you left it open. PowerTray keeps reading while it is open.
 
 ## Apps Tab
 
@@ -189,7 +192,7 @@ The Apps tab shows which apps used the PC, and roughly how much battery each one
   - **Temperature** has a red line at the bottom where the processor slowed itself down because of the heat, and says for how long. The list below it shows the apps by CPU work, which is what makes the heat.
   - **Memory** lists how much each app had on average and at most. *Keeps growing* marks an app that needed more and more over at least half an hour. That can be a memory leak: closing and opening the app helps. Apps below 100 MB are not recorded.
 - **Point at the graph** for the value and time at that moment. **Drag over it** to list the apps for exactly that time. Click the graph to go back to the whole period.
-- **Click an app** to draw its CPU use over the total and to open its page. The arrow goes back to the list. The page has three views:
+- **Click an app** to open its page and to draw its part over the total: its CPU, memory, GPU or disk use, depending on the card. For network there is no line per app. The arrow goes back to the list. The page has three views:
   - **Running now**: every process of the app with its number (PID), start time, CPU, memory, and what started it, for example `Started by Windows Terminal › PowerShell (nightly.ps1)`.
   - **Runs**: when the app was busy in the last two weeks, for how long, how much CPU it used, and what that cost on battery or would have cost. A run is 1% CPU or more; pauses under 5 minutes do not end it. Click a run of the last 7 days to see it on the graph.
   - **History**: estimated battery use per day, and at what hours of the day it is busy.
@@ -240,11 +243,18 @@ The switch at the top picks **Day**, **Week**, **3 months**, **Battery health** 
 
 **Day** and **Week** look like the Live tab. On the left one card each for battery, power use, CPU, temperature and memory; click one to see it large. The graph marks sleep in grey, and has a colored line at the bottom where the battery was charging, was plugged in without charging, or Energy saver was on. The arrows go to earlier days or weeks. The battery level is kept for 7 days, the rest for two weeks.
 
-**Drag over the graph** to see only that time: the numbers below it and the lists then count only that part. Click the graph to go back to all of it. Below it are three lists:
+**Drag over the graph** to see only that time: the numbers below it and the lists then count only that part. Click the graph to go back to all of it.
+
+**The dashed line** on today's battery graph shows where the battery goes if you use the PC as on the last 7 days, by what it usually lost at each time of day. It is there only on battery, and *Battery forecast* under *What to show* in Settings turns it off.
+
+**Save** keeps the chosen time as a picture, or as a table for Excel (CSV) with every app or with the readings of the graph. The picture also shows what is on the page, such as the names of your apps.
+
+Below the graph are four lists:
 
 - **Apps**: what each app used in that time, by PowerTray's own readings. For battery and power use only time on battery counts. Click an app to open its page.
 - **Windows data**: the battery use per app that Windows recorded for that time. It needs the helper service or administrator access.
 - **Sleep**: every sleep of a minute or more: when, what woke the PC, how much of it was deep sleep, and how much battery it cost. A loss of 5% or more at 0.5% per hour or faster is red. When the last three nights on battery all lost that much, a tip above the list says what may help. The numbers come from the Windows event log, so they are there even if PowerTray was not running. For classic sleep (S3) and hibernation Windows does not record the battery level.
+- **Compare**: which apps used more or less in one time than in another, for example this morning and yesterday morning. Choose the first time, open *Compare*, and then choose the second one on the graph, also on another day. *Same hours earlier* takes the same hours one day before, or one week before in the week view. *Start from here* makes the time shown now the first one. All numbers are averages, so the two times can have different lengths. Watts need at least 5 minutes on battery in both times; otherwise they are estimated from what PowerTray learned about your PC, or left out.
 
 **3 months** shows one bar per day: the battery energy used that day, sleep included, going by the battery percentage. Hover a bar for the details, click it to open that day.
 
@@ -260,7 +270,7 @@ The top of the page names the programs and drivers that keep the PC or its scree
 
 Four lists. Click a column to sort by it, again to turn the order around, and a third time for the first order. The filter looks in every column.
 
-- **Startup apps**: what starts when you sign in, from the registry, the startup folders, the Store and scheduled tasks, whether it is on, and how much CPU it uses now. *Turn off* works for your own apps, from the next sign-in on. Apps for everyone and from the Store can only be switched in Windows: *Windows settings* opens that page. Scheduled tasks are listed when they start at sign-in or with Windows; those of Windows itself are left out. *Task Scheduler* opens the list of Windows.
+- **Startup apps**: what starts when you sign in, from the registry, the startup folders, the Store and scheduled tasks, whether it is on, and what it costs: the CPU time, the disk use and the battery that the app and everything it started used in the first 5 minutes after your last sign-in. PowerTray measures that at every sign-in when it starts with Windows itself. Programs that ran for less than about 10 seconds can be missing. The battery number counts only the CPU work. *Turn off* works for your own apps, from the next sign-in on. Apps for everyone and from the Store can only be switched in Windows: *Windows settings* opens that page. Scheduled tasks are listed when they start at sign-in or with Windows; those of Windows itself are left out. *Task Scheduler* opens the list of Windows.
 - **Services**: every Windows service with how it starts, its process, and the CPU that process uses, with a small graph of the last 5 minutes. Several services can share one process. *Stop* asks first, and Windows asks for an administrator. *Windows services* opens the list of Windows, where you can also change how a service starts.
 - **Connections**: every TCP connection with its app, the address of the other side, and whether that is on the internet, in your local network or on this PC. *Waiting* means the app lets others connect to it. The small graph is the network use of its app; it needs the helper service, like the Network column on the Live tab. Windows does not tell the other side of UDP connections, which browsers also use, so those are not listed. PowerTray does not look up names for the addresses.
 - **Right-click** a line to open the folder of its file, to copy it, or to go from a connection or service to its process.
@@ -352,6 +362,12 @@ Battery used per day, one line per day for a year:
 
 ```text
 %AppData%\PowerTray\battery-days.jsonl
+```
+
+What programs used in the first minutes after the last sign-in (file paths and numbers, no command lines):
+
+```text
+%AppData%\PowerTray\startup-costs.json
 ```
 
 The last 100 alerts:

@@ -31,6 +31,9 @@ public sealed partial class MainViewModel
     public IReadOnlyList<LiveCard> ComputerCards { get; private set; } = [];
     // Startup apps mostly do not run.
     public bool HasSystemTrend => _systemView is SystemView.Services or SystemView.Connections;
+    private string _startupNote = string.Empty;
+    public string SystemNote => _systemView == SystemView.Startup ? _startupNote : string.Empty;
+    public bool HasFourthColumn => _systemView == SystemView.Startup;
     // Next to nothing: 1% of the CPU, or 50 KB/s.
     public double SystemTrendLeast => _systemView == SystemView.Services ? 1 : 0.05;
     public string SystemTrendText => _systemView == SystemView.Services ? "CPU" : "Network";
@@ -45,7 +48,7 @@ public sealed partial class MainViewModel
         ? "From the next sign-in on. Apps for everyone and from the Store can only be switched in Windows settings."
         : "Windows asks for an administrator. Some services cannot be stopped or started.";
     public string OpenInWindowsText => _systemView != SystemView.Startup ? "Windows services" : IsTaskSelected ? "Task Scheduler" : "Windows settings";
-    private bool IsTaskSelected => _systemView == SystemView.Startup && SelectedSystemRow?.Row.First == ScheduledTasks.Source;
+    private bool IsTaskSelected => _systemView == SystemView.Startup && SelectedSystemRow?.Row.First.StartsWith(ScheduledTasks.Source) == true;
 
     public int SystemViewIndex
     {
@@ -102,8 +105,8 @@ public sealed partial class MainViewModel
             return;
         }
 
-        // The third column holds numbers: the highest first.
-        bool startsAscending = column != SystemColumn.Third;
+        // Columns with numbers: the highest first.
+        bool startsAscending = column is not (SystemColumn.Third or SystemColumn.Fourth) && (column != SystemColumn.Second || _systemView != SystemView.Startup);
         if (_systemSort != column)
         {
             (_systemSort, _isSystemSortAscending) = (column, startsAscending);
@@ -198,10 +201,10 @@ public sealed partial class MainViewModel
             else
             {
                 IReadOnlyList<ProcessUsageInfo> usage = _processStatsService.Usage;
-                Func<IEnumerable<int>, IReadOnlyList<float>> trendOf = _processStatsService.GetTrends(TrendControl.Readings, ofNetwork: view == SystemView.Connections);
+                Func<IEnumerable<int>, IReadOnlyList<float>> trendOf = _processStatsService.GetTrends(TrendControl.Readings, view == SystemView.Connections ? ProcessReading.Network : ProcessReading.Cpu);
                 (IReadOnlyList<SystemRow> rows, string text) = await Task.Run(() => view switch
                 {
-                    SystemView.Startup => ReadStartup(usage),
+                    SystemView.Startup => ReadStartup(),
                     SystemView.Services => ReadServices(usage, trendOf),
                     _ => ReadConnections(usage, trendOf)
                 });
@@ -244,18 +247,31 @@ public sealed partial class MainViewModel
 
     private static string KeyOf(StartupApp app) => $"{app.IsForEveryone} {app.ApprovedKey} {app.ValueName}";
 
-    private (IReadOnlyList<SystemRow>, string) ReadStartup(IReadOnlyList<ProcessUsageInfo> usage)
+    private (IReadOnlyList<SystemRow>, string) ReadStartup()
     {
-        ILookup<string, double> cpu = usage.Where(process => process.Started != default).ToLookup(process => process.Name, process => process.CpuPercent, StringComparer.OrdinalIgnoreCase);
-        SystemRow[] rows = StartupApps.ReadAll()
-            .OrderByDescending(app => app.IsOn).ThenBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(app => new SystemRow(KeyOf(app), app.Name, Path.GetFileName(app.Path), app.Source, app.IsForEveryone ? "Everyone" : "You",
-                _processStatsService.FindName(Path.GetFileNameWithoutExtension(app.Path)) is { } name && cpu.Contains(name) ? CpuText(cpu[name].Sum()) : string.Empty, app.IsOn ? "On" : "Off", app.IsOn)
+        IReadOnlyList<StartupApp> apps = StartupApps.ReadAll();
+        StartupReport? report = StartupCosts.Read();
+        IReadOnlyDictionary<StartupApp, StartupCost> costs = StartupCosts.Match(apps, report?.Programs ?? []);
+        Func<double, double, double> watts = WattsOfApp();
+        SystemRow[] rows = apps
+            .OrderByDescending(app => app.IsOn).ThenByDescending(app => costs.GetValueOrDefault(app)?.CpuSeconds ?? 0).ThenBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(app =>
             {
-                Icon = app.Path.Length > 0 ? _icons.FindFile(app.Path) : null,
-                FilePath = app.Path,
-                Action = !app.CanSwitch ? string.Empty : app.IsOn ? "Turn off" : "Turn on"
+                StartupCost? cost = costs.GetValueOrDefault(app);
+                double cpu = cost?.CpuSeconds ?? 0, disk = cost?.DiskMegabytes ?? 0, milliWattHours = watts(cpu / Environment.ProcessorCount * 100, 0) / 3.6;
+                return new SystemRow(KeyOf(app), app.Name, Path.GetFileName(app.Path), app.IsForEveryone ? $"{app.Source}, for everyone" : app.Source,
+                    cpu >= 0.05 ? $"{cpu:N1} s" : string.Empty, disk >= 0.1 ? AppUsageHistoryService.FormatMegabytes(disk) : string.Empty, app.IsOn ? "On" : "Off", app.IsOn)
+                {
+                    Fourth = milliWattHours >= 0.5 ? $"{milliWattHours:N0} mWh" : string.Empty,
+                    Amounts = new Dictionary<SystemColumn, double> { [SystemColumn.Second] = cpu, [SystemColumn.Third] = disk, [SystemColumn.Fourth] = milliWattHours },
+                    Icon = app.Path.Length > 0 ? _icons.FindFile(app.Path) : null,
+                    FilePath = app.Path,
+                    Action = !app.CanSwitch ? string.Empty : app.IsOn ? "Turn off" : "Turn on"
+                };
             }).ToArray();
+        _startupNote = report is not null ? $"CPU, disk and battery: what each app and its helpers used in the first {StartupCosts.Watched.TotalMinutes:N0} minutes after you signed in on {report.SignedIn.LocalDateTime:ddd d MMM HH:mm}."
+            : _settingsService.Current.StartWithWindows ? "What each app costs is measured in the first minutes after your next sign-in."
+            : "To see what each app costs at the start, let PowerTray start with Windows (Settings > General).";
         return (rows, $"{rows.Count(row => row.IsOn)} of {rows.Length} start when you sign in");
     }
 
@@ -308,12 +324,12 @@ public sealed partial class MainViewModel
     {
         string[] names = _systemView switch
         {
-            SystemView.Startup => ["Name", "From", "For", "CPU now", "Status"],
-            SystemView.Services => ["Name", "Starts", "PID", "CPU now", "Status"],
-            _ => ["App", "Other side", "Where", "Port here", "Status"]
+            SystemView.Startup => ["Name", "From", "CPU", "Disk", "Battery", "Status"],
+            SystemView.Services => ["Name", "Starts", "PID", "CPU now", "", "Status"],
+            _ => ["App", "Other side", "Where", "Port here", "", "Status"]
         };
         SystemHeaders = Enum.GetValues<SystemColumn>().ToDictionary(column => column.ToString(), column => names[(int)column] + (column != _systemSort ? "" : _isSystemSortAscending ? " ↑" : " ↓"));
-        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasSystemTrend), nameof(SystemTrendLeast), nameof(SystemTrendText) })
+        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasSystemTrend), nameof(HasFourthColumn), nameof(SystemNote), nameof(SystemTrendLeast), nameof(SystemTrendText) })
         {
             OnPropertyChanged(property);
         }

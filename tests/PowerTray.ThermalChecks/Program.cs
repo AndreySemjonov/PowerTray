@@ -295,6 +295,13 @@ Expect("dragging backwards selects the same slots", PowerTray.Controls.UsageDeta
     PowerTray.Controls.UsageDetailGraphControl.SelectionBetween(-50, 900, 549, 11) == new GraphSelection(0, 10));
 
 Expect("one app's line follows its own CPU", AppUsageHistoryService.BuildAppSlots(slices, minute0, TimeSpan.FromSeconds(60), 3, "B").SequenceEqual(new double?[] { 10, 30, null }));
+Expect("one app's line follows its other readings too, with a gap where nobody read them", AppUsageHistoryService.BuildAppSlots(slices, minute0, TimeSpan.FromSeconds(60), 3, "A", slice => slice.AppGpuSeconds).SequenceEqual(new double?[] { 4, 4, null })
+    && AppUsageHistoryService.BuildAppSlots(slices, minute0, TimeSpan.FromSeconds(60), 3, "A", _ => null).All(value => value is null));
+(DateTimeOffset, DateTimeOffset) firstTime = (minute0, minute0.AddMinutes(6)), secondTime = (minute0.AddMinutes(10), minute0.AddMinutes(22));
+UsageSlice[] twoTimes = [Slice(0, 360, true, 10, 5, 0) with { DrainWattHours = 1 }, Slice(600, 720, true, 80, 5, 0) with { DrainWattHours = 4 }];
+UsageComparison compared = UsageComparison.Build(twoTimes, firstTime, secondTime, DrainModel.Empty), comparedOnCharger = UsageComparison.Build(twoTimes.Select(slice => slice with { OnBattery = false, DrainWattHours = 0 }).ToArray(), firstTime, secondTime, DrainModel.Empty);
+Expect("two times: averages, so a longer time does not count as more", compared is { FirstWatts: > 9.99 and < 10.01, SecondWatts: > 19.99 and < 20.01, IsEstimated: false } && compared.Rows[0] is { Name: "A", Direction: 1 } && compared.Rows.All(row => row.Name != "B" || row.Cpu < 0.01) && Math.Abs(compared.Rows.Sum(row => row.Watts) - 10) < 0.01);
+Expect("two times: swapped it is less, on the charger only the CPU is known, and nothing recorded is no crash", UsageComparison.Build(twoTimes, secondTime, firstTime, DrainModel.Empty).Rows[0] is { Name: "A", Direction: -1 } && comparedOnCharger is { FirstWatts: null, SecondWatts: null } && comparedOnCharger.Rows[0].Name == "A" && UsageComparison.Build([], firstTime, secondTime, DrainModel.Empty).Rows.Count == 0);
 AppUsageReport gpuTable = AppUsageHistoryService.BuildTable(slices, minute0, minute0.AddMinutes(2), batteryOnly: false, DrainModel.Empty, AppColumn.Gpu);
 Expect("app table: ranked by the chosen column, for the chosen time", gpuTable.Rows.Where(row => row.IsApp).Select(r => r.Name).Take(2).SequenceEqual(["A", "B"]) && Math.Abs(gpuTable.Rows[0].GpuPercent - 4) < 0.001 && Math.Abs(gpuTable.Rows.Sum(r => r.AveragePercent) - 40) < 0.01);
 AppUsageReport crowd = AppUsageHistoryService.BuildTable([Slice(0, 60, true, 0, 0, 0) with { AppCpuSeconds = Enumerable.Range(1, 30).ToDictionary(i => $"App {i}", i => i * 6d), AppGpuSeconds = null }], minute0, minute0.AddMinutes(1), false, DrainModel.Empty, AppColumn.Cpu);
@@ -307,6 +314,18 @@ Expect("history: bands join blocks, and time to come has none", BatteryHistory.B
     && BatteryHistory.Levels(blocks, minute0, TimeSpan.FromMinutes(30), 4).SequenceEqual(new double?[] { 70, 68, 90, null }));
 Expect("history: a chosen part counts only what was used in it", BatteryHistory.Sum(blocks, minute0, minute0.AddHours(2)) is { UsedPercent: 12, SleepPercent: 2 } batteryUse && batteryUse.OnBattery == TimeSpan.FromMinutes(30) && batteryUse.Asleep == TimeSpan.FromMinutes(30) && batteryUse.Charging == TimeSpan.FromMinutes(15)
     && BatteryHistory.Sum(blocks, minute0.AddMinutes(30), minute0.AddMinutes(45)) is { UsedPercent: 1 });
+
+DateTimeOffset forecastDay = new(2026, 5, 5, 0, 0, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 5, 5)));
+// Three days: 1% per quarter hour, 3% from 12:00 to 13:00.
+var usualDays = new List<BatteryUsageBucket>();
+for (int i = 0, percent = 2000; i < 3 * 96; i++)
+{
+    percent -= i % 96 is >= 48 and < 52 ? 3 : 1;
+    usualDays.Add(new() { Start = forecastDay.AddDays(-3).AddMinutes(15 * i), End = forecastDay.AddDays(-3).AddMinutes(15 * i + 15), BatteryPercent = percent, HasData = true, Kind = BatteryUsageBucketKind.Observed, PowerMode = WindowsPowerMode.Balanced });
+}
+double?[] ahead = BatteryHistory.Forecast(usualDays, forecastDay, TimeSpan.FromMinutes(15), 96, forecastDay.AddHours(11.5), 30);
+Expect("forecast: starts at the level now, loses more at the hours that usually need more, ends at 0", ahead[45] is null && ahead[46] == 30 && ahead[47] == 29 && ahead[48] == 26 && ahead[51] == 17 && ahead[52] == 16 && ahead[68] == 0 && ahead[69] is null);
+Expect("forecast: none without enough days, for another day or an empty battery", BatteryHistory.Forecast(usualDays.Take(5).ToArray(), forecastDay, TimeSpan.FromMinutes(15), 96, forecastDay.AddHours(1), 50).Length == 0 && BatteryHistory.Forecast(usualDays, forecastDay, TimeSpan.FromMinutes(15), 96, forecastDay.AddDays(1), 50).Length == 0 && BatteryHistory.Forecast(usualDays, forecastDay, TimeSpan.FromMinutes(15), 96, forecastDay, 0).Length == 0);
 
 SensorSample[] Readings(double degrees, bool? isSlowed, double memory, int minutes = 5) => Enumerable.Range(0, minutes * 30).Select(i => new SensorSample { Timestamp = minute0.AddMinutes(5).AddSeconds(-2 * i), CpuTemperatureCelsius = degrees, IsCpuSlowedByHeat = isSlowed, MemoryPercent = memory }).Reverse().ToArray();
 DateTimeOffset readingsEnd = minute0.AddMinutes(5);
@@ -809,6 +828,14 @@ Expect("scheduled tasks: those that start at sign-in or with Windows, without wh
 Expect("scheduled tasks: not those with other times or a trigger that is off", ParseTask("<CalendarTrigger />") is null && ParseTask("<LogonTrigger><Enabled>false</Enabled></LogonTrigger>") is null && ParseTask("") is null && ParseTask("<LogonTrigger />", @"pc\ME") is { IsForEveryone: false });
 ScheduledTasks.ReadAll();
 
+StartedProcess Started(int id, int parent, long start, string path, double cpuSeconds, double megabytes = 0) => new(id, parent, start, path, (long)(cpuSeconds * TimeSpan.TicksPerSecond), (long)(megabytes * DiskAndNetwork.Megabyte));
+IReadOnlyList<StartupCost> startCosts = StartupCosts.Sum([Started(1, 0, 10, @"C:\Windows\explorer.exe", 5), Started(2, 1, 20, @"C:\Apps\Chat\Update.exe", 1), Started(3, 2, 30, @"C:\Apps\Chat\app-1\chat.exe", 4, 100), Started(4, 3, 40, @"C:\Apps\Chat\app-1\chat.exe", 2), Started(5, 1, 25, @"C:\Apps\Sync\sync.exe", 3), Started(6, 5, 15, @"C:\Other\old.exe", 1)]);
+Expect("startup costs: helpers count for the program that started them, not for the desktop, and a reused number is no parent", startCosts.Single(cost => cost.Path.EndsWith("Update.exe")) is { CpuSeconds: 7, DiskMegabytes: 100 } && startCosts.Single(cost => cost.Path.EndsWith("sync.exe")).CpuSeconds == 3 && startCosts.Single(cost => cost.Path.EndsWith("old.exe")).CpuSeconds == 1 && startCosts.Single(cost => cost.Path.EndsWith("explorer.exe")).CpuSeconds == 5);
+StartupApp ByPath(string name, string path) => new(name, path, "Registry", false, true, "Run", name);
+StartupApp chatApp = ByPath("Chat", @"C:\Apps\Chat\chat.exe"), syncApp = ByPath("Sync", "sync.exe"), windowsApp = ByPath("Tray", @"C:\Windows\System32\tray.exe"), storeApp = ByPath("Contoso.Notes_abc123 StartTask", "");
+IReadOnlyDictionary<StartupApp, StartupCost> matchedCosts = StartupCosts.Match([chatApp, syncApp, windowsApp, storeApp], [.. startCosts, new(@"C:\Windows\System32\other.exe", 9, 0), new(@"C:\Program Files\WindowsApps\Contoso.Notes_1.2.0.0_x64__abc123\notes.exe", 6, 0)]);
+Expect("startup costs: found by path, by folder, by file name and by Store app, but not by a Windows folder", matchedCosts.Count == 3 && matchedCosts[chatApp].CpuSeconds == 7 && matchedCosts[syncApp].CpuSeconds == 3 && matchedCosts[storeApp].CpuSeconds == 6);
+
 IReadOnlyList<WindowsServiceInfo> services = WindowsServices.ReadAll();
 Expect("services: all with their state, start and process", services.Count > 50 && services.Single(service => service.Id == "RpcSs") is { IsRunning: true, ProcessId: > 0, Start: "Automatic", CanStop: false, CanStart: false });
 Expect("services: only running or stopped ones can be switched, never disabled ones", new WindowsServiceInfo("A", "A", 1, "When needed", 0, false) is { CanStart: true, CanStop: false } && !new WindowsServiceInfo("A", "A", 1, "Disabled", 0, false).CanStart && new WindowsServiceInfo("A", "A", 4, "Automatic", 5, true) is { CanStart: false, CanStop: true } && !new WindowsServiceInfo("A", "A", 3, "", 5, true).CanStop);
@@ -839,6 +866,13 @@ SystemRow Line(string name, string first, string third) => new(name, name, "", f
 SystemRow[] lines = [Line("b", "10.0.0.2", ""), Line("a", "", $"{9.5:N1}%"), Line("c", "10.0.0.1", $"{10.2:N1}%")];
 string Order(SystemColumn? column, bool isAscending = true, string filter = "") => string.Concat(SystemRows.Arrange(lines, filter, column, isAscending).Select(row => row.Name));
 Expect("system lists: numbers sort as numbers, empty cells stay last, no column keeps the order", Order(null) == "bac" && Order(SystemColumn.Name) == "abc" && Order(SystemColumn.Name, false) == "cba" && Order(SystemColumn.Third) == "acb" && Order(SystemColumn.Third, false) == "cab" && Order(SystemColumn.First) == "cba" && Order(null, filter: " 10.0") == "bc");
+lines = lines.Select((row, i) => row with { Fourth = $"{i} mWh", Amounts = new Dictionary<SystemColumn, double> { [SystemColumn.Fourth] = new[] { 900, 20, 1000 }[i] } }).ToArray();
+Expect("system lists: a column with units sorts by its amounts", Order(SystemColumn.Fourth, false) == "cba" && Order(SystemColumn.Name) == "abc");
+Expect("cards: a dragged one takes the place of the other", PowerTray.ViewModels.MainViewModel.Move(["a", "b", "c"], "a", "c").SequenceEqual(["b", "c", "a"]) && PowerTray.ViewModels.MainViewModel.Move(["a", "b", "c"], "c", "a").SequenceEqual(["c", "a", "b"]) && PowerTray.ViewModels.MainViewModel.Move(["a", "b"], "x", "a").SequenceEqual(["a", "b"]));
+var usualCulture = System.Globalization.CultureInfo.CurrentCulture;
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+Expect("tables: numbers and separator as set in Windows, quotes where needed, and no formulas", CsvTable.Build([["App", "Wh"], ["a;\"b\"", 1.5], ["=1+1", -2d], [null, 3d]]) == "App;Wh\r\n\"a;\"\"b\"\"\";1,5\r\n'=1+1;-2\r\n;3\r\n");
+System.Globalization.CultureInfo.CurrentCulture = usualCulture;
 Expect("this PC: Windows 11 by its build, and no empty lines", ComputerInfo.WindowsName("Windows 10 Pro", 26100, "24H2", "1") == "Windows 11 Pro 24H2 (26100.1)" && ComputerInfo.WindowsName("Windows 10 Pro", 19045, "22H2", "") == "Windows 10 Pro 22H2 (19045)" && ComputerInfo.Date("10/05/2026") == new DateTime(2026, 10, 5).ToString("d")
     && ComputerInfo.Read(new SystemMemoryInfo()).Any(fact => fact.Name == "Processor"));
 

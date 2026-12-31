@@ -881,6 +881,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public bool IsOpenShortcutEnabled => _settingsService.Current.EnableOpenShortcut;
+    public bool KeepsWindowReady => _settingsService.Current.KeepWindowReady;
 
     public void ReloadSettings()
     {
@@ -892,6 +893,7 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateProcessorLimits();
         OnPropertyChanged(nameof(SaveBatteryToolTip));
         OnPropertyChanged(nameof(IsOpenShortcutEnabled));
+        OnPropertyChanged(nameof(KeepsWindowReady));
         NotifyDashboardWindowBehaviorChanged();
         _screenDimmerService.ApplySettings();
         NotifyScreenDimmerChanged();
@@ -1432,6 +1434,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         RefreshProcesses();
         RefreshLive();
+        RefreshSmallWindow();
+        _ = RefreshHistoryAsync();
     }
 
     private void NotifyBatteryPresetMenuTextChanged()

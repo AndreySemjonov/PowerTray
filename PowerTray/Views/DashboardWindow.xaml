@@ -243,6 +243,11 @@
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="Cards_PreviewMouseLeftButtonDown" />
+                <EventSetter Event="PreviewMouseMove" Handler="Cards_PreviewMouseMove" />
+                <EventSetter Event="PreviewKeyDown" Handler="Cards_PreviewKeyDown" />
+                <Setter Property="ToolTipService.InitialShowDelay" Value="1500" />
+                <Setter Property="ToolTip" Value="Drag a card to change the order, or use Ctrl with the up and down keys." />
                 <Setter Property="ItemContainerStyle">
                     <Setter.Value>
                         <Style TargetType="ListBoxItem" BasedOn="{StaticResource KindStyle}">
@@ -350,6 +355,7 @@
                 <Setter Property="Bands" Value="{Binding Bands}" />
                 <Setter Property="OverlayValues" Value="{Binding Overlay}" />
                 <Setter Property="OverlayStroke" Value="{DynamicResource ThermalAccentBrush}" />
+                <Setter Property="Forecast" Value="{Binding Forecast}" />
                 <Setter Property="Stroke" Value="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ContentControl}}" />
                 <Setter Property="BreakAtGaps" Value="True" />
                 <Setter Property="Cursor" Value="Cross" />
@@ -480,10 +486,10 @@
                         </Border>
                         <TextBlock Text="PowerTray" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </StackPanel>
-                    <RadioButton Content="Live" Style="{StaticResource PageTabStyle}" IsChecked="{Binding IsLiveTabSelected, Mode=OneWay}" Command="{Binding ShowLiveCommand}" />
-                    <RadioButton Content="Apps" Style="{StaticResource PageTabStyle}" IsChecked="{Binding IsUsageDetailsVisible, Mode=OneWay}" Command="{Binding ShowUsageDetailsCommand}" Visibility="{Binding ShowAppsTab, Converter={StaticResource Vis}}" />
-                    <RadioButton Content="History" Style="{StaticResource PageTabStyle}" IsChecked="{Binding IsBatteryUsageDetailsVisible, Mode=OneWay}" Command="{Binding ShowHistoryCommand}" Visibility="{Binding ShowHistoryTab, Converter={StaticResource Vis}}" />
-                    <RadioButton Content="System" Style="{StaticResource PageTabStyle}" IsChecked="{Binding IsSystemPageVisible, Mode=OneWay}" Command="{Binding ShowSystemCommand}" Visibility="{Binding ShowSystemTab, Converter={StaticResource Vis}}" />
+                    <RadioButton Content="Live" ToolTip="Ctrl+1" Style="{StaticResource PageTabStyle}" IsChecked="{Binding IsLiveTabSelected, Mode=OneWay}" Command="{Binding ShowLiveCommand}" />
+                    <RadioButton Content="Apps" ToolTip="Ctrl+2" Style="{StaticResource PageTabStyle}" IsChecked="{Binding IsUsageDetailsVisible, Mode=OneWay}" Command="{Binding ShowUsageDetailsCommand}" Visibility="{Binding ShowAppsTab, Converter={StaticResource Vis}}" />
+                    <RadioButton Content="History" ToolTip="Ctrl+3" Style="{StaticResource PageTabStyle}" IsChecked="{Binding IsBatteryUsageDetailsVisible, Mode=OneWay}" Command="{Binding ShowHistoryCommand}" Visibility="{Binding ShowHistoryTab, Converter={StaticResource Vis}}" />
+                    <RadioButton Content="System" ToolTip="Ctrl+4" Style="{StaticResource PageTabStyle}" IsChecked="{Binding IsSystemPageVisible, Mode=OneWay}" Command="{Binding ShowSystemCommand}" Visibility="{Binding ShowSystemTab, Converter={StaticResource Vis}}" />
 
                     <Button DockPanel.Dock="Right" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="11" Style="{StaticResource TitleCloseButtonStyle}" Width="40" MinWidth="40" Height="45" WindowChrome.IsHitTestVisibleInChrome="True" Click="CloseButton_Click" ToolTip="Close" AutomationProperties.Name="Close" />
                     <Button DockPanel.Dock="Right" Click="MaximizeButton_Click">
@@ -682,7 +688,7 @@
                             <ListBoxItem Content="This PC" />
                         </ListBox>
                         <Grid Width="180" Margin="12,0,0,0" Visibility="{Binding IsSystemListVisible, Converter={StaticResource Vis}}">
-                            <TextBox Text="{Binding SystemFilter, UpdateSourceTrigger=PropertyChanged}" Height="28" MinHeight="28" Padding="8,3" FontSize="12" VerticalContentAlignment="Center" AutomationProperties.Name="Filter the list" />
+                            <TextBox x:Name="SystemFilterBox" ToolTip="Ctrl+F. The down key goes on to the list." PreviewKeyDown="FilterBox_PreviewKeyDown" Text="{Binding SystemFilter, UpdateSourceTrigger=PropertyChanged}" Height="28" MinHeight="28" Padding="8,3" FontSize="12" VerticalContentAlignment="Center" AutomationProperties.Name="Filter the list" />
                             <TextBlock Text="Filter" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -702,6 +708,7 @@
                             <Button Style="{StaticResource ListButtonStyle}" Content="{Binding OpenInWindowsText}" Command="{Binding OpenInWindowsCommand}" ToolTip="Opens the same list in Windows, where everything can be changed." />
                         </StackPanel>
                     </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding SystemNote}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="4,6,8,0" />
                     <!-- The same widths as in a row; on the right the scroll bar. -->
                     <DockPanel DockPanel.Dock="Top" Height="28" Margin="0,4,8,2" Visibility="{Binding IsSystemListVisible, Converter={StaticResource Vis}}">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -709,6 +716,7 @@
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="280" Command="{Binding SortSystemCommand}" CommandParameter="First" Content="{Binding SystemHeaders[First]}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="110" Command="{Binding SortSystemCommand}" CommandParameter="Second" Content="{Binding SystemHeaders[Second]}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="84" Command="{Binding SortSystemCommand}" CommandParameter="Third" Content="{Binding SystemHeaders[Third]}" />
+                                <Button Style="{StaticResource ColumnHeaderStyle}" Width="84" Command="{Binding SortSystemCommand}" CommandParameter="Fourth" Content="{Binding SystemHeaders[Fourth]}" ToolTip="What its CPU work costs on battery. 1000 mWh are 1 Wh." Visibility="{Binding HasFourthColumn, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Width="94" Command="{Binding SortSystemCommand}" CommandParameter="Status" Content="{Binding SystemHeaders[Status]}" />
                         </StackPanel>
                         <Button Style="{StaticResource ColumnHeaderStyle}" HorizontalAlignment="Left" Padding="32,0,8,0" Command="{Binding SortSystemCommand}" CommandParameter="Name" Content="{Binding SystemHeaders[Name]}" />
@@ -746,6 +754,7 @@
                                             <TextBlock Width="280" Padding="0,0,8,0" Text="{Binding Row.First}" ToolTip="{Binding Row.First}" FontSize="12" TextAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                             <TextBlock Width="110" Padding="0,0,8,0" Text="{Binding Row.Second}" ToolTip="{Binding Row.Second}" FontSize="12" TextAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                             <TextBlock Width="84" Padding="0,0,8,0" Text="{Binding Row.Third}" ToolTip="{Binding Row.Third}" FontSize="12" TextAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <TextBlock Width="84" Padding="0,0,8,0" Text="{Binding Row.Fourth}" FontSize="12" TextAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Visibility="{Binding DataContext.HasFourthColumn, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Vis}}" />
                                             <TextBlock Width="94" Padding="0,0,8,0" Text="{Binding Row.Status}" ToolTip="{Binding Row.Status}" FontSize="12" TextAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" x:Name="Status" />
                                         </StackPanel>
                                         <Image x:Name="AppIcon" Width="16" Height="16" Margin="8,0,8,0" Source="{Binding Row.Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
@@ -864,7 +873,7 @@
                             <DockPanel Height="28" LastChildFill="False">
                                 <TextBlock Text="{Binding SelectedLiveCard.Row.Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding SelectedLiveCard.Row.ValueText}" Foreground="{Binding BorderBrush, ElementName=LargeGraph}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0" />
-                                <TextBlock Text="{Binding CoreScaleText}" Visibility="{Binding AreCoresVisible, Converter={StaticResource Vis}}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="12,2,0,0" />
+                                <TextBlock Text="{Binding LiveHintText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="12,2,0,0" />
                                 <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0">
                                     <Hyperlink Command="{Binding ShowCardDetailsCommand}" Foreground="{DynamicResource AccentBrush}" TextDecorations="None" ToolTip="Earlier times, and what was busy then.">Details</Hyperlink>
                                 </TextBlock>
@@ -890,7 +899,7 @@
                                 </DockPanel>
                             </StackPanel>
                             <ContentControl x:Name="LargeGraph" Grid.Row="2" Margin="0,6,0,6" Focusable="False" DataContext="{Binding SelectedLiveCard}" Style="{StaticResource KindStyle}">
-                                <controls:LiveGraphControl IsLarge="True" Points="{Binding Row.Points}" Minimum="{Binding Row.Minimum}" Maximum="{Binding Row.Maximum}" Limit="{Binding Row.Limit}" Unit="{Binding Row.Unit}" Format="{Binding Row.Format}" Period="{Binding DataContext.LivePeriod, RelativeSource={RelativeSource AncestorType=Window}}" SavesPower="{Binding DataContext.SavesPower, RelativeSource={RelativeSource AncestorType=Window}}" Stroke="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ContentControl}}">
+                                <controls:LiveGraphControl IsLarge="True" Points="{Binding Row.Points}" Minimum="{Binding Row.Minimum}" Maximum="{Binding Row.Maximum}" Limit="{Binding Row.Limit}" Unit="{Binding Row.Unit}" Format="{Binding Row.Format}" Period="{Binding DataContext.LivePeriod, RelativeSource={RelativeSource AncestorType=Window}}" SavesPower="{Binding DataContext.SavesPower, RelativeSource={RelativeSource AncestorType=Window}}" Stroke="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ContentControl}}" SelectCommand="{Binding DataContext.ShowLiveTimeCommand, RelativeSource={RelativeSource AncestorType=Window}}" Cursor="Cross">
                                     <controls:LiveGraphControl.Style>
                                         <Style TargetType="controls:LiveGraphControl">
                                             <Style.Triggers>
@@ -916,7 +925,7 @@
                                                 <TextBlock Text="{Binding Row.Name}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
                                                 <TextBlock Text="fast" Visibility="{Binding Row.IsFast, Converter={StaticResource Vis}}" Foreground="{DynamicResource AccentBrush}" FontSize="11" Margin="6,0,0,0" ToolTip="A performance core: faster, and it needs more power." />
                                             </DockPanel>
-                                            <controls:LiveGraphControl Points="{Binding Row.Points}" Maximum="{Binding Row.Maximum}" Period="{Binding DataContext.LivePeriod, RelativeSource={RelativeSource AncestorType=Window}}" SavesPower="{Binding DataContext.SavesPower, RelativeSource={RelativeSource AncestorType=Window}}" Stroke="{DynamicResource AccentBrush}" />
+                                            <controls:LiveGraphControl Points="{Binding Row.Points}" Maximum="{Binding Row.Maximum}" Period="{Binding DataContext.LivePeriod, RelativeSource={RelativeSource AncestorType=Window}}" SavesPower="{Binding DataContext.SavesPower, RelativeSource={RelativeSource AncestorType=Window}}" Stroke="{DynamicResource AccentBrush}" SelectCommand="{Binding DataContext.ShowLiveTimeCommand, RelativeSource={RelativeSource AncestorType=Window}}" Cursor="Cross" />
                                         </DockPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -933,7 +942,7 @@
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Height="30" LastChildFill="False">
                             <Grid Width="220">
-                                <TextBox Text="{Binding ProcessFilter, UpdateSourceTrigger=PropertyChanged}" Height="28" MinHeight="28" Padding="8,3" FontSize="12" VerticalContentAlignment="Center" AutomationProperties.Name="Filter the list by name or PID" />
+                                <TextBox x:Name="ProcessFilterBox" ToolTip="Ctrl+F. The down key goes on to the list." PreviewKeyDown="FilterBox_PreviewKeyDown" Text="{Binding ProcessFilter, UpdateSourceTrigger=PropertyChanged}" Height="28" MinHeight="28" Padding="8,3" FontSize="12" VerticalContentAlignment="Center" AutomationProperties.Name="Filter the list by name or PID" />
                                 <TextBlock Text="Filter by name or PID" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -984,8 +993,31 @@
                                 </Grid>
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                                     <StackPanel Margin="0,4,6,0">
-                                        <TextBlock Text="CPU in the last 10 minutes" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding ProcessCpuText}" FontSize="11" />
+                                            <TextBlock Text="CPU in the last 10 minutes" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                        </DockPanel>
                                         <controls:LiveGraphControl Height="62" Margin="0,2,0,6" Points="{Binding ProcessPoints}" Maximum="{Binding ProcessGraphMaximum}" Period="0:10:0" SavesPower="{Binding SavesPower}" Stroke="{DynamicResource AccentBrush}" />
+                                        <ItemsControl ItemsSource="{Binding ProcessCards}" Focusable="False" Margin="-3,0,-3,2">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Columns="2" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <ContentControl Style="{StaticResource KindStyle}" Focusable="False" Margin="3,0,3,6">
+                                                        <StackPanel>
+                                                            <DockPanel>
+                                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Row.ValueText}" FontSize="11" />
+                                                                <TextBlock Text="{Binding Row.Name}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                                            </DockPanel>
+                                                            <controls:LiveGraphControl Height="36" Margin="0,2,0,0" Points="{Binding Row.Points}" Maximum="{Binding Row.Maximum}" Period="{Binding Row.Period}" SavesPower="{Binding DataContext.SavesPower, RelativeSource={RelativeSource AncestorType=Window}}" Stroke="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ContentControl}}" />
+                                                        </StackPanel>
+                                                    </ContentControl>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                         <ItemsControl ItemsSource="{Binding ProcessFacts}" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
@@ -1329,7 +1361,7 @@
             </Grid>
 
             <!-- History -->
-            <Grid Grid.Row="2" Margin="10,8,10,8">
+            <Grid x:Name="HistoryPage" Grid.Row="2" Margin="10,8,10,8">
                 <Grid.Style>
                     <Style TargetType="Grid">
                         <Setter Property="Visibility" Value="Collapsed" />
@@ -1431,6 +1463,15 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="Save" Click="ContextMenuButton_Click" MinWidth="56" Height="26" MinHeight="26" Padding="8,0" FontSize="11" Margin="0,0,12,0" ToolTip="Saves the chosen time as a picture or as a table for Excel">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Picture of this page (PNG)" Tag="Picture" Click="SaveHistory_Click" />
+                                                <MenuItem Header="Apps as a table for Excel (CSV)" Tag="Apps" Click="SaveHistory_Click" />
+                                                <MenuItem Header="Readings as a table for Excel (CSV)" Tag="Readings" Click="SaveHistory_Click" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
                                     <Button Content="&lt;" Command="{Binding MoveHistoryCommand}" CommandParameter="-1" Width="30" MinWidth="30" Height="26" MinHeight="26" Padding="0" FontSize="12" ToolTip="Earlier" AutomationProperties.Name="Earlier" />
                                     <Button Content="{Binding HistoryDateText}" Command="{Binding MoveHistoryCommand}" CommandParameter="0" MinWidth="84" Height="26" MinHeight="26" Padding="8,0" FontSize="11" Margin="5,0" ToolTip="Back to today" />
                                     <Button Content="&gt;" Command="{Binding MoveHistoryCommand}" CommandParameter="1" IsEnabled="{Binding CanShowNextHistory}" Width="30" MinWidth="30" Height="26" MinHeight="26" Padding="0" FontSize="12" ToolTip="Later" AutomationProperties.Name="Later" />
@@ -1455,6 +1496,7 @@
                                 <ListBoxItem Content="Apps" ToolTip="What the apps used in this time, measured by PowerTray" />
                                 <ListBoxItem Content="Windows data" ToolTip="Battery use as Windows recorded it. It counts differently, so the numbers differ from the other list." />
                                 <ListBoxItem Content="Sleep" />
+                                <ListBoxItem Content="Compare" ToolTip="Two times side by side, for example this morning and yesterday morning: which apps used more or less" />
                             </ListBox>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding HistoryListText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" />
                         </DockPanel>
@@ -1494,6 +1536,51 @@
                                 </ItemsControl>
                             </ScrollViewer>
                         </DockPanel>
+                        <DockPanel Grid.Row="1" Visibility="{Binding IsHistoryCompare, Converter={StaticResource Vis}}">
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,6,6">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                    <Button Style="{StaticResource ListButtonStyle}" Content="Same hours earlier" Command="{Binding CompareEarlierCommand}" ToolTip="Compares the first time with the same hours one day earlier, or one week earlier in the week view." />
+                                    <Button Style="{StaticResource ListButtonStyle}" Content="Start from here" Command="{Binding StartCompareCommand}" ToolTip="The time shown now becomes the first one." />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding CompareTimesText}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding CompareText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <!-- The same widths as in a row; on the right the scroll bar. -->
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right" Height="20" Margin="0,0,14,0" Visibility="{Binding HasComparedApps, Converter={StaticResource Vis}}">
+                                <TextBlock Text="On battery" Width="130" TextAlignment="Right" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" Visibility="{Binding HasComparedWatts, Converter={StaticResource Vis}}" />
+                                <TextBlock Text="Change" Width="76" TextAlignment="Right" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" Visibility="{Binding HasComparedWatts, Converter={StaticResource Vis}}" />
+                                <TextBlock Text="CPU" Width="150" TextAlignment="Right" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="Change" Width="76" TextAlignment="Right" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" />
+                            </StackPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                <ItemsControl ItemsSource="{Binding ComparedApps}" Focusable="False" Margin="0,0,14,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Height="26" AutomationProperties.Name="{Binding Label}">
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding WattsText}" Width="130" TextAlignment="Right" FontSize="12" VerticalAlignment="Center" Visibility="{Binding DataContext.HasComparedWatts, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource Vis}}" />
+                                                    <TextBlock x:Name="Watts" Text="{Binding WattsChange}" Width="76" TextAlignment="Right" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="{Binding DataContext.HasComparedWatts, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource Vis}}" />
+                                                    <TextBlock Text="{Binding CpuText}" ToolTip="CPU" Width="150" TextAlignment="Right" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding CpuChange}" ToolTip="CPU" Width="76" TextAlignment="Right" FontSize="12" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <Image Width="16" Height="16" Margin="4,0,8,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                <TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Direction}" Value="1">
+                                                    <Setter TargetName="Watts" Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Direction}" Value="-1">
+                                                    <Setter TargetName="Watts" Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </DockPanel>
                         <DockPanel Grid.Row="1" Visibility="{Binding IsHistoryWindows, Converter={StaticResource Vis}}">
                             <TextBlock DockPanel.Dock="Top" Text="{Binding HistoryWindowsText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap" />
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -1519,6 +1606,7 @@
                                 <TextBlock Text="{Binding SelectedUsageCard.Row.Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding SelectedUsageCard.Row.ValueText}" Foreground="{Binding BorderBrush, ElementName=UsageLargeGraph}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0" />
                                 <TextBlock Text="{Binding UsageRangeText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" Margin="12,2,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding UsageLineText}" ToolTip="The second line in the graph: only this app." Foreground="{DynamicResource ThermalAccentBrush}" FontSize="12" FontWeight="SemiBold" MaxWidth="220" TextTrimming="CharacterEllipsis" Margin="12,1,0,0" VerticalAlignment="Center" />
                                 <ListBox DockPanel.Dock="Right" VerticalAlignment="Center" ItemsSource="{Binding UsagePeriods}" SelectedItem="{Binding SelectedUsagePeriod}" AutomationProperties.Name="Graph period" Style="{StaticResource SegmentListStyle}" />
                             </DockPanel>
                             <ItemsControl DockPanel.Dock="Bottom" Style="{StaticResource FactsStyle}" ItemsSource="{Binding UsageFacts}" />

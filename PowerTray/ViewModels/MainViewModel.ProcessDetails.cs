@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
 using PowerTray.Controls;
@@ -49,6 +50,9 @@ public sealed partial class MainViewModel
     public IReadOnlyList<LiveFact> ProcessFacts { get; private set; } = [];
     public IReadOnlyList<GraphPoint> ProcessPoints { get; private set; } = [];
     public double ProcessGraphMaximum { get; private set; } = 25;
+    public string ProcessCpuText => (CanShowSelected ? SelectedProcess?.Row.CpuText : null) ?? string.Empty;
+    // Its memory, GPU, disk and network use as small graphs.
+    public ObservableCollection<RowItem<LiveCard>> ProcessCards { get; } = [];
     public string? ProcessFile { get; private set; }
     public bool HasProcessFile => ProcessFile is not null;
     public bool CanSetPriority { get; private set; }
@@ -136,23 +140,37 @@ public sealed partial class MainViewModel
         _detailsKey = row?.Key ?? string.Empty;
         ProcessFile = row is null ? null : ProcessFile;
         HashSet<int> ids = processes.Select(process => process.ProcessId).ToHashSet();
-        ProcessPoints = processes.Length == 0 ? [] : _processStatsService.GetRecentCpu(ids, processes[0].Started);
+        ProcessPoints = processes.Length == 0 ? [] : _processStatsService.GetRecent(ProcessReading.Cpu, ids, processes[0].Started);
         ProcessGraphMaximum = ScaleFor(ProcessPoints.Select(point => point.Value), ProcessScales);
+        UpdateItems(ProcessCards, processes.Length == 0 ? [] : new[]
+        {
+            Card(MemoryCard, ProcessReading.Memory, row!.MemoryText, MegabyteScales), Card(GpuCard, ProcessReading.Gpu, row.GpuText, ProcessScales),
+            Card(DiskCard, ProcessReading.Disk, row.DiskText, SpeedScales), Card(NetworkCard, ProcessReading.Network, row.NetworkText, SpeedScales)
+        }.OfType<LiveCard>());
         ProcessFacts = row is null ? [] : DescribeProcesses(row, processes, ids).Where(fact => fact.Text.Length > 0).ToArray();
         uint[] priorities = processes.Select(process => EfficiencyModeService.GetPriority((process.ProcessId, process.Started.ToFileTime()))).Distinct().ToArray();
         _detailsPriority = priorities is [> 0 and var only] ? only : null;
         CanSetPriority = row is { CanEnd: true, IsEfficient: false } && priorities.Any(priority => priority > 0);
         foreach (string property in new[]
         {
-            nameof(ProcessDetailsTitle), nameof(ProcessFacts), nameof(ProcessPoints), nameof(ProcessGraphMaximum), nameof(ProcessFile), nameof(HasProcessFile),
+            nameof(ProcessDetailsTitle), nameof(ProcessFacts), nameof(ProcessPoints), nameof(ProcessCpuText), nameof(ProcessGraphMaximum), nameof(ProcessFile), nameof(HasProcessFile),
             nameof(SelectedPriority), nameof(CanSetPriority), nameof(PriorityToolTip)
         })
         {
             OnPropertyChanged(property);
         }
+
+        // Without the helper service nothing is known about the network.
+        LiveCard? Card(string kind, ProcessReading reading, string text, double[] scales)
+        {
+            IReadOnlyList<GraphPoint> points = _processStatsService.GetRecent(reading, ids, processes[0].Started);
+            return !IsCardShown(kind) || (points.Count > 0 && points.All(point => point.Value is null)) ? null
+                : new LiveCard(kind, kind, text.Length > 0 ? text : "0", string.Empty, points, 0, ScaleFor(points.Select(point => point.Value), scales), string.Empty, "N0") { Period = AppUsageHistoryService.RecentPeriod };
+        }
     }
 
     private static readonly double[] ProcessScales = [5, 10, 25, 50, 100];
+    private static readonly double[] MegabyteScales = [50, 100, 250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000, 128000];
 
     private IEnumerable<LiveFact> DescribeProcesses(ProcessRow row, ProcessUsageInfo[] processes, HashSet<int> ids)
     {
@@ -163,10 +181,6 @@ public sealed partial class MainViewModel
         }
 
         yield return new(processes.Length == 1 ? "PID" : "Processes", processes.Length == 1 ? $"{processes[0].ProcessId}" : $"{processes.Length}");
-        yield return new("CPU, GPU", $"{row.CpuText}, {row.GpuText}");
-        yield return new("Memory", row.MemoryText);
-        yield return new("Disk", row.DiskText);
-        yield return new("Network", row.NetworkText);
         yield return new("Running since", processes[0].Started.ToString(processes[0].Started.Date == DateTime.Today ? "HH:mm:ss" : "d MMM HH:mm"));
         yield return new("Started by", processes[0].Origin);
         // A number can belong to a newer process by now, which then did not start this one.

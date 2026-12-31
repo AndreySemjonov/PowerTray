@@ -23,6 +23,33 @@ public static class BatteryHistory
         return levels;
     }
 
+    // Where the level goes from now on when the PC is used as on the days before: every block loses what it usually lost at that time of day. It ends at 0%. Empty when too little is known.
+    public static double?[] Forecast(IReadOnlyList<BatteryUsageBucket> past, DateTimeOffset start, TimeSpan slot, int count, DateTimeOffset now, double level)
+    {
+        const int leastBlocks = 8, leastDays = 2;
+        (TimeSpan Time, double Lost)[] losses = past.Zip(past.Skip(1))
+            .Where(pair => pair is { First.IsKnown: true, Second: { IsKnown: true, IsPluggedIn: false } } && pair.First.BatteryPercent - pair.Second.BatteryPercent >= -1)
+            .Select(pair => (pair.Second.Start.LocalDateTime.TimeOfDay, (double)(pair.First.BatteryPercent - pair.Second.BatteryPercent))).ToArray();
+        int first = (int)Math.Floor((now - start) / slot);
+        if (losses.Length < leastBlocks || first < 0 || first >= count || level <= 0)
+        {
+            return [];
+        }
+
+        double usual = Math.Max(0, losses.Average(loss => loss.Lost));
+        ILookup<TimeSpan, double> byTime = losses.ToLookup(loss => loss.Time, loss => loss.Lost);
+        var levels = new double?[count];
+        levels[first] = level;
+        for (int i = first + 1; i < count && level > 0; i++)
+        {
+            double[] then = byTime[(start + slot * i).LocalDateTime.TimeOfDay].ToArray();
+            level = Math.Max(0, level - (then.Length >= leastDays ? Math.Max(0, then.Average()) : usual));
+            levels[i] = level;
+        }
+
+        return levels;
+    }
+
     public static IReadOnlyList<GraphBand> Bands(IReadOnlyList<BatteryUsageBucket> buckets)
     {
         var bands = new List<GraphBand>();

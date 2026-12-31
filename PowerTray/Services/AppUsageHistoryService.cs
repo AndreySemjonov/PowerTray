@@ -417,11 +417,14 @@ public sealed class AppUsageHistoryService
         .Where(slice => slice.Start <= at.AddSeconds(2) && slice.Start.AddSeconds(slice.Seconds) >= at.AddSeconds(-10))
         .MinBy(slice => Math.Abs((slice.Start.AddSeconds(slice.Seconds / 2) - at).TotalSeconds));
 
-    // CPU use of one app in the same slots.
-    public static double?[] BuildAppSlots(IEnumerable<UsageSlice> slices, DateTimeOffset start, TimeSpan slotLength, int count, string app) =>
-        SplitIntoSlots(slices, start, slotLength, count).Select(slot => slot is null
+    // One app in the same slots: its CPU use, or another amount per second. Null where that was not recorded.
+    public static double?[] BuildAppSlots(IEnumerable<UsageSlice> slices, DateTimeOffset start, TimeSpan slotLength, int count, string app, Func<UsageSlice, Dictionary<string, double>?>? amounts = null)
+    {
+        amounts ??= slice => slice.AppCpuSeconds;
+        return SplitIntoSlots(slices.Where(slice => amounts(slice) is not null), start, slotLength, count).Select(slot => slot is null
             ? (double?)null
-            : slot.Sum(part => part.Slice.AppCpuSeconds.GetValueOrDefault(app) / part.Slice.Seconds * part.Seconds) / slot.Sum(part => part.Seconds)).ToArray();
+            : slot.Sum(part => amounts(part.Slice)!.GetValueOrDefault(app) / part.Slice.Seconds * part.Seconds) / slot.Sum(part => part.Seconds)).ToArray();
+    }
 
     public static string? TopApp(Dictionary<string, double>? apps) =>
         apps?.Where(app => app.Key != OtherName).DefaultIfEmpty().MaxBy(app => app.Value).Key;

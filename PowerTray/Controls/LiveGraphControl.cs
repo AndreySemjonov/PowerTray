@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -37,6 +38,9 @@ public sealed class LiveGraphControl : FrameworkElement
     // The time of the right edge, for a graph that stands still. Without one it is now, and the graph glides on.
     public static readonly DependencyProperty EndProperty = Register<DateTimeOffset?>(nameof(End), null);
 
+    // Gets the chosen (DateTimeOffset From, DateTimeOffset To) after a drag.
+    public static readonly DependencyProperty SelectCommandProperty = Register<ICommand?>(nameof(SelectCommand), null);
+
     private readonly DrawingVisual _back = new();
     private readonly DrawingVisual _moving = new();
     private readonly DrawingVisual _front = new();
@@ -48,6 +52,8 @@ public sealed class LiveGraphControl : FrameworkElement
     private readonly TranslateTransform _glide = new();
     private DateTimeOffset _drawnAt;
     private TimeSpan _delay = ShortestDelay;
+    // A time, because the graph glides on during the drag.
+    private DateTimeOffset? _dragStart;
 
     public LiveGraphControl()
     {
@@ -73,6 +79,7 @@ public sealed class LiveGraphControl : FrameworkElement
     public bool SavesPower { get => (bool)GetValue(SavesPowerProperty); set => SetValue(SavesPowerProperty, value); }
 
     public DateTimeOffset? End { get => (DateTimeOffset?)GetValue(EndProperty); set => SetValue(EndProperty, value); }
+    public ICommand? SelectCommand { get => (ICommand?)GetValue(SelectCommandProperty); set => SetValue(SelectCommandProperty, value); }
 
     protected override int VisualChildrenCount => 4;
 
@@ -99,6 +106,52 @@ public sealed class LiveGraphControl : FrameworkElement
         base.OnMouseLeave(e);
         DrawHover();
     }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (SelectCommand is not null && CaptureMouse())
+        {
+            _dragStart = TimeAt(e.GetPosition(this).X);
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (_dragStart is null)
+        {
+            return;
+        }
+
+        (DateTimeOffset, DateTimeOffset)? chosen = DragRange(e.GetPosition(this).X);
+        ReleaseMouseCapture();
+        if (chosen is not null)
+        {
+            SelectCommand?.Execute(chosen.Value);
+        }
+
+        e.Handled = true;
+    }
+
+    protected override void OnLostMouseCapture(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        _dragStart = null;
+        DrawHover();
+    }
+
+    // How far the drawing glided since it was made. By the clock: right after a new reading, the transform still tells the place of the old one.
+    private double Moved => End is null && SystemParameters.ClientAreaAnimation ? Math.Min((DateTimeOffset.Now - _drawnAt).TotalSeconds, GlideTime.TotalSeconds) * PixelsPerSecond : 0;
+
+    private DateTimeOffset TimeAt(double x) => _drawnAt - _delay + TimeSpan.FromSeconds((Math.Clamp(x, 0, ActualWidth) + Moved - ActualWidth) / PixelsPerSecond);
+
+    // Null for a click, or a hand that shook a little.
+    private (DateTimeOffset From, DateTimeOffset To)? DragRange(double x) =>
+        _dragStart is { } start && TimeAt(x) is var end && Math.Abs((end - start).TotalSeconds) * PixelsPerSecond >= SystemParameters.MinimumHorizontalDragDistance
+            ? start < end ? (start, end) : (end, start)
+            : null;
 
     // More than the time between readings, because they do not come exactly on time.
     public static TimeSpan DelayFor(IReadOnlyList<GraphPoint> points)
@@ -310,24 +363,32 @@ public sealed class LiveGraphControl : FrameworkElement
     private void DrawHover()
     {
         using DrawingContext context = _hover.RenderOpen();
-        _hoverTimer.IsEnabled = IsLarge && IsMouseOver && IsVisible && SystemParameters.ClientAreaAnimation;
+        _hoverTimer.IsEnabled = (_dragStart is not null || (IsLarge && IsMouseOver)) && IsVisible && SystemParameters.ClientAreaAnimation;
+        double x = Mouse.GetPosition(this).X;
+        if (_dragStart is not null)
+        {
+            if (DragRange(x) is { } chosen)
+            {
+                double left = Math.Max(0, X(chosen.From) - Moved), right = Math.Min(ActualWidth, X(chosen.To) - Moved);
+                context.DrawRectangle(GraphCurve.Fade(Resource("SelectionBrush"), 0.45), new MediaPen(Stroke, 1), new Rect(left, 1, Math.Max(2, right - left), Math.Max(1, ActualHeight - 2)));
+            }
+
+            return;
+        }
+
         if (!IsLarge || !IsMouseOver)
         {
             return;
         }
 
-        double x = System.Windows.Input.Mouse.GetPosition(this).X;
-        // By the clock: right after a new reading, the transform still tells the place of the old drawing.
-        double moved = SystemParameters.ClientAreaAnimation ? Math.Min((DateTimeOffset.Now - _drawnAt).TotalSeconds, GlideTime.TotalSeconds) * PixelsPerSecond : 0;
-        double drawnX = x + moved;
+        double drawnX = x + Moved;
         if (_runs.Select(run => GraphCurve.HeightAt(run, drawnX)).FirstOrDefault(height => height is not null) is not { } height)
         {
             return;
         }
 
         double value = Maximum - (height - 2) / Math.Max(1, ActualHeight - 4) * (Maximum - Minimum);
-        DateTimeOffset time = _drawnAt - _delay + TimeSpan.FromSeconds((drawnX - ActualWidth) / PixelsPerSecond);
-        GraphCurve.DrawPoint(context, this, new WindowsPoint(x, height), Stroke, $"{value.ToString(Format)}{Unit}   {time:HH:mm:ss}", new Rect(RenderSize));
+        GraphCurve.DrawPoint(context, this, new WindowsPoint(x, height), Stroke, $"{value.ToString(Format)}{Unit}   {TimeAt(x):HH:mm:ss}", new Rect(RenderSize));
     }
 
     private MediaBrush Resource(string key) => GraphCurve.Find(this, key);

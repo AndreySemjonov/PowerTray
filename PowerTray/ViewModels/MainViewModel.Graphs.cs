@@ -13,6 +13,7 @@ public sealed record TimeGraph(IReadOnlyList<double?> Values, DateTimeOffset Sta
     public IReadOnlyList<UsagePeakInfo> Peaks { get; init; } = [];
     public IReadOnlyList<GraphBand> Bands { get; init; } = [];
     public IReadOnlyList<double?>? Overlay { get; init; }
+    public IReadOnlyList<double?> Forecast { get; init; } = [];
 }
 
 // What the cards of the Live, Apps and History pages have in common.
@@ -38,6 +39,47 @@ public sealed partial class MainViewModel
     private sealed record Reading(string Name, Func<SensorSample, double?> ValueOf, string Unit, string Format, IReadOnlyList<double> Scales, double Minimum = 0)
     {
         public string Show(double value) => value.ToString(Format) + Unit;
+    }
+
+    private static readonly string[] StandardCardOrder = [BatteryCard, WattsCard, CpuCard, TemperatureCard, MemoryCard, GpuCard, DiskCard, NetworkCard];
+
+    // The user's order, and what it does not name at its usual place in the end.
+    private string[] CardOrder => _settingsService.Current.CardOrder.Intersect(StandardCardOrder).Union(StandardCardOrder).ToArray();
+
+    private IEnumerable<LiveCard> InOrder(IEnumerable<LiveCard> cards)
+    {
+        string[] order = CardOrder;
+        return cards.OrderBy(card => Array.IndexOf(order, card.Kind));
+    }
+
+    // Puts a card at the place of another one, the same on all pages. Cards of one kind stay together.
+    public void MoveCard(string kind, string target)
+    {
+        string[] moved = Move(CardOrder, kind, target);
+        if (moved.SequenceEqual(CardOrder))
+        {
+            return;
+        }
+
+        _settingsService.Current.CardOrder = [.. moved];
+        _settingsService.Save(_settingsService.Current);
+        RefreshLive();
+        RefreshUsagePeriod();
+        _ = RefreshHistoryAsync();
+    }
+
+    public static string[] Move(string[] order, string kind, string target)
+    {
+        int from = Array.IndexOf(order, kind), to = Array.IndexOf(order, target);
+        if (from < 0 || to < 0)
+        {
+            return [.. order];
+        }
+
+        List<string> moved = [.. order];
+        moved.RemoveAt(from);
+        moved.Insert(to, kind);
+        return [.. moved];
     }
 
     // The same choice in Settings for all pages.

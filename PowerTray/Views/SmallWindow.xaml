@@ -1,6 +1,7 @@
 <Window x:Class="PowerTray.Views.SmallWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:PowerTray.Controls"
         Title="PowerTray small window"
         Width="264"
         SizeToContent="Height"
@@ -27,6 +28,7 @@
     <Border Background="{DynamicResource WindowBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="9" Padding="12,8,6,9" SnapsToDevicePixels="True">
         <Grid>
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -58,7 +60,12 @@
                     </StackPanel>
                 </UniformGrid>
             </DockPanel>
-            <ItemsControl Grid.Row="1" ItemsSource="{Binding SmallTopApps}" Focusable="False" Margin="0,5,6,0">
+            <UniformGrid Grid.Row="1" Rows="1" Height="30" Margin="0,4,0,0" Visibility="{Binding ShowSmallGraphs, Converter={StaticResource Vis}}">
+                <controls:LiveGraphControl Margin="0,0,6,0" DataContext="{Binding SmallGraphs[0]}" Points="{Binding Points}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Period="{Binding Period}" SavesPower="True" Stroke="{DynamicResource BatteryAccentBrush}" />
+                <controls:LiveGraphControl Margin="0,0,6,0" DataContext="{Binding SmallGraphs[1]}" Points="{Binding Points}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Period="{Binding Period}" SavesPower="True" Stroke="{DynamicResource ThermalAccentBrush}" />
+                <controls:LiveGraphControl Margin="0,0,6,0" DataContext="{Binding SmallGraphs[2]}" Points="{Binding Points}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Period="{Binding Period}" SavesPower="True" Stroke="{DynamicResource AccentBrush}" />
+            </UniformGrid>
+            <ItemsControl Grid.Row="2" ItemsSource="{Binding SmallTopApps}" Focusable="False" Margin="0,5,6,0">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <DockPanel Height="19">

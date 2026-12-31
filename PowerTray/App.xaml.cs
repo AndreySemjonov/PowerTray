@@ -110,6 +110,7 @@ public partial class App : System.Windows.Application
 
         bool isBackgroundLaunch = forceMinimized || settingsService.Current.StartMinimized;
         _mainViewModel.Start(allowStartupElevation: !isBackgroundLaunch);
+        _ = Task.Run(StartupCosts.WatchAsync);
 
         if (!settingsService.Current.StartMinimized && !forceMinimized)
         {

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PowerTray.Models;
 using PowerTray.ViewModels;
 using ContextMenu = System.Windows.Controls.ContextMenu;
@@ -74,6 +75,131 @@ public partial class DashboardWindow : Window
     {
         base.OnDeactivated(e);
         CloseIfFocusMovedOutsidePowerTray();
+    }
+
+    // Ctrl+1 to 4: the pages. Ctrl+F: the filter of the list.
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (e.KeyboardDevice.Modifiers != ModifierKeys.Control)
+        {
+            return;
+        }
+
+        ICommand? page = e.Key switch
+        {
+            Key.D1 or Key.NumPad1 => _viewModel.ShowLiveCommand,
+            Key.D2 or Key.NumPad2 when _viewModel.ShowAppsTab => _viewModel.ShowUsageDetailsCommand,
+            Key.D3 or Key.NumPad3 when _viewModel.ShowHistoryTab => _viewModel.ShowHistoryCommand,
+            Key.D4 or Key.NumPad4 when _viewModel.ShowSystemTab => _viewModel.ShowSystemCommand,
+            _ => null
+        };
+        if (page is not null)
+        {
+            page.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F)
+        {
+            FocusFilter();
+            e.Handled = true;
+        }
+    }
+
+    // Pages without a filter lead to the process list.
+    private void FocusFilter()
+    {
+        bool isSystem = _viewModel.IsSystemPageVisible && _viewModel.IsSystemListVisible;
+        if (!isSystem)
+        {
+            _viewModel.ShowLiveCommand.Execute(null);
+            UpdateLayout(); // A hidden box takes no keys.
+        }
+
+        System.Windows.Controls.TextBox box = isSystem ? SystemFilterBox : ProcessFilterBox;
+        box.Focus();
+        box.SelectAll();
+    }
+
+    // From the filter into its list, so that a process can be found and ended without the mouse.
+    private void FilterBox_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        System.Windows.Controls.ListBox list = sender == SystemFilterBox ? SystemList : ProcessList;
+        if (e.Key != Key.Down || list.Items.Count == 0)
+        {
+            return;
+        }
+
+        // The first line can be the title of a group.
+        list.SelectedIndex = list.Items.Count > 1 && list.Items[0] is RowItem<ProcessRow> { Row.IsGroup: true } ? 1 : 0;
+        list.ScrollIntoView(list.SelectedItem);
+        list.UpdateLayout();
+        (list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex) as UIElement)?.Focus();
+        e.Handled = true;
+    }
+
+    private (string Kind, System.Windows.Point From)? _draggedCard;
+    private string? _draggedOver;
+
+    private static string? CardAt(object? source)
+    {
+        var element = source as DependencyObject;
+        while (element is not null and not ListBoxItem)
+        {
+            element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
+        }
+
+        return ((element as ListBoxItem)?.DataContext as RowItem<LiveCard>)?.Row.Kind;
+    }
+
+    private void Cards_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _draggedCard = CardAt(e.OriginalSource) is { } kind ? (kind, e.GetPosition(this)) : null;
+        _draggedOver = _draggedCard?.Kind;
+    }
+
+    // The cards make room while one is dragged over them.
+    private void Cards_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _draggedCard is not { } card)
+        {
+            _draggedCard = null;
+            return;
+        }
+
+        if (Math.Abs(e.GetPosition(this).Y - card.From.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        // The list has the mouse since the click, and would choose every card on the way.
+        Mouse.Capture(null);
+        string? over = CardAt(((UIElement)sender).InputHitTest(e.GetPosition((UIElement)sender)));
+        // Only once per card: two disks have two cards that move together.
+        if (over is not null && over != _draggedOver)
+        {
+            _draggedOver = over;
+            _viewModel.MoveCard(card.Kind, over);
+        }
+
+        e.Handled = true;
+    }
+
+    private void Cards_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.KeyboardDevice.Modifiers != ModifierKeys.Control || e.Key is not (Key.Up or Key.Down) || CardAt(e.OriginalSource) is not { } kind)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var list = (System.Windows.Controls.ListBox)sender;
+        string[] kinds = list.Items.Cast<RowItem<LiveCard>>().Select(item => item.Row.Kind).Distinct().ToArray();
+        if (kinds.ElementAtOrDefault(Array.IndexOf(kinds, kind) + (e.Key == Key.Up ? -1 : 1)) is { } target)
+        {
+            _viewModel.MoveCard(kind, target);
+            (list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem) as UIElement)?.Focus();
+        }
     }
 
     // Minimized nobody sees it, so the graphs and the quick readings stop.
@@ -287,6 +413,62 @@ public partial class DashboardWindow : Window
         {
             _viewModel.EndProcesses(row);
         }
+    }
+
+    // After the menu is closed, which allows an auto-hiding window to close again.
+    private void SaveHistory_Click(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => SaveHistory((string)((MenuItem)sender).Tag));
+
+    private void SaveHistory(string what)
+    {
+        bool isPicture = what == "Picture";
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = $"{_viewModel.HistoryFileName}{(isPicture ? "" : $" {what.ToLowerInvariant()}")}",
+            DefaultExt = isPicture ? ".png" : ".csv",
+            Filter = isPicture ? "Picture|*.png" : "Table for Excel|*.csv"
+        };
+        _keepsOpen = true;
+        try
+        {
+            if (dialog.ShowDialog(this) == true)
+            {
+                if (isPicture)
+                {
+                    SavePicture(HistoryPage, dialog.FileName);
+                }
+                else
+                {
+                    Services.CsvTable.Save(dialog.FileName, what == "Apps" ? _viewModel.HistoryAppsTable() : _viewModel.HistoryReadingsTable());
+                }
+            }
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) // Mostly: still open in Excel.
+        {
+            System.Windows.MessageBox.Show(this, ex.Message, "PowerTray", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _keepsOpen = false;
+        }
+    }
+
+    // Sharper than on the screen, with the color of the window behind it.
+    private void SavePicture(FrameworkElement page, string file)
+    {
+        const double scale = 2, margin = 12;
+        var picture = new DrawingVisual();
+        using (DrawingContext context = picture.RenderOpen())
+        {
+            context.DrawRectangle(Background, null, new Rect(0, 0, page.ActualWidth + 2 * margin, page.ActualHeight + 2 * margin));
+            context.DrawRectangle(new VisualBrush(page) { Stretch = Stretch.None }, null, new Rect(margin, margin, page.ActualWidth, page.ActualHeight));
+        }
+
+        var bitmap = new RenderTargetBitmap((int)((page.ActualWidth + 2 * margin) * scale), (int)((page.ActualHeight + 2 * margin) * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(picture);
+        var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(bitmap) } };
+        using System.IO.FileStream stream = System.IO.File.Create(file);
+        png.Save(stream);
     }
 
     private void SystemRow_ContextMenuOpening(object sender, ContextMenuEventArgs e)

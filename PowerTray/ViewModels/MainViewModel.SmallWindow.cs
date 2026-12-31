@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using PowerTray.Controls;
 using PowerTray.Models;
 using PowerTray.Services;
 
@@ -42,6 +43,9 @@ public sealed partial class MainViewModel
     public bool IsSmallTemperatureHot => CpuTemperatureCelsius >= SystemAlertRules.HotCelsius;
     public string SmallCpuText => $"{CpuUsagePercent:N0}%";
     public IReadOnlyList<SmallApp> SmallTopApps { get; private set; } = [];
+    public bool ShowSmallGraphs => _settingsService.Current.ShowSmallWindowGraphs;
+    // Watts, heat and CPU of the last minute, in this order.
+    public IReadOnlyList<LiveCard?> SmallGraphs { get; private set; } = new LiveCard?[3];
 
     // Remembered open or closed, so it is there again after a restart.
     public void RememberSmallWindow(WindowPlace place, bool isOpen)
@@ -60,9 +64,23 @@ public sealed partial class MainViewModel
 
         SmallTopApps = ProcessRows.Build(_processStatsService.Usage, WattsOfApp(), new Dictionary<string, TimeSpan>(), ProcessColumn.Watts, false, string.Empty, new HashSet<string>(), CpuUsagePercent, GroupsScripts)
             .Take(SmallApps).Select(row => new SmallApp(row.Name, $"{row.CpuText}  {row.WattsText}")).ToArray();
-        foreach (string property in new[] { nameof(SmallWattsText), nameof(SmallWattsName), nameof(SmallTemperatureText), nameof(IsSmallTemperatureHot), nameof(SmallCpuText), nameof(SmallTopApps) })
+        SmallGraphs =
+        [
+            Graph(WattsCard, Battery.IsPluggedIn ? sample => sample.CpuPackagePowerWatts : sample => 0 - sample.BatteryPowerWatts),
+            Graph(TemperatureCard, sample => sample.CpuTemperatureCelsius),
+            Graph(CpuCard, sample => sample.CpuUsagePercent)
+        ];
+        foreach (string property in new[] { nameof(ShowSmallGraphs), nameof(SmallGraphs), nameof(SmallWattsText), nameof(SmallWattsName), nameof(SmallTemperatureText), nameof(IsSmallTemperatureHot), nameof(SmallCpuText), nameof(SmallTopApps) })
         {
             OnPropertyChanged(property);
+        }
+
+        LiveCard Graph(string kind, Func<SensorSample, double?> valueOf)
+        {
+            Reading reading = Readings[kind];
+            DateTimeOffset from = DateTimeOffset.Now - LivePeriods[0] - GraphMargin;
+            GraphPoint[] points = Points(_samples.Where(sample => sample.Timestamp >= from), valueOf);
+            return new LiveCard(kind, reading.Name, string.Empty, string.Empty, points, reading.Minimum, ScaleFor(points.Select(point => point.Value), reading.Scales), reading.Unit, reading.Format) { Period = LivePeriods[0] };
         }
     }
 }

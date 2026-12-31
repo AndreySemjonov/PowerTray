@@ -40,6 +40,8 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     // A second line on the same scale, for example one app out of the total.
     public static readonly DependencyProperty OverlayValuesProperty = Register<IReadOnlyList<double?>?>(nameof(OverlayValues), null);
     public static readonly DependencyProperty OverlayStrokeProperty = Register<MediaBrush>(nameof(OverlayStroke), MediaBrushes.Orange);
+    // A dashed line for the time to come.
+    public static readonly DependencyProperty ForecastProperty = Register<IReadOnlyList<double?>>(nameof(Forecast), []);
     public static readonly DependencyProperty SelectionProperty = Register<GraphSelection?>(nameof(Selection), null);
     // Gets a GraphSelection after a drag, and null after a plain click unless SelectsOnClick is on.
     public static readonly DependencyProperty SelectCommandProperty = Register<ICommand?>(nameof(SelectCommand), null);
@@ -71,6 +73,7 @@ public sealed class UsageDetailGraphControl : FrameworkElement
     public IReadOnlyList<string> TimeLabels { get => (IReadOnlyList<string>)GetValue(TimeLabelsProperty); set => SetValue(TimeLabelsProperty, value); }
     public bool BreakAtGaps { get => (bool)GetValue(BreakAtGapsProperty); set => SetValue(BreakAtGapsProperty, value); }
     public IReadOnlyList<double?>? OverlayValues { get => (IReadOnlyList<double?>?)GetValue(OverlayValuesProperty); set => SetValue(OverlayValuesProperty, value); }
+    public IReadOnlyList<double?> Forecast { get => (IReadOnlyList<double?>)GetValue(ForecastProperty); set => SetValue(ForecastProperty, value); }
     public MediaBrush OverlayStroke { get => (MediaBrush)GetValue(OverlayStrokeProperty); set => SetValue(OverlayStrokeProperty, value); }
     public GraphSelection? Selection { get => (GraphSelection?)GetValue(SelectionProperty); set => SetValue(SelectionProperty, value); }
     public ICommand? SelectCommand { get => (ICommand?)GetValue(SelectCommandProperty); set => SetValue(SelectCommandProperty, value); }
@@ -241,6 +244,12 @@ public sealed class UsageDetailGraphControl : FrameworkElement
             context.DrawGeometry(null, new MediaPen(OverlayStroke, 1.8) { LineJoin = PenLineJoin.Round }, GraphCurve.Build(run));
         }
 
+        foreach (IReadOnlyList<WindowsPoint> run in Runs(Forecast).ToArray())
+        {
+            context.DrawGeometry(null, new MediaPen(Stroke, 1.6) { DashStyle = DashStyles.Dash }, GraphCurve.Build(run));
+            _runs = [.. _runs, run]; // For the value under the mouse.
+        }
+
         double width = Plot.Width / Count;
         for (int i = 0; i < Marks.Count; i++)
         {
@@ -313,7 +322,8 @@ public sealed class UsageDetailGraphControl : FrameworkElement
         {
             DateTimeOffset at = (Start + Slot * ((_dragX - plot.Left) / (plot.Width - 1) * (Count - 1) + 0.5)).ToLocalTime();
             string bands = string.Concat(Bands.Where(band => band.From <= at && band.To > at).Select(band => $"   {band.Text}"));
-            label += $"   {at.ToString(Slot < TimeSpan.FromMinutes(1) ? "HH:mm:ss" : Slot * Count > TimeSpan.FromDays(1) ? "ddd HH:mm" : "HH:mm")}{bands}";
+            string expected = Forecast.Count > 0 && at > DateTimeOffset.Now ? "   expected" : "";
+            label += $"{expected}   {at.ToString(Slot < TimeSpan.FromMinutes(1) ? "HH:mm:ss" : Slot * Count > TimeSpan.FromDays(1) ? "ddd HH:mm" : "HH:mm")}{bands}";
         }
 
         GraphCurve.DrawPoint(context, this, new WindowsPoint(_dragX, height), Stroke, label, plot);
