@@ -71,6 +71,8 @@ public sealed class AppSettings
     public bool KeepWindowReady { get; set; }
     // Null until the window was closed once: then it opens next to the tray.
     public WindowPlace? DashboardPlace { get; set; }
+    // Null until the window was closed once.
+    public DashboardView? DashboardView { get; set; }
     public bool ShowSmallWindowButton { get; set; } = true;
     // Watts, heat and CPU of the last minute as lines.
     public bool ShowSmallWindowGraphs { get; set; } = true;
@@ -139,6 +141,33 @@ public sealed class AppSettings
 }
 
 public sealed record WindowPlace(double Left, double Top, double Width, double Height, bool IsMaximized);
+
+// What was chosen on the pages of the window. Filters, dates and marked times are not kept: they are for the moment.
+public sealed record DashboardView
+{
+    public double LiveGraphShare { get; init; } = 0.5;
+    public string? LiveCard { get; init; }
+    public string? LiveCardPart { get; init; }
+    public bool IsOverallCpu { get; init; }
+    public int LivePeriod { get; init; }
+    public ProcessColumn ProcessSort { get; init; } = ProcessColumn.Watts;
+    public bool IsProcessSortAscending { get; init; }
+    public bool IsProcessDetailsOpen { get; init; }
+    // The opened apps and the closed groups.
+    public string[]? ExpandedProcesses { get; init; }
+    public string? UsageCard { get; init; }
+    public AppColumn UsageSort { get; init; } = AppColumn.Cpu;
+    public int UsagePeriod { get; init; }
+    public int UsageList { get; init; }
+    public bool UsageOnBatteryOnly { get; init; }
+    public bool UsageAwayOnly { get; init; }
+    public int AppPage { get; init; }
+    public string? HistoryCard { get; init; }
+    public AppColumn HistorySort { get; init; }
+    public int History { get; init; }
+    public int HistoryList { get; init; }
+    public SystemView System { get; init; }
+}
 
 // Watts: what the PC used less without the app, 0 without a clear difference, null in results from before 0.14. ByItself: from closing the app, not from a test.
 public sealed record AppTestResult(string App, DateTime Date, string Text, double? Watts = null, bool ByItself = false)

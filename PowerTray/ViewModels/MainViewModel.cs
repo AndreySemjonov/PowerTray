@@ -121,6 +121,11 @@ public sealed partial class MainViewModel : ObservableObject
         ShowUsageDetailsCommand = new RelayCommand(() => ShowPage(DashboardPage.Apps));
         ShowHistoryCommand = new RelayCommand(() => ShowPage(DashboardPage.History));
 
+        if (_settingsService.Current.DashboardView is { } view)
+        {
+            RestoreView(view);
+        }
+
         Dimmer = new DimmerViewModel(screenDimmerService);
         ConfigureTimer();
     }
@@ -878,13 +883,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public WindowPlace? DashboardPlace => _settingsService.Current.DashboardPlace;
 
-    public void RememberDashboardPlace(WindowPlace place)
+    public void RememberDashboard(WindowPlace place)
     {
-        if (place != _settingsService.Current.DashboardPlace)
-        {
-            _settingsService.Current.DashboardPlace = place;
-            _settingsService.Save(_settingsService.Current);
-        }
+        _settingsService.Current.DashboardPlace = place;
+        _settingsService.Current.DashboardView = CurrentView();
+        _settingsService.Save(_settingsService.Current);
     }
 
     private void ToggleBackgroundRecording()

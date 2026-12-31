@@ -24,6 +24,8 @@ public partial class DashboardWindow : Window
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
+        LiveGraphRow.Height = new GridLength(viewModel.LiveGraphShare, GridUnitType.Star);
+        LiveListRow.Height = new GridLength(1 - viewModel.LiveGraphShare, GridUnitType.Star);
         IsVisibleChanged += (_, _) => UpdateDashboardVisible();
         StateChanged += (_, _) => UpdateDashboardVisible();
         _viewModel.AppTestStarted += ViewModel_AppTestStarted;
@@ -52,10 +54,9 @@ public partial class DashboardWindow : Window
             return;
         }
 
-        Rect bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
-        if (!e.Cancel && !bounds.IsEmpty)
+        if (!e.Cancel)
         {
-            _viewModel.RememberDashboardPlace(new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized));
+            Remember();
         }
 
         e.Cancel = true;
@@ -70,6 +71,20 @@ public partial class DashboardWindow : Window
             _viewModel.ShowLiveCommand.Execute(null); // The next time it opens there.
         });
     }
+
+    private void Remember()
+    {
+        Rect bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        if (!bounds.IsEmpty)
+        {
+            // The bar between them leaves both heights as stars.
+            _viewModel.LiveGraphShare = LiveGraphRow.Height.Value / (LiveGraphRow.Height.Value + LiveListRow.Height.Value);
+            _viewModel.RememberDashboard(new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized));
+        }
+    }
+
+    // A window that stays open for days would lose it in a power cut.
+    private void LiveSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) => Remember();
 
     protected override void OnDeactivated(EventArgs e)
     {

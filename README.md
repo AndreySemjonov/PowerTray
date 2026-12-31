@@ -146,7 +146,7 @@ Missed one? *Alerts* on the History tab keeps the last 100 messages.
 
 ## Dashboard Layout
 
-Four tabs with a quick bar above them. The window opens on **Live**. You can resize and maximize it, and it remembers its place.
+Four tabs with a quick bar above them. The window opens on **Live**. You can resize and maximize it. It remembers its place and what you chose on the pages, such as the graph, the period, the sorting and the opened apps, also after a restart.
 
 - **Live** has two parts. On top, what the PC does right now, as graphs that glide along:
   - On the left one card per reading: battery, CPU, temperature, memory, GPU, disk and network. A card is there only when something reports it. Click one to see it large. The battery card shows the watts of the battery on battery and while charging, and those of the CPU otherwise.
@@ -157,7 +157,7 @@ Four tabs with a quick bar above them. The window opens on **Live**. You can res
   - **Memory** shows below the graph what fills it: programs, Windows and drivers, files kept ready, and what is empty. **GPU** shows how much memory the graphics use.
   - Switch between the last minute and the last 10 minutes. Point at a large graph for the value at that moment. **Drag over a peak** to open the Apps tab with the apps of exactly that time. *Details* opens the page with longer times.
   - **Your order**: drag a card up or down, or press Ctrl with the up or down key. The order is the same on the Live, Apps and History tabs.
-- Below that, **every app and its processes**, highest battery use first:
+- Below that, **every app and its processes**, highest battery use first. **Drag the bar** between the graphs and the list up or down to give one of them more room; it stays where you leave it.
   - Click a column to sort by it, again to turn the order around. The stronger the color, the larger the share. The header has the totals. Filter by name or process number (PID).
   - **Apps** (what has a window) come first, **Background processes** below. Click a group to close it. *Apps above, background processes below* in Settings turns this off and makes it one list again.
   - The small graph on each line is its CPU use over the last 5 minutes. Each line has its own scale, so it shows when the app was busy, not how it compares with others.

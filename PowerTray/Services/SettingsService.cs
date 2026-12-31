@@ -104,6 +104,7 @@ public sealed class SettingsService
         settings.HwinfoPersonalRecoveryScriptPath = own.HwinfoPersonalRecoveryScriptPath;
         settings.AppTestResults = own.AppTestResults;
         settings.DashboardPlace = own.DashboardPlace;
+        settings.DashboardView = own.DashboardView;
         settings.SmallWindowPlace = own.SmallWindowPlace;
         settings.IsSmallWindowOpen = own.IsSmallWindowOpen;
         settings.LastDellThermalSetting = own.LastDellThermalSetting;

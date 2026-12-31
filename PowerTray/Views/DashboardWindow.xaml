@@ -833,35 +833,21 @@
             <!-- Live -->
             <Grid Grid.Row="2" Margin="10,8,10,8" Visibility="{Binding IsLivePageVisible, Converter={StaticResource Vis}}">
                 <Grid.RowDefinitions>
-                    <RowDefinition>
-                        <RowDefinition.Style>
-                            <Style TargetType="RowDefinition">
-                                <Setter Property="Height" Value="11*" />
-                                <Setter Property="MinHeight" Value="250" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsDashboardGraphRowVisible}" Value="False">
-                                        <Setter Property="Height" Value="0" />
-                                        <Setter Property="MinHeight" Value="0" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </RowDefinition.Style>
-                    </RowDefinition>
-                    <RowDefinition>
-                        <RowDefinition.Style>
-                            <Style TargetType="RowDefinition">
-                                <Setter Property="Height" Value="11*" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ShowTopDrain}" Value="False">
-                                        <Setter Property="Height" Value="0" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </RowDefinition.Style>
-                    </RowDefinition>
+                    <!-- The bar between them sets the heights. When one part is hidden, the other takes both rows. -->
+                    <RowDefinition x:Name="LiveGraphRow" MinHeight="250" />
+                    <RowDefinition x:Name="LiveListRow" MinHeight="140" />
                 </Grid.RowDefinitions>
 
                 <DockPanel Visibility="{Binding IsDashboardGraphRowVisible, Converter={StaticResource Vis}}">
+                    <DockPanel.Style>
+                        <Style TargetType="DockPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ShowTopDrain}" Value="False">
+                                    <Setter Property="Grid.RowSpan" Value="2" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DockPanel.Style>
                     <ListBox Style="{StaticResource CardListStyle}" ItemsSource="{Binding LiveCards}" SelectedItem="{Binding SelectedLiveCard}" AutomationProperties.Name="Readings" />
 
                     <Border Style="{StaticResource CardStyle}" Padding="14,8,14,8" Margin="0,0,0,8">
@@ -945,7 +931,46 @@
                     </Border>
                 </DockPanel>
 
-                <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="10,8,6,6" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
+                <GridSplitter Height="8" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" ResizeDirection="Rows" ResizeBehavior="CurrentAndNext" DragCompleted="LiveSplitter_DragCompleted" ToolTip="Drag to give the graphs or the list more room" AutomationProperties.Name="Room for the graphs and the list">
+                    <GridSplitter.Style>
+                        <Style TargetType="GridSplitter">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ShowTopDrain}" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsDashboardGraphRowVisible}" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </GridSplitter.Style>
+                    <GridSplitter.Template>
+                        <ControlTemplate TargetType="GridSplitter">
+                            <Border Background="Transparent">
+                                <Rectangle x:Name="Grip" Width="44" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource MutedTextBrush}" Opacity="0.45" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Grip" Property="Fill" Value="{DynamicResource AccentBrush}" />
+                                    <Setter TargetName="Grip" Property="Opacity" Value="1" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </GridSplitter.Template>
+                </GridSplitter>
+
+                <Border Padding="10,8,6,6" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource CardStyle}">
+                            <Setter Property="Grid.Row" Value="1" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsDashboardGraphRowVisible}" Value="False">
+                                    <Setter Property="Grid.Row" Value="0" />
+                                    <Setter Property="Grid.RowSpan" Value="2" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Height="30" LastChildFill="False">
                             <Grid Width="220">

@@ -27,6 +27,23 @@ internal static class Program
 
     private static int RunChecks(string settingsPath)
     {
+        // By way of the file, like a real restart.
+        DashboardView AfterRestart(DashboardView left)
+        {
+            string path = Path.Combine(Path.GetDirectoryName(settingsPath)!, "view.json");
+            var before = new SettingsService(path);
+            before.Current.DashboardView = left;
+            before.Save(before.Current);
+            var after = new SettingsService(path);
+            after.Load();
+            using var ownDimmer = new ScreenDimmerService(after);
+            using var ownThemes = new WindowsThemeAutomationService(after);
+            var restarted = new MainViewModel(after, new CctkService(after), new BatteryService(), new SensorService(after), new ProcessStatsService(Path.GetDirectoryName(path)),
+                new WindowsPowerModeService(), new BatteryUsageService(Path.GetDirectoryName(path)), null!, ownDimmer, ownThemes);
+            restarted.RememberDashboard(new WindowPlace(1, 2, 3, 4, false));
+            return new SettingsService(path).Load().DashboardView!;
+        }
+
         int failures = 0;
         var settings = new SettingsService(settingsPath);
         settings.Current.CctkPath = Path.Combine(Path.GetDirectoryName(settingsPath)!, "no-cctk.exe");
@@ -89,6 +106,16 @@ internal static class Program
             Check("pause clears sensor and GPU baselines", Field(provider, "_previousEnergy") is null && Field(processes, "_previousGpuSamples") is null);
             Check("deliberate pause is marked as missing data instead of sleep", PausedGapIsMissing());
             Check("disabled preference survives restart", !new SettingsService(settingsPath).Load().EnableBackgroundReadings);
+
+            var left = new DashboardView
+            {
+                LiveGraphShare = 0.7, LiveCard = "Disk", LiveCardPart = "D:", IsOverallCpu = true, LivePeriod = 1, ProcessSort = ProcessColumn.Memory, IsProcessSortAscending = true,
+                IsProcessDetailsOpen = true, ExpandedProcesses = [ProcessRows.BackgroundKey], UsageCard = "GPU", UsageSort = AppColumn.Busy, UsagePeriod = 3, UsageList = 1, UsageOnBatteryOnly = true,
+                UsageAwayOnly = true, AppPage = 2, HistoryCard = "CPU", HistorySort = AppColumn.Memory, History = 1, HistoryList = 2, System = SystemView.Services
+            };
+            Check("the pages look the same after a restart", JsonSerializer.Serialize(AfterRestart(left)) == JsonSerializer.Serialize(left));
+            Check("a view changed by hand falls back to what exists", AfterRestart(new DashboardView { LiveGraphShare = 7, LivePeriod = 9, UsagePeriod = -1, History = 9, ProcessSort = (ProcessColumn)99 })
+                is { LiveGraphShare: 0.9, LivePeriod: 0, UsagePeriod: 0, History: 0, ProcessSort: ProcessColumn.Watts });
 
             CommandResult notConfigured = viewModel.ApplyBatteryPresetAsync(BatteryPreset.Health).Result;
             Check("a failed battery mode change is reported as a failure", !notConfigured.Success && notConfigured.Message.Contains("not configured"));
@@ -179,6 +206,7 @@ internal static class Program
 
         service.Current.EnableScreenDimmer = service.Current.ExtendBrightnessKeysWithDimmer = true; // The second needs the first.
         service.Current.DashboardPlace = new WindowPlace(1, 2, 3, 4, true);
+        service.Current.DashboardView = new DashboardView { LiveGraphShare = 0.7 };
         service.Current.SmallWindowPlace = new WindowPlace(5, 6, 7, 8, false);
         service.Current.AppRules = [new AppRule("App", 2, WindowsPowerMode.BestPerformance)];
         service.Current.BeforeAppPlan = new BeforeAppPlan("App", WindowsPowerMode.BestPerformance, WindowsPowerMode.Balanced, true);

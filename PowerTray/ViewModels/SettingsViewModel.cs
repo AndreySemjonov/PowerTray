@@ -976,6 +976,7 @@ public sealed class SettingsViewModel : ObservableObject
             ShowTrendColumn = ShowTrendColumn,
             SeparateBackground = SeparateBackground,
             DashboardPlace = _settingsService.Current.DashboardPlace,
+            DashboardView = _settingsService.Current.DashboardView,
             SmallWindowPlace = _settingsService.Current.SmallWindowPlace,
             IsSmallWindowOpen = _settingsService.Current.IsSmallWindowOpen,
             ShowBatteryUsageSection = ShowBatteryUsageSection,
