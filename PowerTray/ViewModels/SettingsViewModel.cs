@@ -45,6 +45,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showMemoryColumn;
     private bool _showDiskColumn;
     private bool _showNetworkColumn;
+    private bool _showWakesColumn;
     private bool _groupScripts;
     private bool _showTrendColumn;
     private bool _separateBackground;
@@ -78,6 +79,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableBatterySummary;
     private bool _enableBatteryChangeAlert;
     private bool _enableAppUpdateAlert;
+    private bool _enableDeviceBatteryAlert;
     private bool _enableSleepDrainAlert;
     private bool _enableWeeklyReport;
     private bool _holdAlertsInFullScreen;
@@ -132,6 +134,7 @@ public sealed class SettingsViewModel : ObservableObject
         _showMemoryColumn = settings.ShowMemoryColumn;
         _showDiskColumn = settings.ShowDiskColumn;
         _showNetworkColumn = settings.ShowNetworkColumn;
+        _showWakesColumn = settings.ShowWakesColumn;
         _groupScripts = settings.GroupScripts;
         _showTrendColumn = settings.ShowTrendColumn;
         _separateBackground = settings.SeparateBackground;
@@ -165,6 +168,7 @@ public sealed class SettingsViewModel : ObservableObject
         _enableBatterySummary = settings.EnableBatterySummary;
         _enableBatteryChangeAlert = settings.EnableBatteryChangeAlert;
         _enableAppUpdateAlert = settings.EnableAppUpdateAlert;
+        _enableDeviceBatteryAlert = settings.EnableDeviceBatteryAlert;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
         _enableWeeklyReport = settings.EnableWeeklyReport;
         _holdAlertsInFullScreen = settings.HoldAlertsInFullScreen;
@@ -503,6 +507,12 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showNetworkColumn, value);
     }
 
+    public bool ShowWakesColumn
+    {
+        get => _showWakesColumn;
+        set => SetProperty(ref _showWakesColumn, value);
+    }
+
     public bool ShowDiskColumn
     {
         get => _showDiskColumn;
@@ -665,6 +675,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _enableAppUpdateAlert;
         set => SetProperty(ref _enableAppUpdateAlert, value);
+    }
+
+    public bool EnableDeviceBatteryAlert
+    {
+        get => _enableDeviceBatteryAlert;
+        set => SetProperty(ref _enableDeviceBatteryAlert, value);
     }
 
     public bool EnableBatteryChangeAlert
@@ -972,6 +988,7 @@ public sealed class SettingsViewModel : ObservableObject
             ShowMemoryColumn = ShowMemoryColumn,
             ShowDiskColumn = ShowDiskColumn,
             ShowNetworkColumn = ShowNetworkColumn,
+            ShowWakesColumn = ShowWakesColumn,
             GroupScripts = GroupScripts,
             ShowTrendColumn = ShowTrendColumn,
             SeparateBackground = SeparateBackground,
@@ -1018,6 +1035,7 @@ public sealed class SettingsViewModel : ObservableObject
             EnableBatterySummary = EnableBatterySummary,
             EnableBatteryChangeAlert = EnableBatteryChangeAlert,
             EnableAppUpdateAlert = EnableAppUpdateAlert,
+            EnableDeviceBatteryAlert = EnableDeviceBatteryAlert,
             LastBatteryChange = _settingsService.Current.LastBatteryChange,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
             EnableWeeklyReport = EnableWeeklyReport,

@@ -13,10 +13,11 @@ public enum ProcessColumn
     Gpu,
     Memory,
     Disk,
-    Network
+    Network,
+    Wakes
 }
 
-public sealed record ProcessTotals(double Watts, double Cpu, double Gpu, double Memory, double Disk, double? Network = null);
+public sealed record ProcessTotals(double Watts, double Cpu, double Gpu, double Memory, double Disk, double? Network = null, double Wakes = 0);
 
 // One line of the process list: an app with all its processes, or one process below it.
 public sealed record ProcessRow(string Key, string Name, int ProcessId, long StartFileTime, int Count, double Watts, TimeSpan ExtraTime, double Cpu, double Gpu, long Memory, double Disk, ProcessTotals Totals)
@@ -37,6 +38,10 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     public bool IsExpanded { get; init; }
     // Null when nobody could tell.
     public double? Network { get; init; }
+    // How often a second it gets the processor to work.
+    public double Wakes { get; init; }
+    // A processor that wakes up all the time never gets to its deep, cheap sleep, however little there is to do.
+    public bool IsRestless => !IsGroup && Wakes >= 100 && Cpu < 0.5;
     // How many of its processes are scripts it started, and the names of all of them.
     public int ScriptCount { get; init; }
     public IReadOnlyList<string> Apps { get; init; } = [];
@@ -66,6 +71,7 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     public string MemoryText => Memory > 0 ? AppProcess.FormatMemory(Memory) : string.Empty;
     public string DiskText => Disk >= 0.05 ? $"{Disk:N1} MB/s" : "0 MB/s";
     public string NetworkText => Network switch { null => string.Empty, >= 0.95 => $"{Network:N1} MB/s", >= 0.001 => $"{Network * 1000:N0} KB/s", _ => "0 KB/s" };
+    public string WakesText => $"{Wakes:N0}/s";
     public MediaBrush WattsHeat => HeatOf(IsGroup ? 0 : Watts, Totals.Watts);
     public MediaBrush CpuHeat => HeatOf(IsGroup ? 0 : Cpu, Totals.Cpu);
     public MediaBrush GpuHeat => HeatOf(IsGroup ? 0 : Gpu, Totals.Gpu);
@@ -73,9 +79,10 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     // A little writing goes on all the time: below 1 MB/s together it is no share worth a color.
     public MediaBrush DiskHeat => HeatOf(IsGroup ? 0 : Disk, Math.Max(1, Totals.Disk));
     public MediaBrush NetworkHeat => HeatOf(IsGroup ? 0 : Network ?? 0, Math.Max(0.1, Totals.Network ?? 0));
+    public MediaBrush WakesHeat => HeatOf(IsGroup ? 0 : Wakes, Math.Max(1000, Totals.Wakes));
 
     // For screen readers.
-    public string Label => $"{Name} {CountText}{(IsPaused ? ", paused" : "")}, {WattsText}, CPU {CpuText}, GPU {GpuText}, {MemoryText}, disk {DiskText}{(Network is null ? "" : $", network {NetworkText}")}";
+    public string Label => $"{Name} {CountText}{(IsPaused ? ", paused" : "")}, {WattsText}, CPU {CpuText}, GPU {GpuText}, {MemoryText}, disk {DiskText}{(Network is null ? "" : $", network {NetworkText}")}, {Wakes:N0} wake-ups a second";
 
     public string ToolTipText => string.Join(Environment.NewLine, new[]
     {
@@ -84,6 +91,7 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
         Origin.Length > 0 ? $"Started by {Origin}" : null,
         ScriptCount > 0 ? $"With {ScriptCount} {(ScriptCount == 1 ? "script" : "scripts")} started in it" : null,
         TimeText.Length > 0 ? $"Closing it now: about {AppUsageRow.FormatMinutes(ExtraTime)} more on battery" : null,
+        IsRestless ? $"Does almost nothing, but wakes the processor {Wakes:N0} times a second. That costs battery too." : null,
         IsPaused ? "Paused: it does nothing until you continue it" : null,
         IsRemembered ? "Runs in Efficiency mode on battery" : IsEfficient ? "Runs in Efficiency mode" : null,
         IsHardware ? "Drivers answering the network, disk, screen or USB. Open Details to see which ones." : IsProcess || IsGroup ? null : "Double-click for its history. Right-click for more."
@@ -104,7 +112,7 @@ public static class ProcessRows
     public static IReadOnlyList<ProcessRow> Build(IReadOnlyList<ProcessUsageInfo> usage, Func<double, double, double> wattsOf, IReadOnlyDictionary<string, TimeSpan> extraTimes, ProcessColumn sort, bool isAscending, string filter, IReadOnlySet<string> expanded, double totalCpu, bool isGrouped = false, IReadOnlySet<int>? withWindow = null, Func<IEnumerable<int>, IReadOnlyList<float>>? trendOf = null)
     {
         filter = filter.Trim();
-        var totals = new ProcessTotals(wattsOf(totalCpu, usage.Sum(process => process.GpuPercent)), totalCpu, usage.Sum(process => process.GpuPercent), usage.Sum(process => (double)process.MemoryBytes), usage.Sum(process => process.DiskSpeed), NetworkOf(usage));
+        var totals = new ProcessTotals(wattsOf(totalCpu, usage.Sum(process => process.GpuPercent)), totalCpu, usage.Sum(process => process.GpuPercent), usage.Sum(process => (double)process.MemoryBytes), usage.Sum(process => process.DiskSpeed), NetworkOf(usage), usage.Sum(process => process.Wakes));
         var rows = new List<ProcessRow>();
         (ProcessRow Row, ProcessUsageInfo[] Running)[] apps = Sort(Group(usage, isGrouped)
             .Where(app => Contains(app.Key) || app.Any(IsFound))
@@ -121,6 +129,7 @@ public static class ProcessRows
                 {
                     IsExpanded = all.Length > 1 && (isPart || expanded.Contains(app.Key)),
                     Network = NetworkOf(app),
+                    Wakes = app.Sum(process => process.Wakes),
                     ScriptCount = all.Count(process => !process.Name.Equals(app.Key, StringComparison.OrdinalIgnoreCase)),
                     Apps = names,
                     Trend = trendOf?.Invoke(all.Select(process => process.ProcessId)) ?? [],
@@ -151,6 +160,7 @@ public static class ProcessRows
                 IsGroup = true,
                 IsExpanded = isOpen,
                 Network = members.Any(app => app.Row.Network.HasValue) ? members.Sum(app => app.Row.Network) : null,
+                Wakes = members.Sum(app => app.Row.Wakes),
                 Trend = trendOf?.Invoke(members.SelectMany(app => app.Running).Select(process => process.ProcessId)) ?? []
             });
             if (isOpen)
@@ -166,7 +176,7 @@ public static class ProcessRows
                 rows.Add(app);
                 if (app.IsExpanded)
                 {
-                    rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", process.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin, Part = process.Part, Network = process.NetworkSpeed, Trend = trendOf?.Invoke([process.ProcessId]) ?? [] }),
+                    rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", process.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin, Part = process.Part, Network = process.NetworkSpeed, Wakes = process.Wakes, Trend = trendOf?.Invoke([process.ProcessId]) ?? [] }),
                         row => row, sort == ProcessColumn.Time ? ProcessColumn.Watts : sort, isAscending));
                 }
             }
@@ -201,6 +211,7 @@ public static class ProcessRows
             ProcessColumn.Gpu => Math.Round(rowOf(item).Gpu, 1),
             ProcessColumn.Disk => Math.Round(rowOf(item).Disk, 1),
             ProcessColumn.Network => Math.Round(rowOf(item).Network ?? 0, 3),
+            ProcessColumn.Wakes => Math.Round(rowOf(item).Wakes),
             _ => rowOf(item).Memory >> 20
         };
 

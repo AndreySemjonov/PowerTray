@@ -52,6 +52,8 @@ public sealed class ProcessUsageInfo
     public long MemoryBytes { get; init; }
     // Read and written, in megabytes per second.
     public double DiskSpeed { get; init; }
+    // How often a second its threads got to run.
+    public double Wakes { get; init; }
     // Sent and received, in megabytes per second. Only the helper service can tell.
     public double? NetworkSpeed { get; init; }
     public DateTime Started { get; init; }

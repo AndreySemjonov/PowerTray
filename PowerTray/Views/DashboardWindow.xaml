@@ -7,6 +7,7 @@
         Height="800"
         MinWidth="900"
         MinHeight="540"
+        AllowDrop="True"
         WindowStartupLocation="Manual"
         ShowInTaskbar="{Binding IsDashboardInTaskbar}"
         Topmost="{Binding IsDashboardTopmost}"
@@ -356,6 +357,18 @@
                                 <TextBlock Text="{Binding Text}" ToolTip="{Binding Text}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="54" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Color}" Value="BatteryAccentBrush">
+                                    <Setter TargetName="Swatch" Property="Fill" Value="{DynamicResource BatteryAccentBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Color}" Value="AccentBrush">
+                                    <Setter TargetName="Swatch" Property="Fill" Value="{DynamicResource AccentBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Color}" Value="GpuAccentBrush">
+                                    <Setter TargetName="Swatch" Property="Fill" Value="{DynamicResource GpuAccentBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Color}" Value="MutedTextBrush">
+                                    <Setter TargetName="Swatch" Property="Fill" Value="{DynamicResource MutedTextBrush}" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding Shade}" Value="0">
                                     <Setter TargetName="Swatch" Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
@@ -832,6 +845,13 @@
                                                 <Setter TargetName="Graph" Property="Visibility" Value="Collapsed" />
                                                 <Setter TargetName="Caption" Property="Text" Value="Not on a disk of this PC" />
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding Kind}" Value="Device">
+                                                <Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
+                                                <Setter TargetName="Caption" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsOverLimit}" Value="True">
+                                                <Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource ThermalAccentBrush}" />
+                                            </DataTrigger>
                                             <DataTrigger Binding="{Binding Kind}" Value="Battery">
                                                 <Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
                                                 <Setter TargetName="Graph" Property="Stroke" Value="{DynamicResource BatteryAccentBrush}" />
@@ -885,10 +905,9 @@
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <DockPanel Height="28" LastChildFill="False">
+                            <DockPanel Height="28">
                                 <TextBlock Text="{Binding SelectedLiveCard.Row.Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding SelectedLiveCard.Row.ValueText}" Foreground="{Binding BorderBrush, ElementName=LargeGraph}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0" />
-                                <TextBlock Text="{Binding LiveHintText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="12,2,0,0" />
                                 <TextBlock DockPanel.Dock="Right" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0">
                                     <Hyperlink Command="{Binding ShowCardDetailsCommand}" Foreground="{DynamicResource AccentBrush}" TextDecorations="None" ToolTip="Earlier times, and what was busy then.">Details</Hyperlink>
                                 </TextBlock>
@@ -897,6 +916,7 @@
                                     <ListBoxItem Content="10 min" />
                                 </ListBox>
                                 <CheckBox DockPanel.Dock="Right" Content="Overall" IsChecked="{Binding IsOverallCpu}" Visibility="{Binding IsCpuCardSelected, Converter={StaticResource Vis}}" FontSize="12" Margin="0,0,14,0" VerticalAlignment="Center" ToolTip="One graph for the whole CPU instead of one for every core." />
+                                <TextBlock Text="{Binding LiveHintText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="12,2,12,0" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
                             <StackPanel Grid.Row="1">
                                 <DockPanel Height="24" Margin="0,4,0,0" Background="Transparent" Visibility="{Binding IsBatteryCardSelected, Converter={StaticResource Vis}}">
@@ -951,7 +971,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <StackPanel Grid.Row="3">
-                                <controls:SharesControl Facts="{Binding LiveFacts}" Fill="{DynamicResource MemoryAccentBrush}" Margin="0,0,0,4" />
+                                <controls:SharesControl Facts="{Binding LiveFacts}" Margin="0,0,0,4" />
                                 <ItemsControl Style="{StaticResource FactsStyle}" ItemsSource="{Binding LiveFacts}" />
                             </StackPanel>
                         </Grid>
@@ -1002,6 +1022,10 @@
                                     </TextBlock.Style>
                                 </TextBlock>
                             </Grid>
+                            <Border Width="28" Height="28" Margin="6,0,0,0" CornerRadius="4" Background="Transparent" Cursor="Cross" ToolTip="Which app is this? Hold the mouse button down here, drag onto any window and let go." AutomationProperties.Name="Drag onto a window to find its process"
+                                    MouseLeftButtonDown="Target_MouseLeftButtonDown" MouseMove="Target_MouseMove" MouseLeftButtonUp="Target_MouseLeftButtonUp" LostMouseCapture="Target_LostMouseCapture">
+                                <TextBlock Text="&#xF272;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource MutedTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
                             <TextBlock Text="{Binding ProcessListText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
                             <TextBlock Visibility="{Binding IsLessonVisible, Converter={StaticResource Vis}}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="On battery: PowerTray learns the watts of this PC in 15 minutes instead of 2 hours. It changes the screen brightness and the CPU load by itself, so leave the PC alone.">
                                 <Hyperlink Command="{Binding ToggleLessonCommand}" Foreground="{DynamicResource AccentBrush}" TextDecorations="None"><Run Text="{Binding LessonButtonText, Mode=OneWay}" /></Hyperlink>
@@ -1089,6 +1113,7 @@
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Command="{Binding SortProcessesCommand}" Width="86" Content="{Binding ProcessHeaders[Watts]}" CommandParameter="Watts" ToolTip="{Binding ProcessWattsToolTip}" Visibility="{Binding ShowWattsColumn, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Command="{Binding SortProcessesCommand}" Width="86" Content="{Binding ProcessHeaders[Time]}" CommandParameter="Time" ToolTip="How much longer the battery would last without the app, by its last 10 minutes." Visibility="{Binding IsTimeColumnVisible, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Command="{Binding SortProcessesCommand}" Width="76" Content="{Binding ProcessHeaders[Cpu]}" CommandParameter="Cpu" />
+                                <Button Style="{StaticResource ColumnHeaderStyle}" Command="{Binding SortProcessesCommand}" Width="80" Content="{Binding ProcessHeaders[Wakes]}" CommandParameter="Wakes" ToolTip="How often a second it gets the processor to work. Below 0.5% CPU, but more than 100 a second: it keeps the processor from resting, and that costs battery too." Visibility="{Binding ShowWakesColumn, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Command="{Binding SortProcessesCommand}" Width="76" Content="{Binding ProcessHeaders[Gpu]}" CommandParameter="Gpu" Visibility="{Binding ShowGpuColumn, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Command="{Binding SortProcessesCommand}" Width="90" Content="{Binding ProcessHeaders[Memory]}" CommandParameter="Memory" ToolTip="What only this app uses. The total also counts Windows itself." Visibility="{Binding ShowMemoryColumn, Converter={StaticResource Vis}}" />
                                 <Button Style="{StaticResource ColumnHeaderStyle}" Command="{Binding SortProcessesCommand}" Width="90" Content="{Binding ProcessHeaders[Disk]}" CommandParameter="Disk" ToolTip="What it reads from and writes to the disks right now." Visibility="{Binding ShowDiskColumn, Converter={StaticResource Vis}}" />
@@ -1135,6 +1160,9 @@
                                             </Border>
                                             <Border Style="{StaticResource HeatCellStyle}" Width="76" Background="{Binding Row.CpuHeat}">
                                                 <TextBlock Text="{Binding Row.CpuText}" FontSize="12" />
+                                            </Border>
+                                            <Border Style="{StaticResource HeatCellStyle}" Width="80" Background="{Binding Row.WakesHeat}" Visibility="{Binding DataContext.ShowWakesColumn, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Vis}}">
+                                                <TextBlock Text="{Binding Row.WakesText}" FontSize="12" />
                                             </Border>
                                             <Border Style="{StaticResource HeatCellStyle}" Width="76" Background="{Binding Row.GpuHeat}" Visibility="{Binding DataContext.ShowGpuColumn, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Vis}}">
                                                 <TextBlock Text="{Binding Row.GpuText}" FontSize="12" />
@@ -1718,7 +1746,7 @@
                                 <TextBlock Text="{Binding AppTestText}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </DockPanel>
                             <StackPanel DockPanel.Dock="Top" ToolTip="What the processes of the browser were for, in the time of the graph above. In watts: about what they use on battery.">
-                                <controls:SharesControl Facts="{Binding AppParts}" Fill="{DynamicResource MemoryAccentBrush}" Margin="0,8,0,4" />
+                                <controls:SharesControl Facts="{Binding AppParts}" Margin="0,8,0,4" />
                                 <ItemsControl Style="{StaticResource FactsStyle}" MinHeight="0" ItemsSource="{Binding AppParts}" />
                                 <TextBlock Text="{Binding AppPartsText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </StackPanel>
@@ -1798,27 +1826,54 @@
                                     <TextBlock Text="{Binding WindowsBatteryUsageEmptyText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" TextWrapping="Wrap" />
                                     <ItemsControl ItemsSource="{Binding WindowsBatteryUsageProcesses}" ItemTemplate="{StaticResource WindowsAppTemplate}" Focusable="False" />
                                 </StackPanel>
-                                <ItemsControl ItemsSource="{Binding Tips}" Focusable="False" Visibility="{Binding IsTipsView, Converter={StaticResource Vis}}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <DockPanel MinHeight="46" Margin="0,0,4,4">
-                                                <Button DockPanel.Dock="Right" Style="{StaticResource ListButtonStyle}" Content="{Binding Button.Text}" ToolTip="{Binding Button.ToolTip}" MinWidth="112" VerticalAlignment="Center" Command="{Binding DataContext.RunTipCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Button}">
-                                                    <AutomationProperties.Name>
-                                                        <MultiBinding StringFormat="{}{0}: {1}">
-                                                            <Binding Path="Button.Text" />
-                                                            <Binding Path="Title" />
-                                                        </MultiBinding>
-                                                    </AutomationProperties.Name>
-                                                </Button>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding GainText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,8,0" />
-                                                <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-                                                    <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,0" />
-                                                </StackPanel>
-                                            </DockPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                <StackPanel Visibility="{Binding IsTipsView, Converter={StaticResource Vis}}">
+                                    <ItemsControl ItemsSource="{Binding Tips}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel MinHeight="46" Margin="0,0,4,4">
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource ListButtonStyle}" Content="{Binding Button.Text}" ToolTip="{Binding Button.ToolTip}" MinWidth="112" VerticalAlignment="Center" Command="{Binding DataContext.RunTipCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Button}">
+                                                        <AutomationProperties.Name>
+                                                            <MultiBinding StringFormat="{}{0}: {1}">
+                                                                <Binding Path="Button.Text" />
+                                                                <Binding Path="Title" />
+                                                            </MultiBinding>
+                                                        </AutomationProperties.Name>
+                                                    </Button>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GainText}" Foreground="{DynamicResource GoodAccentBrush}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,8,0" />
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                                        <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,0" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <DockPanel Margin="0,10,4,6">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource ListButtonStyle}" Content="{Binding CheckUpButtonText}" Command="{Binding CheckUpCommand}" MinWidth="112" Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Start the battery check-up" />
+                                        <StackPanel>
+                                            <TextBlock Text="Battery check-up" FontSize="13" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding CheckUpText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <ItemsControl ItemsSource="{Binding CheckUpResults}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,0,4,8">
+                                                    <Ellipse x:Name="Dot" Width="8" Height="8" Margin="2,5,10,0" VerticalAlignment="Top" Fill="{DynamicResource BatteryAccentBrush}" />
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,1,0,0" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsError}" Value="True">
+                                                        <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource ThermalAccentBrush}" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                                 <ItemsControl ItemsSource="{Binding MeasuredApps}" Visibility="{Binding IsMeasuredView, Converter={StaticResource Vis}}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>

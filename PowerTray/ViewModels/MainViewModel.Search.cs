@@ -4,7 +4,7 @@ using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-// One box that finds apps, services, startup items and settings, and leads to them.
+// One box that finds apps, services, startup items and settings, and leads to them. With the path of a file in it: who uses that file.
 public sealed partial class MainViewModel
 {
     private readonly List<SearchItem> _searchItems = [];
@@ -12,6 +12,7 @@ public sealed partial class MainViewModel
     private SearchItem? _selectedSearchResult;
     private bool _isSearchOpen;
     private bool _isReadingSearch;
+    private string? _fileNote;
 
     public IReadOnlyList<SearchItem> SearchResults { get; private set; } = [];
 
@@ -39,9 +40,9 @@ public sealed partial class MainViewModel
         set => SetProperty(ref _selectedSearchResult, value);
     }
 
-    public string SearchNote => SearchResults.Count > 0 ? string.Empty
-        : SearchText.Trim().Length == 0 ? "Apps, services, startup items and settings. Enter opens the chosen one."
-        : _isReadingSearch ? "Looking..." : "Nothing with these words.";
+    public string SearchNote => _fileNote ?? (SearchResults.Count > 0 ? string.Empty
+        : SearchText.Trim().Length == 0 ? "Apps, services, startup items and settings. Enter opens the chosen one. Or paste the path of a file, or drop it on this window, to see which app uses it."
+        : _isReadingSearch ? "Looking..." : "Nothing with these words.");
 
     // Everything is read anew each time; what is slow to read comes a moment later. The names of the settings: their place, and what the settings have to look for.
     public async Task OpenSearchAsync(Func<IReadOnlyList<(string Name, string Place)>> readSettings)
@@ -101,11 +102,60 @@ public sealed partial class MainViewModel
     // The chosen line stays chosen while more is found.
     private void RefreshSearch(bool isNewText = false)
     {
+        if (FileUsers.PathIn(SearchText) is { } path)
+        {
+            if (isNewText)
+            {
+                _ = FindFileUsersAsync(path);
+            }
+
+            return;
+        }
+
+        _fileNote = null;
         SearchItem? chosen = isNewText ? null : SelectedSearchResult;
         SearchResults = SearchItem.Find(_searchItems, SearchText);
         OnPropertyChanged(nameof(SearchResults));
         OnPropertyChanged(nameof(SearchNote));
         SelectedSearchResult = chosen is not null && SearchResults.Contains(chosen) ? chosen : SearchResults.FirstOrDefault();
+    }
+
+    private async Task FindFileUsersAsync(string path)
+    {
+        string text = SearchText, name = Path.GetFileName(path.TrimEnd('\\'));
+        Show($"Looking who uses {name}...", []);
+        await Task.Delay(300); // Not at every letter somebody types.
+        if (text != SearchText)
+        {
+            return;
+        }
+
+        string note;
+        SearchItem[] users = [];
+        try
+        {
+            IReadOnlyList<(int ProcessId, string Name)>? found = await Task.Run(() => FileUsers.Find(path));
+            users = (found ?? []).Select(user => new SearchItem(_processStatsService.ReadName(user.ProcessId) ?? user.Name, "Uses it", $"Process {user.ProcessId}. Enter shows it in the list, where you can close or end it.", () => ShowProcess(user.ProcessId))).ToArray();
+            note = found is null ? "There is no such file or folder." : users.Length > 0 ? $"{name} is used by:" : $"No app uses {name} now. What another user or Windows itself holds open, Windows may not tell.";
+        }
+        catch (Exception ex)
+        {
+            LogService.Info($"Could not find out who uses a file: {ex.Message}");
+            note = $"Windows does not tell who uses {name}: {ex.Message}";
+        }
+
+        if (text == SearchText)
+        {
+            Show(note, users);
+        }
+
+        void Show(string message, IReadOnlyList<SearchItem> results)
+        {
+            (_fileNote, SearchResults) = (message, results);
+            OnPropertyChanged(nameof(SearchResults));
+            OnPropertyChanged(nameof(SearchNote));
+            SelectedSearchResult = results.FirstOrDefault();
+        }
     }
 
     // What runs now, and what was used in the last two weeks.

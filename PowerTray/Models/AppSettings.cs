@@ -47,6 +47,7 @@ public sealed class AppSettings
     public bool ShowMemoryColumn { get; set; } = true;
     public bool ShowDiskColumn { get; set; } = true;
     public bool ShowNetworkColumn { get; set; } = true;
+    public bool ShowWakesColumn { get; set; } = true;
     // PowerShell, Python and so on as part of the terminal or editor they were started in.
     public bool GroupScripts { get; set; } = true;
     public bool ShowTrendColumn { get; set; } = true;
@@ -111,6 +112,7 @@ public sealed class AppSettings
     public bool EnableBatteryChangeAlert { get; set; } = true;
     public DateTimeOffset? LastBatteryChange { get; set; }
     public bool EnableAppUpdateAlert { get; set; } = true;
+    public bool EnableDeviceBatteryAlert { get; set; } = true;
     public bool HoldAlertsInFullScreen { get; set; } = true;
     // Off, because it goes online.
     public bool EnableUpdateCheck { get; set; }

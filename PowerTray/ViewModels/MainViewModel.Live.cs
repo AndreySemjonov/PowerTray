@@ -326,8 +326,8 @@ public sealed partial class MainViewModel
                 yield return new("Speed", _cpuCores.Gigahertz is { } speed ? $"{speed:N1} GHz" : "");
                 yield return new("Power", CpuPackagePowerWatts is { } watts ? $"{watts:N1} W" : "");
                 yield return new("Held back by", DescribeCpuLimit());
-                yield return new("Processes", $"{_processStatsService.Usage.Count(process => process.Started != default):N0}");
-                yield return new("Threads", $"{_processStatsService.ThreadCount:N0}");
+                yield return new("Processes", $"{_processStatsService.Usage.Count(process => process.Started != default):N0} with {_processStatsService.ThreadCount:N0} threads");
+                yield return new("Wakes it most", _processStatsService.Usage.Where(process => !process.IsSystemProcess).GroupBy(process => process.Name).Select(app => (app.Key, Wakes: app.Sum(process => process.Wakes))).MaxBy(app => app.Wakes) is { Wakes: >= 1 } waker ? waker.Key : "");
                 yield return new("Up time", AppUsageRow.FormatUpTime(TimeSpan.FromMilliseconds(Environment.TickCount64)));
                 break;
             case TemperatureCard:
@@ -351,11 +351,23 @@ public sealed partial class MainViewModel
                 yield return new("Busiest app", card.Part.Length > 0 ? "" : _processStatsService.Usage.GroupBy(process => process.Name).Select(app => (app.Key, Speed: app.Sum(process => process.NetworkSpeed) ?? 0)).MaxBy(app => app.Speed) is { Speed: >= 0.001 } talker ? talker.Key : "");
                 break;
             case WattsCard:
-                yield return new("Health", Battery.BatteryHealth.HealthPercent is { } health ? $"{health:N0}%" : "");
-                yield return new("Charge cycles", Battery.BatteryHealth.CycleCount is { } cycles ? $"{cycles:N0}" : "");
+                yield return new("Health", string.Join(", ", new[] { Battery.BatteryHealth.HealthPercent is { } health ? $"{health:N0}%" : "", Battery.BatteryHealth.CycleCount is { } cycles ? $"{cycles:N0} cycles" : "" }.Where(text => text.Length > 0)));
                 yield return new("Last change", Battery.IsPluggedIn ? "" : _changeWatch.Describe(DateTimeOffset.Now));
+                foreach (LiveFact part in DescribeWattParts())
+                {
+                    yield return part;
+                }
+
                 break;
         }
+    }
+
+    // The last minute: one reading alone jumps too much.
+    private IReadOnlyList<LiveFact> DescribeWattParts()
+    {
+        SensorSample[] last = _samples.Where(sample => sample.IsPluggedIn == Battery.IsPluggedIn && DateTimeOffset.Now - sample.Timestamp < LivePeriods[0]).ToArray();
+        return WattParts.Of(_processStatsService.UsageHistory.DrainModel.Learned(), last.Average(sample => sample.CpuUsagePercent) ?? 0, ScreenBrightness.Percent, last.Average(sample => sample.GpuUsagePercent),
+            Battery.IsPluggedIn ? null : -last.Average(sample => sample.BatteryPowerWatts), last.Average(sample => sample.CpuPackagePowerWatts));
     }
 
     // The limits come and go within a second, so any of the last readings counts.

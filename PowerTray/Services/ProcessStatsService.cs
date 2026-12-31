@@ -169,7 +169,7 @@ public sealed class ProcessStatsService
                 ? Math.Clamp((process.CpuTicks - (known ? previous.CpuTicks : 0)) / tickSpan * 100d, 0, 100)
                 : 0;
             processCpu += cpuPercent;
-            ProcessCpuSnapshot snapshot = known ? previous with { CpuTicks = process.CpuTicks, DiskBytes = process.DiskBytes } : Identify(process, current);
+            ProcessCpuSnapshot snapshot = known ? previous with { CpuTicks = process.CpuTicks, DiskBytes = process.DiskBytes, Wakes = process.Wakes } : Identify(process, current);
             string name = snapshot.Name;
             current[process.Id] = snapshot;
             gpuUsageByPid.TryGetValue(process.Id, out GpuProcessUsage gpuUsage);
@@ -184,6 +184,8 @@ public sealed class ProcessStatsService
                 MemoryBytes = process.MemoryBytes,
                 // shortcut: what a process does between the last reading and its end is not counted, read it from its handle if short jobs matter.
                 DiskSpeed = hasBaseline ? Math.Max(0, process.DiskBytes - (known ? previous.DiskBytes : 0)) / DiskAndNetwork.Megabyte / elapsedSeconds : 0,
+                // shortcut: a thread that ended takes its count with it, so such a reading is too low. Remember the count of every thread if that ever matters.
+                Wakes = hasBaseline ? Math.Max(0, process.Wakes - (known ? previous.Wakes : 0)) / elapsedSeconds : 0,
                 NetworkSpeed = hasBaseline && networkBytes is not null && previousNetworkBytes is not null
                     ? Math.Max(0, networkBytes.GetValueOrDefault(process.Id) - previousNetworkBytes.GetValueOrDefault(process.Id)) / DiskAndNetwork.Megabyte / elapsedSeconds
                     : null,
@@ -630,6 +632,7 @@ public sealed class ProcessStatsService
             process.StartFileTime,
             process.CpuTicks,
             process.DiskBytes,
+            process.Wakes,
             isPlainHost && origin.Length > 0 ? $"{name} (from {origin.Split(ProcessUsageInfo.OriginSeparator)[0]})" : name,
             origin,
             isPlainHost || isSilent,
@@ -755,7 +758,7 @@ public sealed class ProcessStatsService
     }
 
     // App: the nearest one at or above it that is no script and no part of Windows.
-    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, string Name, string Origin, bool IsSilent, string Starter, string App, string Part, SafeProcessHandle? Handle);
+    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, long Wakes, string Name, string Origin, bool IsSilent, string Starter, string App, string Part, SafeProcessHandle? Handle);
 
     private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent);
 

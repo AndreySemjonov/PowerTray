@@ -17,9 +17,10 @@ public sealed record LiveCard(string Kind, string Name, string ValueText, string
 // A name and a value below the large graph.
 public sealed record LiveFact(string Name, string Text)
 {
-    // For facts that are parts of one whole: how much of it, and how strong its color is.
+    // For facts that are parts of one whole: how much of it, its color and how strong that is.
     public double Share { get; init; }
     public double Shade { get; init; }
+    public string Color { get; init; } = "MemoryAccentBrush";
 }
 
 public sealed record LiveCore(string Name, bool IsFast, string ValueText, IReadOnlyList<GraphPoint> Points, double Maximum);

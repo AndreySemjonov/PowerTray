@@ -235,8 +235,9 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
         }
     }
 
-    internal static CommandResult RunPowerCfg(string arguments)
+    internal static CommandResult RunPowerCfg(string arguments, TimeSpan? timeout = null)
     {
+        TimeSpan longest = timeout ?? PowerCfgTimeout;
         try
         {
             var startInfo = new ProcessStartInfo
@@ -268,7 +269,7 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
             };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            if (!process.WaitForExit((int)PowerCfgTimeout.TotalMilliseconds))
+            if (!process.WaitForExit((int)longest.TotalMilliseconds))
             {
                 try
                 {
@@ -283,7 +284,7 @@ public sealed class WindowsBatteryUsageService : IWindowsBatteryUsageService
                 {
                     Success = false,
                     ExitCode = -1,
-                    Message = $"powercfg {arguments.Split(' ')[0]} timed out after {PowerCfgTimeout.TotalSeconds:N0}s.",
+                    Message = $"powercfg {arguments.Split(' ')[0]} timed out after {longest.TotalSeconds:N0}s.",
                     StandardOutput = stdoutBuilder.ToString(),
                     StandardError = stderrBuilder.ToString()
                 };

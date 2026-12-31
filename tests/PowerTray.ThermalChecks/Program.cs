@@ -2,6 +2,16 @@ using PowerTray.Controls;
 using PowerTray.Models;
 using PowerTray.Services;
 
+// The app that the restart check closes and starts again. Its window lies outside of every screen.
+if (args is ["--window", ..])
+{
+    var window = new Thread(() => System.Windows.Forms.Application.Run(new System.Windows.Forms.Form { Text = "PowerTray restart check", StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new(-20000, -20000) }));
+    window.SetApartmentState(ApartmentState.STA);
+    window.Start();
+    window.Join();
+    return 0;
+}
+
 if (args is ["--live"])
 {
     if (!CctkService.IsAdministrator()) throw new InvalidOperationException("Live verification requires administrator rights.");
@@ -650,6 +660,89 @@ Expect("CPU limit: the hardest one is told", Limit(100, heat: true, brake: CpuBr
 Expect("CPU limit: with little to do nothing holds it back, and an old helper does not know", Limit(20, brake: CpuBrake.Power).StartsWith("Nothing") && Limit(20, full: 2).Contains("only 2 of 16") && Limit(100) == "Nothing" && Limit(100, brake: null) == "Unknown" && Limit(null) == "");
 
 // Search everything.
+
+// Wake-ups.
+ProcessUsageInfo Waking(string name, int id, double cpu, double wakes) => new() { Name = name, ProcessId = id, CpuPercent = cpu, Wakes = wakes, Started = DateTime.Today };
+IReadOnlyList<ProcessRow> byWakes = ProcessRows.Build([Waking("Quiet", 61, 0.1, 4), Waking("Chatty", 62, 0.1, 250), Waking("Chatty", 63, 0.1, 150), Waking("Working", 64, 9, 300)], (_, _) => 0, new Dictionary<string, TimeSpan>(), ProcessColumn.Wakes, false, "", new HashSet<string>(), 0);
+Expect("wake-ups: added up per app, sorted, and only an app that does nothing else is told about", byWakes.Select(row => (row.Name, row.WakesText, row.IsRestless)).SequenceEqual([("Chatty", "400/s", true), ("Working", "300/s", false), ("Quiet", "4/s", false)]) && byWakes[0].Totals.Wakes == 704 && byWakes[0].ToolTipText.Contains("400 times a second"));
+long OwnWakes() => new ProcessReader().ReadAll().Single(process => process.Id == Environment.ProcessId).Wakes;
+long wakesBefore = OwnWakes();
+for (int i = 0; i < 100; i++)
+{
+    Thread.Sleep(1);
+}
+
+long ownWakes = OwnWakes() - wakesBefore;
+Expect($"wake-ups: Windows counts every sleep of a thread ({ownWakes})", ownWakes is >= 100 and < 5000);
+
+// Where the watts go.
+var learnedParts = new LearnedDrain(4, 0.2, 0.03, 0);
+IReadOnlyList<LiveFact> wattParts = WattParts.Of(learnedParts, 10, 50, 5, 8, 3);
+Expect("watts: the parts are all of it, and what is not known is left out", wattParts.Select(part => part.Name).SequenceEqual(["Screen", "CPU", "Everything else"]) && Math.Abs(wattParts.Sum(part => part.Share) - 1) < 1e-9 && wattParts[1].Text == $"{2.0:N1} W, 25%" && wattParts[2].Text == $"{4.5:N1} W, 56%");
+Expect("watts: more than the battery gives is not possible", WattParts.Of(learnedParts, 100, 100, null, 6, null) is [_, _, { Share: 0 }] tight && Math.Abs(tight.Sum(part => part.Share) - 1) < 1e-9);
+Expect("watts: on the charger what it would be, without a learned PC only the chip, otherwise nothing", WattParts.Of(learnedParts, 10, 50, 5, null, 3)[1].Text == $"about {2.0:N1} W, 27%" && WattParts.Of(null, 10, 50, 5, 8, 2).Select(part => part.Text).SequenceEqual([$"{2.0:N1} W, 25%", $"{6.0:N1} W, 75%"])
+    && WattParts.Of(null, 10, 50, 5, null, 3).Count == 0 && WattParts.Of(null, 10, 50, 5, 8, null).Count == 0 && WattParts.Of(learnedParts, 0, 0, 0, 0, null).Count == 0);
+
+// The battery check-up, with a report like the one of Windows.
+string Entry(string severity, string name, string description, params (string Name, string Value)[] details) =>
+    $"<LogEntry guid=\"{{0}}\"><Name>{name}</Name><Description>{description}</Description><Severity>{severity}</Severity><Details>{string.Concat(details.Select(detail => $"<Detail guid=\"{{1}}\"><Name>{detail.Name}</Name><Value>{detail.Value}</Value></Detail>"))}</Details></LogEntry>";
+IReadOnlyList<EnergyFinding> findings = EnergyCheck.Parse(System.Xml.Linq.XDocument.Parse($"<?xml version=\"1.0\"?><EnergyReport xmlns=\"http://schemas.microsoft.com/energy/2007\"><Troubleshooter guid=\"{{2}}\"><Name>USB</Name><AnalysisLog>"
+    + Entry("Warning", "Outstanding Timer Request", "A program asked. More.", ("Requested Period", "10000"), ("Requesting Process ID", "12"), ("Requesting Process Path", @"\Device\HarddiskVolume3\Users\somebody\player.exe"))
+    + string.Concat(Enumerable.Range(1, 6).Select(i => Entry("Error", "USB Device not Entering Selective Suspend", "It did not.", ("Device Name", $"Camera {i}"), ("Host Controller ID", "PCI")))) + Entry("Error", "USB Device not Entering Selective Suspend", "It did not.", ("Device Name", "Camera 1"))
+    + Entry("Informational", "Battery Information", "Fine.", ("Serial Number", "123")) + Entry("Warning", "Display timeout is long (Plugged In)", "Long.") + Entry("Warning", "Etwas anderes", "Das ist so. Und noch mehr.", ("Zeit", "15"), ("Gerät", "Maus"))
+    + "</AnalysisLog></Troubleshooter></EnergyReport>"));
+IReadOnlyList<EnergyAdvice> checkUp = EnergyCheck.Describe(EnergyCheck.Read(System.Text.Json.JsonSerializer.Serialize(findings)));
+Expect("check-up: only problems on battery, the worst first, one line for the same kind", checkUp is [{ IsError: true, Title: "USB device that never sleeps" } usb, { IsError: false } clock, { Title: "Etwas anderes", Detail: "Maus. Das ist so." }] && usb.Detail.StartsWith("Camera 1, Camera 2, Camera 3, Camera 4 and 2 more. ") && clock.Detail.StartsWith("player. "));
+Expect("check-up: a path never goes on", !findings.Any(finding => finding.Details.Any(detail => detail.Value.Contains("somebody"))) && EnergyCheck.Describe([]).Count == 0);
+
+// Restart, and who uses a file.
+Expect("restart: what stood behind the program", ProcessReader.ArgumentsOf("\"C:\\My Apps\\a.exe\" --x \"b c\"", @"C:\My Apps\a.exe") == "--x \"b c\"" && ProcessReader.ArgumentsOf(@"C:\My Apps\a.exe  /q", @"C:\My Apps\A.exe") == "/q" && ProcessReader.ArgumentsOf("a.exe -n 1", @"C:\a.exe") == "-n 1" && ProcessReader.ArgumentsOf("a.exe", @"C:\a.exe") == "" && ProcessReader.ArgumentsOf("", @"C:\a.exe") == "" && ProcessReader.ArgumentsOf("\"broken", @"C:\a.exe") == "");
+StartCommand? StartOf(int id) => id == 9 ? null : new StartCommand($"{id}.exe", "secret", "");
+Expect("restart: the first process of the app above its window, each once", AppRestart.FindStarts([(1, 100), (2, 1), (3, 2), (4, 1), (5, 200)], new HashSet<int> { 3, 4, 77 }, StartOf).Single().Path == "1.exe" && AppRestart.FindStarts([(6, 7), (7, 6), (9, 0)], new HashSet<int> { 6, 9 }, StartOf).Count == 1 && !StartOf(1)!.ToString().Contains("secret"));
+await CheckRestartAsync();
+Expect("file users: a path as Explorer copies it, not just any text", FileUsers.PathIn(" \"C:\\My Files\\a.txt\" ") == @"C:\My Files\a.txt" && FileUsers.PathIn("spooler") is null && FileUsers.PathIn(@"C:\") is null && FileUsers.PathIn(@"a\b.txt") is null && FileUsers.PathIn(@"\\server\share\x") is not null);
+string usedFolder = Path.Combine(Path.GetTempPath(), $"powertray-used-{Guid.NewGuid():N}"), usedFile = Path.Combine(usedFolder, "inside", "used.txt");
+Directory.CreateDirectory(Path.GetDirectoryName(usedFile)!);
+using (new FileStream(usedFile, FileMode.Create))
+{
+    Expect("file users: the one that has it open, also for its folder", FileUsers.Find(usedFile)?.Single().ProcessId == Environment.ProcessId && FileUsers.Find(usedFolder)?.Single().ProcessId == Environment.ProcessId);
+}
+
+Expect("file users: nobody any more, and no such file", FileUsers.Find(usedFile) is { Count: 0 } && FileUsers.Find(usedFile + "x") is null);
+Directory.Delete(usedFolder, recursive: true);
+
+// Camera and microphone, in a registry key of its own.
+string deviceKey = $@"Software\PowerTrayChecks-{Guid.NewGuid():N}";
+using (Microsoft.Win32.RegistryKey device = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(deviceKey))
+{
+    DateTime midday = new(2026, 5, 4, 12, 0, 0);
+    void Use(string key, DateTime? started, DateTime? ended)
+    {
+        using Microsoft.Win32.RegistryKey app = device.CreateSubKey(key);
+        if (started is not null)
+        {
+            app.SetValue("LastUsedTimeStart", started.Value.ToFileTime(), Microsoft.Win32.RegistryValueKind.QWord);
+            app.SetValue("LastUsedTimeStop", ended?.ToFileTime() ?? 0, Microsoft.Win32.RegistryValueKind.QWord);
+        }
+    }
+
+    Use("Maker.PhotoBooth_abc", midday.AddDays(-3), midday.AddDays(-3));
+    Use("Never.Used_abc", null, null);
+    Use(@"NonPackaged\C:#Tools#meet.exe", midday.AddHours(-1), midday);
+    string DescribeUse() => CameraAndMicrophone.Describe(CameraAndMicrophone.Read(device, file => file == "meet" ? "Meetings" : null), midday.AddHours(5));
+    Expect("camera: who used it last", DescribeUse() == $"Not in use. Last by Meetings, today {midday:HH:mm}");
+    Use("Maker.PhotoBooth_abc", midday.AddHours(4), null);
+    Expect("camera: who uses it now", DescribeUse() == "In use now by Photo Booth" && CameraAndMicrophone.Describe([], midday) == "");
+}
+
+Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(deviceKey);
+
+// Bluetooth batteries.
+var toldDevices = new HashSet<string>();
+int WarnAt(int percent, bool isConnected = true) => BluetoothBatteries.FindLow([new("Mouse", percent, isConnected)], toldDevices).Count;
+Expect("Bluetooth batteries: one warning until it is charged, none while it is not connected", WarnAt(20, false) == 0 && WarnAt(20) == 1 && WarnAt(15) == 0 && WarnAt(25) == 0 && WarnAt(19) == 0 && WarnAt(90) == 0 && WarnAt(12) == 1);
+Expect("Bluetooth batteries: Windows can be asked", BluetoothBatteries.Read().All(device => device is { Name.Length: > 0, Percent: >= 0 and <= 100 }));
+
 SearchItem Found(string name, string kind, string detail = "") => new(name, kind, detail, () => { });
 SearchItem[] searchItems = [Found("Print Spooler", "Service", "Running, Spooler"), Found("Fingerprint", "App"), Found("Print", "App"), Found("Printing", "Startup", "On"), Found("Memory column", "Setting", "What to show"), .. Enumerable.Range(0, 20).Select(i => Found($"Helper {i}", "Service", "print"))];
 Expect("search: the best name first, a few of each kind", SearchItem.Find(searchItems, "print").Select(item => item.Name).Take(4).SequenceEqual(["Print", "Print Spooler", "Printing", "Fingerprint"]) && SearchItem.Find(searchItems, "print").Count(item => item.Kind == "Service") == 6);
@@ -664,6 +757,7 @@ Expect("drivers: over the pipe and back", DriverMeter.Parse(DriverMeter.Format(d
 Expect("drivers: names", DriverMeter.Describe("") == "An unknown driver" && DriverMeter.Describe(@"C:\none\some.sys") == "some.sys" && DriverMeter.Describe(Path.Combine(Environment.SystemDirectory, "ntoskrnl.exe")) == "Windows itself"
     && DriverMeter.Describe(Path.Combine(Environment.SystemDirectory, @"drivers\ndis.sys")).EndsWith("(ndis.sys)"));
 CheckDrivers();
+CheckEnergyReport();
 
 // Did it help? 10 W and 5% CPU; from the change on what the test says.
 ChangeResult? HelpOf(Func<int, PcState> stateAt, Func<int, double> wattsAt, Func<int, double> cpuAt, out ChangeWatch watch, int seconds = 900)
@@ -1282,6 +1376,62 @@ static extern int EventWrite(ulong provider, byte[] descriptor, int count, byte[
 
 [System.Runtime.InteropServices.DllImport("kernel32.dll")]
 static extern IntPtr LocalFree(IntPtr memory);
+
+// The same: what the report of Windows really looks like.
+void CheckEnergyReport()
+{
+    if (!new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+    {
+        Console.WriteLine("SKIP battery check-up: only administrators may run it");
+        return;
+    }
+
+    CommandResult result = EnergyCheck.Run(seconds: 5);
+    IReadOnlyList<EnergyFinding> found = result.Success ? EnergyCheck.Read(result.StandardOutput) : [];
+    foreach (EnergyFinding finding in found.DistinctBy(finding => finding.Name))
+    {
+        Console.WriteLine($"     check-up: {finding.Name}: {string.Join(", ", finding.Details.Select(detail => detail.Key))}");
+    }
+
+    // A PC in a data center always has a setting or a program that Windows does not like.
+    Expect($"check-up: Windows examines this PC ({found.Count} findings, {result.Message.Split('\n')[0].Trim()})", result.Success && found.Count > 0 && found.All(finding => finding.Description.Length > 0) && found.Any(finding => finding.Details.Count > 0));
+}
+
+// Closes a window of its own and starts it again.
+async Task CheckRestartAsync()
+{
+    string marker = $"restart-{Guid.NewGuid():N}";
+    var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, $"\"{System.Reflection.Assembly.GetExecutingAssembly().Location}\" --window {marker}") { CreateNoWindow = true };
+    using System.Diagnostics.Process app = System.Diagnostics.Process.Start(start)!;
+    (int, long)[] processes = [(app.Id, app.StartTime.ToFileTime())];
+    try
+    {
+        for (int i = 0; i < 100 && !AppWindows.ReadProcessIds().Contains(app.Id); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        StartCommand? command = AppRestart.FindStarts([(app.Id, Environment.ProcessId)], AppWindows.ReadProcessIds(), ProcessReader.ReadStartCommand).SingleOrDefault();
+        Expect("restart: knows how the app was started", command is { AppId: "" } && command.Arguments.EndsWith($"--window {marker}") && command.Path.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase));
+        Expect("restart: the app closes when it is asked to", await AppRestart.CloseAsync(processes) && app.HasExited);
+        // As PowerTray does it, this one would open a console on the screen of whoever runs the checks.
+        using System.Diagnostics.Process again = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(command!.Path, command.Arguments) { CreateNoWindow = true })!;
+        for (int i = 0; i < 100 && !AppWindows.ReadProcessIds().Contains(again.Id); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        Expect("restart: it is there again", AppWindows.ReadProcessIds().Contains(again.Id));
+        again.Kill();
+    }
+    finally
+    {
+        if (!app.HasExited)
+        {
+            app.Kill();
+        }
+    }
+}
 
 // Needs an administrator, so it runs for real on the build server.
 void CheckDrivers()

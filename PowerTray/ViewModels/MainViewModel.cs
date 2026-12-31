@@ -1069,14 +1069,20 @@ public sealed partial class MainViewModel : ObservableObject
             // It costs a little, so only while somebody looks at it.
             SensorSample[] sinceProcesses = _samples.Where(sample => sample.Timestamp > _lastProcessRefresh).ToArray();
             bool readNetworkUse = dashboardVisible && ((IsLivePageVisible && ShowTopDrain && _settingsService.Current.ShowNetworkColumn) || (IsSystemPageVisible && _systemView == SystemView.Connections));
+            // With the window closed only the history needs them, and that is written with the processes. The counters miss nothing in between.
+            bool isQuiet = !dashboardVisible && !KeepsReading && !shouldRefreshProcesses;
             string chosenCard = dashboardVisible && IsLivePageVisible ? _selectedCardKind : string.Empty;
             RefreshSnapshot snapshot = await Task.Run(() =>
             {
                 Stopwatch totalWatch = Stopwatch.StartNew();
                 Stopwatch stepWatch = Stopwatch.StartNew();
-                SensorReadings sensors = _sensorService.Read();
+                SensorReadings sensors = _sensorService.Read(isQuiet);
                 IReadOnlyList<double> cores = _cpuCores.Read();
-                _diskAndNetwork.Read();
+                if (!isQuiet)
+                {
+                    _diskAndNetwork.Read();
+                }
+
                 SystemMemoryInfo memory = ProcessStatsService.GetMemoryInfo();
                 _memoryParts = chosenCard == MemoryCard ? MemoryCounters.ReadParts() : null;
                 _gpuMemory = chosenCard == GpuCard ? MemoryCounters.ReadGpu() : null;
@@ -1238,6 +1244,7 @@ public sealed partial class MainViewModel : ObservableObject
                     CheckWeeklyReport(snapshot.Timestamp);
                     CheckBatteryChange(snapshot.Timestamp);
                     _ = CheckAppVersionsAsync(snapshot.Timestamp);
+                    _ = CheckBluetoothAsync(snapshot.Timestamp);
                     ObserveAppTest(battery.IsPluggedIn, snapshot.Timestamp);
                     ObserveChanges(battery.IsPluggedIn, snapshot.Timestamp);
                     _ = AskDriversAsync(snapshot.Timestamp);
@@ -1452,7 +1459,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowSystemTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
             nameof(ShowSmallWindowButton), nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
-            nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn), nameof(ShowTrendColumn)
+            nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn), nameof(ShowWakesColumn), nameof(ShowTrendColumn)
         })
         {
             OnPropertyChanged(property);

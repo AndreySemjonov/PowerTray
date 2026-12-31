@@ -14,6 +14,7 @@ public static class WindowsBatteryUsageIpc
     public const string CpuTemperatureRequestType = "cpuTemperature";
     public const string NetworkUseRequestType = "networkUse";
     public const string DriverUseRequestType = "driverUse";
+    public const string EnergyCheckRequestType = "energyCheck";
     public const string PrimaryBatteryChargeReadback = "PrimaryBattChargeCfg";
     public const string ThermalManagementReadback = "ThermalManagement";
     public const string ThermalOptimizedWrite = "ThermalOptimized";

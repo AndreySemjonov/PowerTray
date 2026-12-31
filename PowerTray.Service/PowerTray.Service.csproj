@@ -32,6 +32,7 @@
     <Compile Include="..\PowerTray\Services\NetworkMeter.cs" Link="Shared\Services\NetworkMeter.cs" />
     <Compile Include="..\PowerTray\Services\EventSession.cs" Link="Shared\Services\EventSession.cs" />
     <Compile Include="..\PowerTray\Services\DriverMeter.cs" Link="Shared\Services\DriverMeter.cs" />
+    <Compile Include="..\PowerTray\Services\EnergyCheck.cs" Link="Shared\Services\EnergyCheck.cs" />
     <Compile Include="..\PowerTray\Services\PowerRequests.cs" Link="Shared\Services\PowerRequests.cs" />
     <Compile Include="..\PowerTray\Services\WindowsBatteryUsageIpc.cs" Link="Shared\Services\WindowsBatteryUsageIpc.cs" />
     <Compile Include="..\PowerTray\Services\WindowsBatteryUsageService.cs" Link="Shared\Services\WindowsBatteryUsageService.cs" />

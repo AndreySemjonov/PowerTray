@@ -61,6 +61,8 @@ public sealed class WindowsBatteryUsagePipeClient
     // It listens for some seconds first.
     public Task<CommandResult?> TryGetDriverUseAsync() => TryGetAsync(WindowsBatteryUsageIpc.DriverUseRequestType, TimeSpan.FromSeconds(12));
 
+    public Task<CommandResult?> TryCheckEnergyAsync() => TryGetAsync(WindowsBatteryUsageIpc.EnergyCheckRequestType, EnergyCheck.Timeout + TimeSpan.FromSeconds(10));
+
     // Unsuccessful when the installed helper is older than this request.
     private static async Task<CommandResult?> TryGetAsync(string requestType, TimeSpan timeout)
     {

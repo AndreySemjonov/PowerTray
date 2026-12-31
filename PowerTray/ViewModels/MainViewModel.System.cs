@@ -194,7 +194,10 @@ public sealed partial class MainViewModel
                 SystemMemoryInfo memory = Memory;
                 BatteryHealthInfo battery = Battery.BatteryHealth;
                 SensorSample[] samples = _samples.ToArray();
-                (ComputerFacts, ComputerCards) = await Task.Run(() => (ComputerInfo.Read(memory), ReadComputerCards(battery, samples)));
+                await CheckBluetoothAsync(DateTimeOffset.Now);
+                IReadOnlyList<BluetoothBattery> devices = _bluetoothBatteries;
+                (ComputerFacts, ComputerCards) = await Task.Run<(IReadOnlyList<LiveFact>, IReadOnlyList<LiveCard>)>(() =>
+                    ([.. CameraFacts(), .. BluetoothFacts(devices), .. ComputerInfo.Read(memory)], [.. ReadComputerCards(battery, samples), .. BluetoothCards(devices)]));
                 OnPropertyChanged(nameof(ComputerFacts));
                 OnPropertyChanged(nameof(ComputerCards));
             }

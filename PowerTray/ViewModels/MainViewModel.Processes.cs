@@ -14,6 +14,7 @@ public sealed partial class MainViewModel
     private ProcessColumn _processSort = ProcessColumn.Watts;
     private bool _isProcessSortAscending;
     private string _processFilter = string.Empty;
+    private bool _isDashboardWide = true;
     private RowItem<ProcessRow>? _selectedProcess;
     private ICommand? _sortProcessesCommand;
     private ICommand? _expandProcessCommand;
@@ -22,7 +23,7 @@ public sealed partial class MainViewModel
 
     public ObservableCollection<RowItem<ProcessRow>> Processes { get; } = [];
     public IReadOnlyDictionary<string, string> ProcessHeaders { get; private set; } = Enum.GetNames<ProcessColumn>().ToDictionary(name => name, _ => string.Empty);
-    public string ProcessListText { get; private set; } = string.Empty;
+    public string ProcessListText { get => _targetText ?? field; private set; } = string.Empty;
     public string ProcessWattsToolTip { get; private set; } = string.Empty;
     // Only while closing apps gains time, so not on the charger.
     public bool IsTimeColumnVisible { get; private set; }
@@ -31,8 +32,23 @@ public sealed partial class MainViewModel
     public bool ShowGpuColumn => _settingsService.Current.ShowGpuColumn && !IsProcessDetailsOpen;
     public bool ShowMemoryColumn => _settingsService.Current.ShowMemoryColumn;
     public bool ShowDiskColumn => _settingsService.Current.ShowDiskColumn && !IsProcessDetailsOpen;
+    public bool ShowWakesColumn => _settingsService.Current.ShowWakesColumn && !IsProcessDetailsOpen && IsDashboardWide;
     // Not without the helper service.
     public bool IsNetworkColumnVisible { get; private set; }
+
+    // Set by the window: a narrow one has no room for every column.
+    public bool IsDashboardWide
+    {
+        get => _isDashboardWide;
+        set
+        {
+            if (SetProperty(ref _isDashboardWide, value))
+            {
+                OnPropertyChanged(nameof(ShowWakesColumn));
+            }
+        }
+    }
+
     private bool GroupsScripts => _settingsService.Current.GroupScripts;
 
     public string ProcessFilter
@@ -160,6 +176,7 @@ public sealed partial class MainViewModel
             ProcessColumn.Memory => ShowMemoryColumn,
             ProcessColumn.Disk => ShowDiskColumn,
             ProcessColumn.Network => IsNetworkColumnVisible,
+            ProcessColumn.Wakes => ShowWakesColumn,
             _ => true
         };
         ProcessColumn sort = isSortVisible ? _processSort : ProcessColumn.Cpu;
@@ -215,6 +232,7 @@ public sealed partial class MainViewModel
             ProcessColumn.Time => "You gain",
             ProcessColumn.Cpu => "CPU",
             ProcessColumn.Gpu => "GPU",
+            ProcessColumn.Wakes => "Wake-ups",
             _ => column.ToString()
         };
         string total = column switch
@@ -225,6 +243,7 @@ public sealed partial class MainViewModel
             ProcessColumn.Memory => $"{Memory.UsedPercent:N0}%",
             ProcessColumn.Disk => $"{totals.Disk:N1} MB/s",
             ProcessColumn.Network => $"{totals.Network ?? 0:#,0.0#} MB/s",
+            ProcessColumn.Wakes => $"{totals.Wakes:N0}/s",
             ProcessColumn.Time => "if closed",
             _ => string.Empty
         };

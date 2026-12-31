@@ -18,6 +18,8 @@ public partial class DashboardWindow : Window
     // A menu or a question of this window is open, so an auto-hiding window stays.
     private bool _keepsOpen;
     private bool _isDiscarded;
+    // Below this the name of a process would have no room beside all columns.
+    private const double WideWidth = 1000;
 
     public DashboardWindow(MainViewModel viewModel)
     {
@@ -30,6 +32,7 @@ public partial class DashboardWindow : Window
         IsVisibleChanged += (_, _) => UpdateDashboardVisible();
         StateChanged += (_, _) => UpdateDashboardVisible();
         _viewModel.AppTestStarted += ViewModel_AppTestStarted;
+        SizeChanged += (_, e) => _viewModel.IsDashboardWide = e.NewSize.Width >= WideWidth;
         UpdateDashboardVisible();
     }
 
@@ -102,11 +105,69 @@ public partial class DashboardWindow : Window
 
     private void SearchButton_Click(object sender, RoutedEventArgs e) => OpenSearch();
 
-    private void OpenSearch()
+    private void OpenSearch(string text = "")
     {
         _ = _viewModel.OpenSearchAsync(SettingsWindow.ReadNames);
+        _viewModel.SearchText = text;
         UpdateLayout(); // A hidden box takes no keys.
         SearchAllBox.Focus();
+    }
+
+    // A file dropped anywhere on the window: which app uses it? Before the text boxes, which would say no to a file.
+    protected override void OnPreviewDragOver(System.Windows.DragEventArgs e)
+    {
+        base.OnPreviewDragOver(e);
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            e.Effects = System.Windows.DragDropEffects.Link;
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnPreviewDrop(System.Windows.DragEventArgs e)
+    {
+        base.OnPreviewDrop(e);
+        if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } files)
+        {
+            e.Handled = true;
+            Activate();
+            OpenSearch(files[0]);
+        }
+    }
+
+    private void Target_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Windows then tells about the mouse outside of this window too.
+        if (((UIElement)sender).CaptureMouse())
+        {
+            e.Handled = true;
+            _keepsOpen = true;
+            _viewModel.PointAtWindow();
+        }
+    }
+
+    private void Target_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (((UIElement)sender).IsMouseCaptured)
+        {
+            _viewModel.PointAtWindow();
+        }
+    }
+
+    private void Target_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (((UIElement)sender).IsMouseCaptured)
+        {
+            _viewModel.StopPointing(isChosen: true);
+            ((UIElement)sender).ReleaseMouseCapture();
+        }
+    }
+
+    // Also when Windows or another program takes the mouse away.
+    private void Target_LostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _keepsOpen = false;
+        _viewModel.StopPointing(isChosen: false);
     }
 
     // The keys work on the list while the box keeps them.
@@ -395,6 +456,13 @@ public partial class DashboardWindow : Window
             });
         }
 
+        if (process is not null && _viewModel.CanRestart(process))
+        {
+            var restart = new MenuItem { Header = $"Restart {process.Name}", ToolTip = "Closes it and starts it again." };
+            restart.Click += (_, _) => Restart(process);
+            element.ContextMenu.Items.Add(restart);
+        }
+
         if (process is { CanEnd: true })
         {
             var end = new MenuItem { Header = process.IsProcess ? $"End process {process.ProcessId}" : $"End {process.Name}" };
@@ -506,6 +574,22 @@ public partial class DashboardWindow : Window
         if (answer == MessageBoxResult.OK)
         {
             _viewModel.EndProcesses(row);
+        }
+    }
+
+    private async void Restart(ProcessRow row)
+    {
+        if (Ask($"Restart {row.Name}?\n\nIt is asked to close first, so it can offer to save your work. Then it starts again."))
+        {
+            await _viewModel.RestartAppAsync(row, () => Ask($"{row.Name} is still open. Maybe it asks you something.\n\nEnd it anyway? Work that is not saved will be lost."));
+        }
+
+        bool Ask(string question)
+        {
+            _keepsOpen = true;
+            MessageBoxResult answer = System.Windows.MessageBox.Show(this, question, "PowerTray", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+            _keepsOpen = false;
+            return answer == MessageBoxResult.OK;
         }
     }
 

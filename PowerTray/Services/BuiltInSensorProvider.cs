@@ -14,10 +14,14 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
     private (long Energy, long Time)? _previousEnergy;
     private (long Busy, long Total)? _previousCpu;
     private DateTimeOffset _nextTemperatureTry;
+    private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? _lastTemperature;
     private int _missedAnswers;
     private string _temperatureProblem = string.Empty;
 
     public string Name => StatusName;
+
+    // Asking the helper costs more than all other readings together. While set, the last answer is good enough.
+    public bool KeepsTemperature { get; set; }
 
     public SensorReadings Read()
     {
@@ -40,6 +44,7 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
     {
         _previousEnergy = null;
         _previousCpu = null;
+        _lastTemperature = null;
         _nextTemperatureTry = default;
         _missedAnswers = 0;
     }
@@ -51,7 +56,9 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
     public static double? Watts(long picowattHours, long milliseconds) =>
         picowattHours > 0 && milliseconds > 0 ? picowattHours / 1e12 * 3_600_000 / milliseconds : null;
 
-    private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? ReadTemperature()
+    private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? ReadTemperature() => _lastTemperature = KeepsTemperature && _lastTemperature is not null ? _lastTemperature : AskTemperature();
+
+    private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? AskTemperature()
     {
         if (DateTimeOffset.Now < _nextTemperatureTry)
         {

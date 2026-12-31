@@ -13,7 +13,7 @@ public sealed class SensorService
 
     private readonly SettingsService _settingsService;
     private readonly ISensorProvider _hwinfoProvider = new HwinfoSensorProvider();
-    private readonly ISensorProvider _builtInProvider = new BuiltInSensorProvider();
+    private readonly BuiltInSensorProvider _builtInProvider = new BuiltInSensorProvider();
     private readonly ISensorProvider _windowsProvider = new WindowsSensorProvider();
     private readonly HwinfoRecoveryService _hwinfoRecoveryService = new();
     private double? _lastCpuTemperatureCelsius;
@@ -27,8 +27,10 @@ public sealed class SensorService
         LoadCachedCpuSensors();
     }
 
-    public SensorReadings Read()
+    // isQuiet: nobody looks, so the temperature of a moment ago will do.
+    public SensorReadings Read(bool isQuiet = false)
     {
+        _builtInProvider.KeepsTemperature = isQuiet;
         SensorReadings? hwinfoReadings = null;
         if (_settingsService.Current.EnableHwinfoIntegration)
         {
@@ -55,7 +57,7 @@ public sealed class SensorService
         return MergeRecentCpuSensors(hwinfoReadings ?? _windowsProvider.Read());
     }
 
-    public void Suspend() => (_builtInProvider as IDisposable)?.Dispose();
+    public void Suspend() => _builtInProvider.Dispose();
 
     private static SensorReadings MergeStatus(SensorReadings readings, SensorReadings? primaryReadings)
     {

@@ -6,8 +6,15 @@ using Microsoft.Win32.SafeHandles;
 
 namespace PowerTray.Services;
 
-// The memory is what only this process uses, the same number as in Task Manager. The disk bytes are read and written since it started.
-public readonly record struct RawProcess(int Id, int ParentId, string ImageName, long StartFileTime, long CpuTicks, long MemoryBytes, int Threads, long DiskBytes);
+// The memory is what only this process uses, the same number as in Task Manager. The disk bytes are read and written since it started, the wake-ups counted since then for the threads it has now.
+public readonly record struct RawProcess(int Id, int ParentId, string ImageName, long StartFileTime, long CpuTicks, long MemoryBytes, int Threads, long DiskBytes, long Wakes);
+
+// AppId: only of apps that came as a package, for example from the Store.
+public sealed record StartCommand(string Path, string Arguments, string AppId)
+{
+    // Not the arguments.
+    public override string ToString() => System.IO.Path.GetFileName(Path);
+}
 
 // Reads every process in one Windows call. Process.GetProcesses hides the CPU time of system and other-user processes without admin rights.
 public sealed class ProcessReader
@@ -17,6 +24,8 @@ public sealed class ProcessReader
     private const int ProcessCommandLineInformation = 60;
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
     private const int ProcessQueryLimitedInformation = 0x1000;
+    // SYSTEM_PROCESS_INFORMATION, followed by one SYSTEM_THREAD_INFORMATION for every thread.
+    private const int HeaderSize = 256, ThreadSize = 80;
     private byte[] _buffer = GC.AllocateUninitializedArray<byte>(1 << 20, pinned: true);
     private bool _failureLogged;
 
@@ -55,7 +64,8 @@ public sealed class ProcessReader
                     Marshal.ReadInt64(entry, 40) + Marshal.ReadInt64(entry, 48),
                     Marshal.ReadInt64(entry, 8),
                     Marshal.ReadInt32(entry, 4),
-                    ReadDiskBytes(entry)));
+                    ReadDiskBytes(entry),
+                    ReadWakes(entry)));
             }
 
             int next = Marshal.ReadInt32(entry);
@@ -71,9 +81,23 @@ public sealed class ProcessReader
     // What really went to and from the disk, not what came from memory. It lies between the threads and the name; older Windows has nothing there.
     private static long ReadDiskBytes(IntPtr entry)
     {
-        const int headerSize = 256, threadSize = 80, countersSize = 40;
-        IntPtr counters = entry + headerSize + Marshal.ReadInt32(entry, 4) * threadSize;
+        const int countersSize = 40;
+        IntPtr counters = entry + HeaderSize + Marshal.ReadInt32(entry, 4) * ThreadSize;
         return Marshal.ReadInt64(entry, 64) - counters.ToInt64() >= countersSize ? Marshal.ReadInt64(counters) + Marshal.ReadInt64(counters, 8) : 0;
+    }
+
+    // How often Windows let a thread of it run: every time the processor had to stop resting, or something else.
+    private static long ReadWakes(IntPtr entry)
+    {
+        const int contextSwitches = 64;
+        long wakes = 0;
+        int threads = Marshal.ReadInt32(entry, 4);
+        for (IntPtr thread = entry + HeaderSize; threads > 0; threads--, thread += ThreadSize)
+        {
+            wakes += (uint)Marshal.ReadInt32(thread, contextSwitches);
+        }
+
+        return wakes;
     }
 
     // CPU time of the whole computer since boot, summed over all processors, in the same 100 ns ticks as RawProcess.CpuTicks.
@@ -127,6 +151,31 @@ public sealed class ProcessReader
     }
 
     public static string ReadBrowserPart(string fileName, int processId) => ReadCommandLine(processId) is { } commandLine ? BrowserParts.Parse(fileName, commandLine) : string.Empty;
+
+    // How to start the same program again. The arguments can hold passwords: they only go back to Windows, never into a list or the log.
+    public static StartCommand? ReadStartCommand(int processId)
+    {
+        if (ReadImagePath(processId) is not { } path)
+        {
+            return null;
+        }
+
+        using SafeProcessHandle? process = Open(processId);
+        var appId = new StringBuilder(256);
+        int length = appId.Capacity;
+        return new StartCommand(path, ArgumentsOf(ReadCommandLine(processId) ?? string.Empty, path), process is not null && GetApplicationUserModelId(process, ref length, appId) == 0 ? appId.ToString() : string.Empty);
+    }
+
+    // What follows the program itself in a command line.
+    public static string ArgumentsOf(string commandLine, string path)
+    {
+        commandLine = commandLine.Trim();
+        int end = commandLine.StartsWith('"') ? commandLine.IndexOf('"', 1) + 1
+            // Without quotes a path can have spaces too.
+            : commandLine.StartsWith(path, StringComparison.OrdinalIgnoreCase) ? path.Length
+            : commandLine.IndexOf(' ');
+        return end <= 0 ? string.Empty : commandLine[end..].Trim();
+    }
 
     // Keeps the CPU time of a process readable after it has ended. Null for processes Windows protects.
     public static SafeProcessHandle? Open(int processId)
@@ -233,6 +282,9 @@ public sealed class ProcessReader
 
     [DllImport("kernel32.dll")]
     private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetApplicationUserModelId(SafeProcessHandle process, ref int length, StringBuilder id);
 
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);
