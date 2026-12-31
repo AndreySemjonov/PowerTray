@@ -48,7 +48,7 @@ public sealed class TrayIconManager : IDisposable
         _settingsWindowFactory = settingsWindowFactory;
         _dimmerWindowFactory = dimmerWindowFactory;
         _windowsThemeSettingsWindowFactory = windowsThemeSettingsWindowFactory;
-        _viewModel.OpenSettingsRequested += (_, _) => ShowSettings();
+        _viewModel.OpenSettingsRequested += (_, search) => ShowSettings(search);
         _viewModel.OpenWindowsThemeSettingsRequested += (_, _) => ShowWindowsThemeSettings();
         _viewModel.SmallWindowRequested += (_, _) => ToggleSmallWindow();
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
@@ -164,19 +164,22 @@ public sealed class TrayIconManager : IDisposable
         return window;
     }
 
-    public void ShowSettings()
+    public void ShowSettings(string search = "")
     {
         Application.Current.Dispatcher.Invoke(() =>
         {
-            if (_settingsWindow is { IsVisible: true })
+            if (_settingsWindow is not { IsVisible: true })
             {
-                _settingsWindow.Activate();
-                return;
+                _settingsWindow = _settingsWindowFactory();
+                _settingsWindow.Owner = _dashboardWindow is { IsVisible: true } ? _dashboardWindow : null;
+                _settingsWindow.Show();
             }
 
-            _settingsWindow = _settingsWindowFactory();
-            _settingsWindow.Owner = _dashboardWindow is { IsVisible: true } ? _dashboardWindow : null;
-            _settingsWindow.Show();
+            if (search.Length > 0)
+            {
+                _settingsWindow.Find(search);
+            }
+
             _settingsWindow.Activate();
         });
     }

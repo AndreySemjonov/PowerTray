@@ -148,8 +148,8 @@ public sealed partial class MainViewModel
 
     public IReadOnlyList<AppTestResult> MeasuredApps => _settingsService.Current.AppTestResults.OrderByDescending(result => result.Watts).ToArray();
     public string MeasuredAppsText => MeasuredApps.Count == 0
-        ? "Nothing measured yet. Close a busy app on battery and PowerTray compares the watts by itself, or use Test this app on the page of an app."
-        : "Watts saved without the app, from tests and from busy apps you closed on battery. Click one for its page.";
+        ? "Nothing measured yet. Close a busy app, change the power plan or dim the screen on battery, and PowerTray compares the watts by itself, or use Test this app on the page of an app."
+        : "Watts saved: without an app, from tests and from busy apps you closed on battery, and by what you changed, such as the power plan or the brightness.";
 
     private void OnAppTestChanged()
     {
@@ -215,7 +215,7 @@ public sealed partial class MainViewModel
     {
         AppProcess[] all = _processStatsService.Processes[app].Concat(ScriptsOf(app).SelectMany(script => _processStatsService.Processes[script].Select(process => process with { Script = script }))).OrderByDescending(process => process.CpuPercent).ThenByDescending(process => process.MemoryBytes).ToArray();
         UpdateItems(AppProcesses, all.Take(ShownProcesses));
-        AppProcessesText = app == ProcessUsageInfo.InterruptsName ? "Drivers answering the network, disk, screen or USB. Windows does not say which one."
+        AppProcessesText = app == ProcessUsageInfo.InterruptsName ? DriversText
             : all.Length == 0 ? "Not running now."
             : $"{all.Length} running, {all.Sum(process => process.CpuPercent):N1}% CPU and {AppProcess.FormatMemory(all.Sum(process => process.MemoryBytes))} together{(all.Length > ShownProcesses ? $". The {ShownProcesses} busiest:" : "")}";
         OnPropertyChanged(nameof(AppProcessesText));

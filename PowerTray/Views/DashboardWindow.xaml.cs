@@ -24,8 +24,9 @@ public partial class DashboardWindow : Window
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
-        LiveGraphRow.Height = new GridLength(viewModel.LiveGraphShare, GridUnitType.Star);
-        LiveListRow.Height = new GridLength(1 - viewModel.LiveGraphShare, GridUnitType.Star);
+        Share(LiveGraphRow, LiveListRow, viewModel.LiveGraphShare);
+        Share(AppsGraphRow, AppsListRow, viewModel.AppsGraphShare);
+        Share(HistoryGraphRow, HistoryListRow, viewModel.HistoryGraphShare);
         IsVisibleChanged += (_, _) => UpdateDashboardVisible();
         StateChanged += (_, _) => UpdateDashboardVisible();
         _viewModel.AppTestStarted += ViewModel_AppTestStarted;
@@ -68,6 +69,7 @@ public partial class DashboardWindow : Window
             }
 
             Hide(); // Not possible before the closing is over.
+            _viewModel.CloseSearch();
             _viewModel.ShowLiveCommand.Execute(null); // The next time it opens there.
         });
     }
@@ -77,14 +79,20 @@ public partial class DashboardWindow : Window
         Rect bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
         if (!bounds.IsEmpty)
         {
-            // The bar between them leaves both heights as stars.
-            _viewModel.LiveGraphShare = LiveGraphRow.Height.Value / (LiveGraphRow.Height.Value + LiveListRow.Height.Value);
+            _viewModel.LiveGraphShare = ShareOf(LiveGraphRow, LiveListRow);
+            _viewModel.AppsGraphShare = ShareOf(AppsGraphRow, AppsListRow);
+            _viewModel.HistoryGraphShare = ShareOf(HistoryGraphRow, HistoryListRow);
             _viewModel.RememberDashboard(new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized));
         }
     }
 
+    // The bar between them leaves both heights as stars.
+    private static void Share(RowDefinition graph, RowDefinition list, double share) => (graph.Height, list.Height) = (new GridLength(share, GridUnitType.Star), new GridLength(1 - share, GridUnitType.Star));
+
+    private static double ShareOf(RowDefinition graph, RowDefinition list) => graph.Height.Value / (graph.Height.Value + list.Height.Value);
+
     // A window that stays open for days would lose it in a power cut.
-    private void LiveSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) => Remember();
+    private void Splitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) => Remember();
 
     protected override void OnDeactivated(EventArgs e)
     {
@@ -92,7 +100,49 @@ public partial class DashboardWindow : Window
         CloseIfFocusMovedOutsidePowerTray();
     }
 
-    // Ctrl+1 to 4: the pages. Ctrl+F: the filter of the list.
+    private void SearchButton_Click(object sender, RoutedEventArgs e) => OpenSearch();
+
+    private void OpenSearch()
+    {
+        _ = _viewModel.OpenSearchAsync(SettingsWindow.ReadNames);
+        UpdateLayout(); // A hidden box takes no keys.
+        SearchAllBox.Focus();
+    }
+
+    // The keys work on the list while the box keeps them.
+    private void SearchAllBox_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Down or Key.Up when SearchList.Items.Count > 0:
+                SearchList.SelectedIndex = Math.Clamp(SearchList.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, SearchList.Items.Count - 1);
+                SearchList.ScrollIntoView(SearchList.SelectedItem);
+                break;
+            case Key.Enter:
+                _viewModel.OpenSearchResult();
+                break;
+            case Key.Escape:
+                _viewModel.CloseSearch();
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    private void SearchList_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        // Not the scroll bar.
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is SearchItem)
+        {
+            _viewModel.OpenSearchResult();
+        }
+    }
+
+    private void SearchShade_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => _viewModel.CloseSearch();
+
+    // Ctrl+1 to 4: the pages. Ctrl+F: the filter of the list. Ctrl+K: search everything.
     protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
@@ -111,11 +161,18 @@ public partial class DashboardWindow : Window
         };
         if (page is not null)
         {
+            _viewModel.CloseSearch();
             page.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.K)
+        {
+            OpenSearch();
             e.Handled = true;
         }
         else if (e.Key == Key.F)
         {
+            _viewModel.CloseSearch();
             FocusFilter();
             e.Handled = true;
         }

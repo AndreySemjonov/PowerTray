@@ -173,6 +173,7 @@ public sealed partial class MainViewModel
         SyncItems(Processes, rows.Select(row => row.IsGroup ? row : row with
         {
             IsPaused = _pausedApps.Count > 0 && ProcessesOf(row).Any(process => _pausedApps.IsPaused(process.Id, process.StartFileTime)),
+            BusiestDriver = row.IsHardware ? BusiestDriver : string.Empty,
             Icon = _icons.Find(row.Name),
             IsEfficient = _efficiencyMode.IsOn(row.Name),
             IsRemembered = IsSlowedOnBattery(row.Name),

@@ -5,12 +5,16 @@ namespace PowerTray.ViewModels;
 // How the user left the window: saved when it closes, and there again after a restart.
 public sealed partial class MainViewModel
 {
-    // The part of the Live tab that the graphs have; the list gets the rest.
+    // The part of each tab that the graphs have; the list gets the rest.
     public double LiveGraphShare { get; set; } = 0.5;
+    public double AppsGraphShare { get; set; } = 0.5;
+    public double HistoryGraphShare { get; set; } = 0.5;
 
     private DashboardView CurrentView() => new()
     {
         LiveGraphShare = LiveGraphShare,
+        AppsGraphShare = AppsGraphShare,
+        HistoryGraphShare = HistoryGraphShare,
         LiveCard = _selectedCardKind,
         LiveCardPart = _selectedCardPart,
         IsOverallCpu = _isOverallCpu,
@@ -36,7 +40,9 @@ public sealed partial class MainViewModel
     // Before the window exists, so nothing has to be told. The file can be changed by hand: what does not exist becomes the usual choice.
     private void RestoreView(DashboardView view)
     {
-        LiveGraphShare = Math.Clamp(view.LiveGraphShare, 0.1, 0.9);
+        LiveGraphShare = Share(view.LiveGraphShare);
+        AppsGraphShare = Share(view.AppsGraphShare);
+        HistoryGraphShare = Share(view.HistoryGraphShare);
         (_selectedCardKind, _selectedCardPart) = (view.LiveCard ?? CpuCard, view.LiveCardPart ?? string.Empty);
         _isOverallCpu = view.IsOverallCpu;
         _livePeriodIndex = Within(view.LivePeriod, LivePeriods.Length);
@@ -57,6 +63,7 @@ public sealed partial class MainViewModel
         _historyList = Within(view.HistoryList, 4);
         _systemView = Known(view.System, SystemView.Startup);
 
+        static double Share(double value) => Math.Clamp(value, 0.1, 0.9);
         static int Within(int value, int count) => value >= 0 && value < count ? value : 0;
         static T Known<T>(T value, T usual) where T : struct, Enum => Enum.IsDefined(value) ? value : usual;
     }

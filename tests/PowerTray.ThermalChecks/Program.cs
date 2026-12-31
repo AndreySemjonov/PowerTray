@@ -639,8 +639,62 @@ Expect($"last until: then the largest apps, never Windows ({Plan(5, 10)?.Text})"
 Expect($"last until: says so when nothing is enough ({Plan(20, 10)?.Text})", Plan(20, 10)!.Text.Contains("Even then only until") && BatteryPlan.Create(minute0, minute0.AddHours(9), 60, 40, 10, null, 0, new Dictionary<string, AppCost>())!.Text.Contains("Nothing large"));
 Expect("last until: unknown watts or a past time give no answer", Plan(3, 0) is null && Plan(-1, 10) is null && Plan(1, 10, null) is { IsEnough: true });
 
-// Heat, also from a helper service of before 0.23.0.
-Expect("heat: slowed down by heat, over the pipe and back", CpuTemperature.Parse(CpuTemperature.Format(99, true)) == (99, true) && CpuTemperature.Parse(CpuTemperature.Format(61, false)) == (61, false) && CpuTemperature.Parse("61") == (61, null) && CpuTemperature.Parse("") is null && CpuTemperature.Parse("none") is null);
+// Heat, also from helper services of before 0.23.0 and 0.28.0.
+Expect("heat: slowed down by heat, over the pipe and back", CpuTemperature.Parse(CpuTemperature.Format(99, true, CpuBrake.Power)) == (99, true, CpuBrake.Power) && CpuTemperature.Parse(CpuTemperature.Format(61, false, CpuBrake.None)) == (61, false, CpuBrake.None)
+    && CpuTemperature.Parse("61 slowed") == (61, true, null) && CpuTemperature.Parse("61") == (61, null, null) && CpuTemperature.Parse("") is null && CpuTemperature.Parse("none") is null);
+Expect("CPU limit: the live bits count, not the log bits", CpuTemperature.FindBrake(1 << 10, 0) == CpuBrake.Power && CpuTemperature.FindBrake(0, 1 << 11) == CpuBrake.Power && CpuTemperature.FindBrake(1 << 11 | 1 << 3 | 1 << 1, 0xFFFFUL << 16) == CpuBrake.None);
+Expect("CPU limit: a signal from outside only without heat", CpuTemperature.FindBrake(1 << 2, 0) == CpuBrake.Signal && CpuTemperature.FindBrake(0, 1) == CpuBrake.Signal && CpuTemperature.FindBrake(1 << 2 | 1, 1) == CpuBrake.None);
+string Limit(double? cpu, bool? heat = false, CpuBrake? brake = CpuBrake.None, double? limit = 100, bool plan = false, int full = 0) => CpuLimits.Describe(cpu, Enumerable.Range(0, 16).Select(i => i < full ? 100d : 5).ToArray(), heat, brake, 27.4, limit, plan);
+Expect("CPU limit: the hardest one is told", Limit(100, heat: true, brake: CpuBrake.Power) == "Heat" && Limit(100, brake: CpuBrake.Power, plan: true) == "The power limit, at 27 W" && Limit(100, brake: CpuBrake.Signal).Contains("charger")
+    && Limit(100, limit: 80, plan: true).Contains("80%") && Limit(100, plan: true).Contains("plan"));
+Expect("CPU limit: with little to do nothing holds it back, and an old helper does not know", Limit(20, brake: CpuBrake.Power).StartsWith("Nothing") && Limit(20, full: 2).Contains("only 2 of 16") && Limit(100) == "Nothing" && Limit(100, brake: null) == "Unknown" && Limit(null) == "");
+
+// Search everything.
+SearchItem Found(string name, string kind, string detail = "") => new(name, kind, detail, () => { });
+SearchItem[] searchItems = [Found("Print Spooler", "Service", "Running, Spooler"), Found("Fingerprint", "App"), Found("Print", "App"), Found("Printing", "Startup", "On"), Found("Memory column", "Setting", "What to show"), .. Enumerable.Range(0, 20).Select(i => Found($"Helper {i}", "Service", "print"))];
+Expect("search: the best name first, a few of each kind", SearchItem.Find(searchItems, "print").Select(item => item.Name).Take(4).SequenceEqual(["Print", "Print Spooler", "Printing", "Fingerprint"]) && SearchItem.Find(searchItems, "print").Count(item => item.Kind == "Service") == 6);
+Expect("search: all words, in any order, also in the details", SearchItem.Find(searchItems, " show  memory").Single().Name == "Memory column" && SearchItem.Find(searchItems, "print memory").Count == 0 && SearchItem.Find(searchItems, " ").Count == 0);
+
+// The drivers behind the interrupts. Addresses of the kernel are negative as numbers with a sign.
+const long kernelStart = unchecked((long)0xFFFFF80000000000);
+(long, string)[] loadedDrivers = [(kernelStart + 0x9000, @"C:\d\net.sys"), (kernelStart, @"C:\d\kernel.exe"), (kernelStart + 0x5000, @"C:\d\disk.sys")];
+IReadOnlyList<DriverUse> driverUse = DriverMeter.Summarize(new Dictionary<long, long> { [kernelStart + 0x9001] = 30, [kernelStart + 0x9FFF] = 10, [kernelStart + 0x8FFF] = 5, [42] = 1 }, loadedDrivers, 1000);
+Expect("drivers: the time goes to the driver whose code was called", driverUse.Select(driver => (driver.File, Math.Round(driver.Percent, 3))).SequenceEqual([(@"C:\d\net.sys", 4d), (@"C:\d\disk.sys", 0.5), ("", 0.1)]));
+Expect("drivers: over the pipe and back", DriverMeter.Parse(DriverMeter.Format(driverUse)).SequenceEqual(driverUse) && DriverMeter.Parse("rubbish\nx|y\n").Count == 0);
+Expect("drivers: names", DriverMeter.Describe("") == "An unknown driver" && DriverMeter.Describe(@"C:\none\some.sys") == "some.sys" && DriverMeter.Describe(Path.Combine(Environment.SystemDirectory, "ntoskrnl.exe")) == "Windows itself"
+    && DriverMeter.Describe(Path.Combine(Environment.SystemDirectory, @"drivers\ndis.sys")).EndsWith("(ndis.sys)"));
+CheckDrivers();
+
+// Did it help? 10 W and 5% CPU; from the change on what the test says.
+ChangeResult? HelpOf(Func<int, PcState> stateAt, Func<int, double> wattsAt, Func<int, double> cpuAt, out ChangeWatch watch, int seconds = 900)
+{
+    watch = new ChangeWatch();
+    ChangeResult? result = null;
+    var slices = new List<UsageSlice>();
+    for (int at = 0; at < seconds; at += 5)
+    {
+        DateTimeOffset now = minute0.AddSeconds(at);
+        slices.Add(new UsageSlice(now.AddSeconds(-5), 5, true, cpuAt(at), 0, wattsAt(at) * 5 / 3600, new Dictionary<string, double> { ["Work"] = cpuAt(at) * 5 }, Brightness: 50));
+        result ??= watch.Observe(now, stateAt(at), from => slices.Where(slice => slice.Start >= from.AddSeconds(-5)).ToArray());
+    }
+
+    return result;
+}
+
+var nothingSlowed = new HashSet<string>();
+var usualState = new PcState(WindowsPowerMode.Balanced, 80, 0, false, nothingSlowed);
+PcState saverState = usualState with { Plan = WindowsPowerMode.BestPowerEfficiency };
+ChangeResult? planChange = HelpOf(at => at < 300 ? usualState : saverState, at => at < 300 ? 10 : 7, _ => 5, out _);
+Expect($"did it help: the watts before and after ({planChange?.Text})", planChange is { IsScreenOnly: false, Watts: > 2.9 and < 3.1 } && planChange.Name == "Power efficiency plan" && planChange.Text.Contains("W less"));
+Expect("did it help: more watts count below zero", HelpOf(at => at < 300 ? usualState : usualState with { Brightness = 100 }, at => at < 300 ? 10 : 12, _ => 5, out _) is { IsScreenOnly: true, Watts: < -1.9, Name: "Screen brighter" });
+Expect("did it help: no answer while the PC does other work", HelpOf(at => at < 300 ? usualState : saverState, at => at < 300 ? 10 : 7, at => at < 300 ? 5 : 12, out ChangeWatch busyWatch) is null && busyWatch.Describe(minute0.AddSeconds(900)).Contains("more to do"));
+Expect("did it help: a change that is taken back is none", HelpOf(at => at is >= 300 and < 330 ? saverState : usualState, _ => 10, _ => 5, out ChangeWatch backWatch) is null && backWatch.Describe(minute0.AddSeconds(900)) == "");
+Expect("did it help: it says how long it takes", HelpOf(at => at < 300 ? usualState : saverState, _ => 10, _ => 5, out ChangeWatch waitingWatch, seconds: 400) is null && waitingWatch.Describe(minute0.AddSeconds(400)).Contains("comparing"));
+Expect("did it help: changes close together count as one", HelpOf(at => at < 300 ? usualState : at < 320 ? saverState : saverState with { Dimmer = 40 }, at => at < 300 ? 10 : 6, _ => 5, out _) is { Name: "Power efficiency plan and Dimmer stronger", Watts: > 3.9 });
+Expect("did it help: Save battery stands for all it changes, and an app that ended is no change", ChangeWatch.Name(usualState, saverState with { IsSaving = true, Brightness = 50 }) == "Save battery on"
+    && ChangeWatch.Name(usualState, usualState with { Slowed = new HashSet<string> { "Work" } }) == "Work slowed" && ChangeWatch.Name(usualState with { Slowed = new HashSet<string> { "Work" } }, usualState) == "");
+Expect("did it help: shown with its sign", new AppTestResult("x", DateTime.Today, "", -1.2) { IsChange = true } is { } changed && changed.WattsText == $"{1.2:N1} W more" && changed.WhenText.StartsWith("Changed"));
+
 Expect("heat: bit 0 of the package status, not the log bit beside it", CpuTemperature.IsSlowedByHeat(0x88000003) && !CpuTemperature.IsSlowedByHeat(0x88000002));
 
 // Past alerts: kept over a restart, newest first, not without end.
@@ -1228,6 +1282,20 @@ static extern int EventWrite(ulong provider, byte[] descriptor, int count, byte[
 
 [System.Runtime.InteropServices.DllImport("kernel32.dll")]
 static extern IntPtr LocalFree(IntPtr memory);
+
+// Needs an administrator, so it runs for real on the build server.
+void CheckDrivers()
+{
+    if (!new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+    {
+        Console.WriteLine("SKIP drivers behind the interrupts: only administrators may listen");
+        return;
+    }
+
+    IReadOnlyList<DriverUse> drivers = DriverMeter.Listen();
+    Expect($"drivers: Windows names them ({string.Join(", ", drivers.Take(3).Select(driver => $"{Path.GetFileName(driver.File)} {driver.Percent:N2}%"))})",
+        drivers.Any(driver => File.Exists(driver.File)) && drivers.Sum(driver => driver.Percent) is > 0 and < 100);
+}
 
 // Windows lets only administrators listen to its network events, so elsewhere the same kind of events comes from here.
 async Task CheckNetworkMeterAsync()

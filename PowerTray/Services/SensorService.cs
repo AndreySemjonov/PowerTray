@@ -74,6 +74,7 @@ public sealed class SensorService
             CpuUsagePercent = readings.CpuUsagePercent ?? primaryReadings.CpuUsagePercent,
             CpuTemperatureCelsius = readings.CpuTemperatureCelsius,
             IsCpuSlowedByHeat = readings.IsCpuSlowedByHeat,
+            CpuBrake = readings.CpuBrake,
             CpuPackagePowerWatts = readings.CpuPackagePowerWatts,
             GpuUsagePercent = readings.GpuUsagePercent,
             BatteryPowerWatts = readings.BatteryPowerWatts,

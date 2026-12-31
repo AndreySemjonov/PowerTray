@@ -8,6 +8,7 @@ public sealed class SensorReadings
     public double? CpuTemperatureCelsius { get; init; }
     // Null when the source does not tell.
     public bool? IsCpuSlowedByHeat { get; init; }
+    public Services.CpuBrake? CpuBrake { get; init; }
     public double? CpuPackagePowerWatts { get; init; }
     public double? GpuUsagePercent { get; init; }
     public double? BatteryPowerWatts { get; init; }

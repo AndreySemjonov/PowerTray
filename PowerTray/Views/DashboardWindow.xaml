@@ -309,6 +309,32 @@
                 </Setter>
             </Style>
             <!-- Names and values in one row below a large graph. -->
+            <!-- The bar between the graphs and the list below them. -->
+            <Style x:Key="SplitterStyle" TargetType="GridSplitter">
+                <Setter Property="Height" Value="8" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Bottom" />
+                <Setter Property="ResizeDirection" Value="Rows" />
+                <Setter Property="ResizeBehavior" Value="CurrentAndNext" />
+                <Setter Property="ToolTip" Value="Drag to give the graphs or the list more room" />
+                <Setter Property="AutomationProperties.Name" Value="Height of the graphs" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                    <ControlTemplate TargetType="GridSplitter">
+                        <Border Background="Transparent">
+                            <Rectangle x:Name="Grip" Width="44" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource MutedTextBrush}" Opacity="0.45" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Grip" Property="Fill" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="Grip" Property="Opacity" Value="1" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                
+                    </Setter.Value>
+                </Setter>
+            </Style>
             <Style x:Key="FactsStyle" TargetType="ItemsControl">
                 <Setter Property="MinHeight" Value="34" />
                 <Setter Property="Focusable" Value="False" />
@@ -512,6 +538,7 @@
                     </Button>
                     <Button DockPanel.Dock="Right" Content="&#xE921;" Style="{StaticResource TopIconStyle}" FontSize="11" Click="MinimizeButton_Click" ToolTip="Minimize" AutomationProperties.Name="Minimize" Visibility="{Binding IsDashboardInTaskbar, Converter={StaticResource Vis}}" />
                     <Button DockPanel.Dock="Right" Content="&#xE713;" Command="{Binding OpenSettingsCommand}" Style="{StaticResource TopIconStyle}" ToolTip="Settings" AutomationProperties.Name="Settings" />
+                    <Button DockPanel.Dock="Right" Content="&#xE721;" Click="SearchButton_Click" Style="{StaticResource TopIconStyle}" ToolTip="Search apps, services, startup items and settings (Ctrl+K)" AutomationProperties.Name="Search" />
                     <Button DockPanel.Dock="Right" Content="&#xE701;" Command="{Binding OpenWindowsThemeSettingsCommand}" ToolTip="Wi-Fi profiles" AutomationProperties.Name="Wi-Fi profiles" Visibility="{Binding ShowWifiProfilesButton, Converter={StaticResource Vis}}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
@@ -931,9 +958,9 @@
                     </Border>
                 </DockPanel>
 
-                <GridSplitter Height="8" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" ResizeDirection="Rows" ResizeBehavior="CurrentAndNext" DragCompleted="LiveSplitter_DragCompleted" ToolTip="Drag to give the graphs or the list more room" AutomationProperties.Name="Room for the graphs and the list">
+                <GridSplitter DragCompleted="Splitter_DragCompleted">
                     <GridSplitter.Style>
-                        <Style TargetType="GridSplitter">
+                        <Style TargetType="GridSplitter" BasedOn="{StaticResource SplitterStyle}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding ShowTopDrain}" Value="False">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -944,19 +971,6 @@
                             </Style.Triggers>
                         </Style>
                     </GridSplitter.Style>
-                    <GridSplitter.Template>
-                        <ControlTemplate TargetType="GridSplitter">
-                            <Border Background="Transparent">
-                                <Rectangle x:Name="Grip" Width="44" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource MutedTextBrush}" Opacity="0.45" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Grip" Property="Fill" Value="{DynamicResource AccentBrush}" />
-                                    <Setter TargetName="Grip" Property="Opacity" Value="1" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </GridSplitter.Template>
                 </GridSplitter>
 
                 <Border Padding="10,8,6,6" Visibility="{Binding ShowTopDrain, Converter={StaticResource Vis}}">
@@ -1406,8 +1420,8 @@
                 </Grid.Style>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="11*" MinHeight="220" />
-                    <RowDefinition Height="10*" />
+                    <RowDefinition x:Name="HistoryGraphRow" MinHeight="220" />
+                    <RowDefinition x:Name="HistoryListRow" MinHeight="140" />
                 </Grid.RowDefinitions>
 
                 <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="12,8" Margin="0,0,0,8">
@@ -1516,6 +1530,8 @@
                         </DockPanel>
                     </Border>
                 </DockPanel>
+
+                <GridSplitter Grid.Row="1" Style="{StaticResource SplitterStyle}" DragCompleted="Splitter_DragCompleted" Visibility="{Binding IsHistoryRange, Converter={StaticResource Vis}}" />
 
                 <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="12,10,6,6" Visibility="{Binding IsHistoryRange, Converter={StaticResource Vis}}">
                     <Grid>
@@ -1626,8 +1642,8 @@
             <!-- Apps -->
             <Grid Grid.Row="2" Margin="10,8,10,8" Visibility="{Binding IsUsageDetailsVisible, Converter={StaticResource Vis}}">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="11*" MinHeight="290" />
-                    <RowDefinition Height="11*" />
+                    <RowDefinition x:Name="AppsGraphRow" MinHeight="290" />
+                    <RowDefinition x:Name="AppsListRow" MinHeight="140" />
                 </Grid.RowDefinitions>
 
                 <DockPanel>
@@ -1649,6 +1665,8 @@
                     </Border>
                 </DockPanel>
 
+                <GridSplitter Style="{StaticResource SplitterStyle}" DragCompleted="Splitter_DragCompleted" />
+
                 <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="12,10,6,6">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -1662,7 +1680,7 @@
                                 <ListBoxItem Content="What to do" ToolTip="Up to five changes that would save the most battery, going by the last 7 days" />
                                 <ListBoxItem Content="Windows data" ToolTip="Battery use of the last 24 hours as Windows recorded it. It counts differently, so the numbers differ from the other list." />
                                 <ListBoxItem Content="Live score" ToolTip="Processes and services ranked by CPU, GPU and battery watts since you last unplugged" />
-                                <ListBoxItem Content="Measured" ToolTip="What apps really cost, from tests and from busy apps you closed on battery" />
+                                <ListBoxItem Content="Measured" ToolTip="What apps really cost and what your changes saved, measured on battery" />
                             </ListBox>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsUsageListVisible, Converter={StaticResource Vis}}">
                             <CheckBox Content="On battery" IsChecked="{Binding UsageOnBatteryOnly}" FontSize="11" Margin="0,0,14,0" VerticalAlignment="Center" Visibility="{Binding IsAppsView, Converter={StaticResource Vis}}" ToolTip="Rank apps by estimated battery use, counting only time without the charger" />
@@ -1804,7 +1822,16 @@
                                 <ItemsControl ItemsSource="{Binding MeasuredApps}" Visibility="{Binding IsMeasuredView, Converter={StaticResource Vis}}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Button Command="{Binding DataContext.ShowAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding App}" AutomationProperties.Name="{Binding App}" ToolTip="{Binding Text}" Cursor="Hand">
+                                            <Button ToolTipService.ShowOnDisabled="True" Command="{Binding DataContext.ShowAppCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding App}" AutomationProperties.Name="{Binding App}" ToolTip="{Binding Text}" Cursor="Hand">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsChange}" Value="True">
+                                                                <Setter Property="IsEnabled" Value="False" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
                                                 <Button.Template>
                                                     <ControlTemplate TargetType="Button">
                                                         <DockPanel Background="Transparent" Height="40">
@@ -1859,6 +1886,53 @@
                             </Grid>
                         </ScrollViewer>
                     </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Search everything: above every page -->
+            <Grid Grid.Row="1" Grid.RowSpan="2" Visibility="{Binding IsSearchOpen, Converter={StaticResource Vis}}">
+                <Rectangle Fill="{DynamicResource WindowBg}" Opacity="0.6" MouseLeftButtonDown="SearchShade_MouseLeftButtonDown" />
+                <Border Style="{StaticResource CardStyle}" Background="{DynamicResource WindowBg}" Width="560" MaxHeight="480" Margin="0,12,0,12" Padding="10" HorizontalAlignment="Center" VerticalAlignment="Top">
+                    <DockPanel>
+                        <TextBox x:Name="SearchAllBox" DockPanel.Dock="Top" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" PreviewKeyDown="SearchAllBox_PreviewKeyDown" Height="34" MinHeight="34" Padding="8,3" FontSize="13" VerticalContentAlignment="Center" AutomationProperties.Name="Search apps, services, startup items and settings" />
+                        <TextBlock DockPanel.Dock="Top" Text="{Binding SearchNote}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="2,8,0,2" />
+                        <ListBox x:Name="SearchList" ItemsSource="{Binding SearchResults}" SelectedItem="{Binding SelectedSearchResult}" MouseLeftButtonUp="SearchList_MouseLeftButtonUp" Margin="0,6,0,0" Padding="0" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Found">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+                                    <Setter Property="Focusable" Value="False" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="Row" Height="40" CornerRadius="4" Padding="8,0" Background="Transparent">
+                                                    <ContentPresenter VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource HighlightBg}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource SelectionBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Kind}" Foreground="{DynamicResource AccentBrush}" FontSize="11" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
                 </Border>
             </Grid>
         </Grid>

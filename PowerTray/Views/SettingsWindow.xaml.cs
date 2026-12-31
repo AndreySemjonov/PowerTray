@@ -7,9 +7,13 @@ namespace PowerTray.Views;
 
 public partial class SettingsWindow : Window
 {
-    public SettingsWindow(SettingsViewModel viewModel)
+    private static IReadOnlyList<(string Name, string Place)>? _names;
+
+    // Only to read the names in it.
+    private SettingsWindow() => InitializeComponent();
+
+    public SettingsWindow(SettingsViewModel viewModel) : this()
     {
-        InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height;
         DataContext = viewModel;
         viewModel.Saved += (_, _) => Close();
@@ -27,6 +31,49 @@ public partial class SettingsWindow : Window
 
     private void GuideButton_Click(object sender, RoutedEventArgs e) => GuideRequested?.Invoke(this, EventArgs.Empty);
 
+    public void Find(string text) => SearchBox.Text = text;
+
+    // The settings and where they are, for the search in the main window.
+    public static IReadOnlyList<(string Name, string Place)> ReadNames()
+    {
+        if (_names is null)
+        {
+            var window = new SettingsWindow();
+            _names = window.Tabs.Items.Cast<TabItem>().SelectMany(window.NamesOn).ToArray();
+            window.Close();
+        }
+
+        return _names;
+    }
+
+    private static UIElementCollection LinesOf(TabItem tab) => ((StackPanel)((ScrollViewer)tab.Content).Content).Children;
+
+    private IEnumerable<(string, string)> NamesOn(TabItem tab)
+    {
+        string group = string.Empty;
+        foreach (FrameworkElement line in LinesOf(tab))
+        {
+            string name = NameOf(line);
+            if (line is TextBlock { Style: { } style })
+            {
+                group = style == Resources["GroupTitle"] ? $", {name}" : group;
+            }
+            else if (name.Length > 0)
+            {
+                yield return (name, $"{tab.Header}{group}");
+            }
+        }
+    }
+
+    // The words beside or on the control.
+    private static string NameOf(DependencyObject element) => element switch
+    {
+        TextBlock block => block.Text,
+        System.Windows.Controls.CheckBox { Content: string text } => text,
+        System.Windows.Controls.Panel => LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>().Select(NameOf).FirstOrDefault(name => name.Length > 1) ?? string.Empty, // Not the "-" between two boxes.
+        _ => string.Empty
+    };
+
     // Leaves only the lines with these words, on all tabs. A match in the title of a group shows the whole group.
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -35,7 +82,7 @@ public partial class SettingsWindow : Window
         {
             TextBlock? title = null;
             bool isTitleMatch = false, isAnyShown = false;
-            foreach (FrameworkElement line in ((StackPanel)((ScrollViewer)tab.Content).Content).Children)
+            foreach (FrameworkElement line in LinesOf(tab))
             {
                 bool isMatch = text.Length == 0 || Contains(line, text);
                 if (line is TextBlock block && block.Style == Resources["GroupTitle"])

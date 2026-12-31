@@ -15,6 +15,7 @@ public sealed record SensorSample
     public IReadOnlyList<double> CorePercents { get; init; } = [];
     public double? CpuTemperatureCelsius { get; init; }
     public bool? IsCpuSlowedByHeat { get; init; }
+    public Services.CpuBrake? CpuBrake { get; init; }
     public double? CpuPackagePowerWatts { get; init; }
     public double? BatteryPowerWatts { get; init; }
     // Only in the history of the battery.

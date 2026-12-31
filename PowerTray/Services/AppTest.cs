@@ -129,6 +129,10 @@ public sealed class AppTest(string app, DateTimeOffset start)
         return new AppTestPart(blocks.Sum(block => block.WattSeconds) / seconds, error, otherCpu / seconds, brightness / seconds);
     }
 
+    // The watts saved, and how much of that can be chance.
+    public static (double Saved, double Error) Difference(AppTestPart before, AppTestPart after) =>
+        (before.Watts - after.Watts, Math.Max(SmallestError, 2 * Math.Sqrt(before.Error * before.Error + after.Error * after.Error)));
+
     // The watts are 0 without a clear difference, and null when the two parts cannot be compared.
     public static (string Text, double? Watts) Compare(string app, AppTestPart before, AppTestPart after, double maxOtherCpuChange)
     {
@@ -143,8 +147,7 @@ public sealed class AppTest(string app, DateTimeOffset start)
             return ("No reliable result: the screen brightness changed. Try again.", null);
         }
 
-        double saved = before.Watts - after.Watts;
-        double error = Math.Max(SmallestError, 2 * Math.Sqrt(before.Error * before.Error + after.Error * after.Error));
+        (double saved, double error) = Difference(before, after);
         string numbers = $"{before.Watts:N1} W with it, {after.Watts:N1} W without (± {error:N1} W)";
         return saved <= error ? ($"{app} makes no clear difference: {numbers}.", 0) : ($"Without {app}: {saved:N1} W less. {numbers}.", saved);
     }

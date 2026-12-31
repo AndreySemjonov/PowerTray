@@ -11,6 +11,7 @@ public sealed partial class MainViewModel
 {
     // A little more than the graph shows: the newest reading waits outside.
     private static readonly TimeSpan GraphMargin = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan LimitWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan[] LivePeriods = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10)];
     private readonly CpuCores _cpuCores = new();
     private readonly DiskAndNetwork _diskAndNetwork = new();
@@ -324,6 +325,7 @@ public sealed partial class MainViewModel
             case CpuCard:
                 yield return new("Speed", _cpuCores.Gigahertz is { } speed ? $"{speed:N1} GHz" : "");
                 yield return new("Power", CpuPackagePowerWatts is { } watts ? $"{watts:N1} W" : "");
+                yield return new("Held back by", DescribeCpuLimit());
                 yield return new("Processes", $"{_processStatsService.Usage.Count(process => process.Started != default):N0}");
                 yield return new("Threads", $"{_processStatsService.ThreadCount:N0}");
                 yield return new("Up time", AppUsageRow.FormatUpTime(TimeSpan.FromMilliseconds(Environment.TickCount64)));
@@ -351,8 +353,17 @@ public sealed partial class MainViewModel
             case WattsCard:
                 yield return new("Health", Battery.BatteryHealth.HealthPercent is { } health ? $"{health:N0}%" : "");
                 yield return new("Charge cycles", Battery.BatteryHealth.CycleCount is { } cycles ? $"{cycles:N0}" : "");
+                yield return new("Last change", Battery.IsPluggedIn ? "" : _changeWatch.Describe(DateTimeOffset.Now));
                 break;
         }
+    }
+
+    // The limits come and go within a second, so any of the last readings counts.
+    private string DescribeCpuLimit()
+    {
+        SensorSample[] last = _samples.Where(sample => DateTimeOffset.Now - sample.Timestamp < LimitWindow).ToArray();
+        return last.Length == 0 ? string.Empty : CpuLimits.Describe(last.Average(sample => sample.CpuUsagePercent), last[^1].CorePercents, last.Any(sample => sample.IsCpuSlowedByHeat == true),
+            last.Max(sample => sample.CpuBrake), CpuPackagePowerWatts, _cpuCores.LimitPercent, CurrentWindowsPowerMode == WindowsPowerMode.BestPowerEfficiency);
     }
 
     // The CPU work of the last 10 minutes, which is what warms the CPU.

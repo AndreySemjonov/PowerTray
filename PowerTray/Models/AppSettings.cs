@@ -146,6 +146,8 @@ public sealed record WindowPlace(double Left, double Top, double Width, double H
 public sealed record DashboardView
 {
     public double LiveGraphShare { get; init; } = 0.5;
+    public double AppsGraphShare { get; init; } = 0.5;
+    public double HistoryGraphShare { get; init; } = 0.5;
     public string? LiveCard { get; init; }
     public string? LiveCardPart { get; init; }
     public bool IsOverallCpu { get; init; }
@@ -172,10 +174,12 @@ public sealed record DashboardView
 // Watts: what the PC used less without the app, 0 without a clear difference, null in results from before 0.14. ByItself: from closing the app, not from a test.
 public sealed record AppTestResult(string App, DateTime Date, string Text, double? Watts = null, bool ByItself = false)
 {
+    // Not an app but something the user changed, such as the power plan: the watts can be below 0 then.
+    public bool IsChange { get; init; }
     [JsonIgnore]
-    public string WhenText => $"{(ByItself ? "Measured when it closed on" : "Tested on")} {Date:d MMM}";
+    public string WhenText => IsChange ? $"Changed on {Date:d MMM}" : $"{(ByItself ? "Measured when it closed on" : "Tested on")} {Date:d MMM}";
     [JsonIgnore]
-    public string WattsText => Watts is null ? "" : Watts > 0 ? $"{Watts:N1} W" : "none";
+    public string WattsText => Watts is null ? "" : Watts > 0 ? $"{Watts:N1} W" : Watts < 0 ? $"{-Watts:N1} W more" : "none";
 }
 
 // What the user set for one app. No processors: all of them. No plan: the app does not change it. Budget: watt-hours of the battery per day, 0 = none.

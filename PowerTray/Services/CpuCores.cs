@@ -9,6 +9,7 @@ public sealed class CpuCores
     private const int RelationProcessorCore = 0;
     private (long Busy, long Total)[] _previous = [];
     private PerformanceCounter? _speed;
+    private PerformanceCounter? _limit;
     private bool _hasSpeed = true;
 
     // Empty when all are alike.
@@ -16,6 +17,9 @@ public sealed class CpuCores
 
     // The speed of the busy ones, in GHz. Null until Windows tells.
     public double? Gigahertz { get; private set; }
+
+    // How fast Windows and the BIOS let it run, 100 = no limit.
+    public double? LimitPercent { get; private set; }
 
     // Empty until there are two readings.
     public IReadOnlyList<double> Read()
@@ -43,6 +47,8 @@ public sealed class CpuCores
         {
             _speed ??= new PerformanceCounter("Processor Information", "Actual Frequency", "_Total", readOnly: true);
             Gigahertz = _speed.NextValue() is > 0 and var megahertz ? megahertz / 1000 : null;
+            _limit ??= new PerformanceCounter("Processor Information", "% Performance Limit", "_Total", readOnly: true);
+            LimitPercent = _limit.NextValue();
         }
         catch (Exception ex) // Older Windows, or broken counters.
         {

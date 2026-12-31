@@ -176,7 +176,11 @@ public sealed partial class MainViewModel
     {
         if (processes.Length == 0)
         {
-            yield return new("State", row.IsHardware ? "Drivers answering the network, disk, screen or USB" : "ended");
+            foreach (LiveFact fact in row.IsHardware ? DescribeDrivers() : [new("State", "ended")])
+            {
+                yield return fact;
+            }
+
             yield break;
         }
 

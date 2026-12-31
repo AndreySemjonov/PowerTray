@@ -111,7 +111,7 @@ public sealed partial class MainViewModel : ObservableObject
         ChargeToFullOnceCommand = new RelayCommand(async () => await ChargeToFullOnceAsync());
         ApplyWindowsPowerModeCommand = new RelayCommand(async parameter => await ApplyWindowsPowerModeAsync(parameter));
         ApplyDellThermalProfileCommand = new RelayCommand(async parameter => await ApplyDellThermalProfileAsync(parameter));
-        OpenSettingsCommand = new RelayCommand(() => OpenSettingsRequested?.Invoke(this, EventArgs.Empty));
+        OpenSettingsCommand = new RelayCommand(() => OpenSettingsRequested?.Invoke(this, string.Empty));
         OpenWindowsThemeSettingsCommand = new RelayCommand(() => OpenWindowsThemeSettingsRequested?.Invoke(this, EventArgs.Empty));
         ToggleWindowsThemeCommand = new RelayCommand(async () => await ToggleWindowsThemeAsync());
         ToggleBackgroundRecordingCommand = new RelayCommand(ToggleBackgroundRecording);
@@ -130,7 +130,8 @@ public sealed partial class MainViewModel : ObservableObject
         ConfigureTimer();
     }
 
-    public event EventHandler? OpenSettingsRequested;
+    // With what to look for in them, or nothing.
+    public event EventHandler<string>? OpenSettingsRequested;
     public event EventHandler? OpenWindowsThemeSettingsRequested;
 
     public bool IsLivePageVisible => _page == DashboardPage.Live;
@@ -1213,6 +1214,7 @@ public sealed partial class MainViewModel : ObservableObject
                     CorePercents = snapshot.Cores,
                     CpuTemperatureCelsius = sensors.CpuTemperatureCelsius,
                     IsCpuSlowedByHeat = sensors.IsCpuSlowedByHeat,
+                    CpuBrake = sensors.CpuBrake,
                     CpuPackagePowerWatts = sensors.CpuPackagePowerWatts,
                     BatteryPowerWatts = Battery.ChargeRateWatts,
                     IsPluggedIn = battery.IsPluggedIn,
@@ -1237,6 +1239,8 @@ public sealed partial class MainViewModel : ObservableObject
                     CheckBatteryChange(snapshot.Timestamp);
                     _ = CheckAppVersionsAsync(snapshot.Timestamp);
                     ObserveAppTest(battery.IsPluggedIn, snapshot.Timestamp);
+                    ObserveChanges(battery.IsPluggedIn, snapshot.Timestamp);
+                    _ = AskDriversAsync(snapshot.Timestamp);
                     ObserveLesson(battery.IsPluggedIn, snapshot.Timestamp);
                     _ = CheckForUpdateAsync(snapshot.Timestamp);
                 }

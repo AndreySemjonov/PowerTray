@@ -21,7 +21,7 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
 
     public SensorReadings Read()
     {
-        (double Degrees, bool? IsSlowed)? heat = ReadTemperature();
+        (double Degrees, bool? IsSlowed, CpuBrake? Brake)? heat = ReadTemperature();
         double? temperature = heat?.Degrees;
         return new SensorReadings
         {
@@ -30,6 +30,7 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
             CpuUsagePercent = ReadCpuUsage(),
             CpuTemperatureCelsius = temperature,
             IsCpuSlowedByHeat = heat?.IsSlowed,
+            CpuBrake = heat?.Brake,
             CpuPackagePowerWatts = ReadPackageWatts()
         };
     }
@@ -50,7 +51,7 @@ public sealed class BuiltInSensorProvider : ISensorProvider, IDisposable
     public static double? Watts(long picowattHours, long milliseconds) =>
         picowattHours > 0 && milliseconds > 0 ? picowattHours / 1e12 * 3_600_000 / milliseconds : null;
 
-    private (double Degrees, bool? IsSlowed)? ReadTemperature()
+    private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? ReadTemperature()
     {
         if (DateTimeOffset.Now < _nextTemperatureTry)
         {

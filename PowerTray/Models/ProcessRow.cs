@@ -52,10 +52,13 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
     // Of a browser: what this process is for.
     public string Part { get; init; } = string.Empty;
 
+    // Of the hardware: the driver that works the most, empty until somebody asked.
+    public string BusiestDriver { get; init; } = string.Empty;
+
     public bool IsHardware => Name == ProcessUsageInfo.InterruptsName;
     // Windows needs its own parts.
     public bool CanEnd => Count > 0 && !IsGroup && !ProcessUsageInfo.IsSystemName(Name);
-    public string CountText => IsProcess ? $"{(Part.Length > 0 ? $"{Part}, " : "")}PID {ProcessId}" : IsGroup || Count > 1 ? $"({Count})" : Count == 0 && !IsHardware ? "ended" : string.Empty;
+    public string CountText => IsProcess ? $"{(Part.Length > 0 ? $"{Part}, " : "")}PID {ProcessId}" : IsGroup || Count > 1 ? $"({Count})" : IsHardware ? (BusiestDriver.Length > 0 ? $"mostly {BusiestDriver}" : string.Empty) : Count == 0 ? "ended" : string.Empty;
     public string WattsText => Watts >= 0.05 ? $"{Watts:N1} W" : "0 W";
     public string TimeText => ExtraTime >= TimeSpan.FromMinutes(1) ? $"+{AppUsageRow.FormatMinutes(ExtraTime)}" : string.Empty;
     public string CpuText => Cpu >= 0.05 ? $"{Cpu:N1}%" : "0%";
@@ -83,7 +86,7 @@ public sealed record ProcessRow(string Key, string Name, int ProcessId, long Sta
         TimeText.Length > 0 ? $"Closing it now: about {AppUsageRow.FormatMinutes(ExtraTime)} more on battery" : null,
         IsPaused ? "Paused: it does nothing until you continue it" : null,
         IsRemembered ? "Runs in Efficiency mode on battery" : IsEfficient ? "Runs in Efficiency mode" : null,
-        IsHardware ? "Drivers answering the network, disk, screen or USB" : IsProcess || IsGroup ? null : "Double-click for its history. Right-click for more."
+        IsHardware ? "Drivers answering the network, disk, screen or USB. Open Details to see which ones." : IsProcess || IsGroup ? null : "Double-click for its history. Right-click for more."
     }.Where(line => line is not null));
 
     // For the commands and pages that work with apps.

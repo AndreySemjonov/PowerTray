@@ -109,7 +109,7 @@ internal static class Program
 
             var left = new DashboardView
             {
-                LiveGraphShare = 0.7, LiveCard = "Disk", LiveCardPart = "D:", IsOverallCpu = true, LivePeriod = 1, ProcessSort = ProcessColumn.Memory, IsProcessSortAscending = true,
+                LiveGraphShare = 0.7, AppsGraphShare = 0.6, HistoryGraphShare = 0.4, LiveCard = "Disk", LiveCardPart = "D:", IsOverallCpu = true, LivePeriod = 1, ProcessSort = ProcessColumn.Memory, IsProcessSortAscending = true,
                 IsProcessDetailsOpen = true, ExpandedProcesses = [ProcessRows.BackgroundKey], UsageCard = "GPU", UsageSort = AppColumn.Busy, UsagePeriod = 3, UsageList = 1, UsageOnBatteryOnly = true,
                 UsageAwayOnly = true, AppPage = 2, HistoryCard = "CPU", HistorySort = AppColumn.Memory, History = 1, HistoryList = 2, System = SystemView.Services
             };
