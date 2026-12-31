@@ -177,6 +177,12 @@ public sealed class ProcessStatsService
             string name = snapshot.Name;
             current[process.Id] = snapshot;
             gpuUsageByPid.TryGetValue(process.Id, out GpuProcessUsage gpuUsage);
+            string site = Sites.Find(process.ParentId, snapshot.Page, DateTimeOffset.Now);
+            if (site.Length > 0)
+            {
+                Sites.Count(name, site, (cpuPercent + gpuUsage.Percent) * elapsedSeconds);
+            }
+
             usage.Add(new ProcessUsageInfo
             {
                 ProcessId = process.Id,
@@ -197,11 +203,12 @@ public sealed class ProcessStatsService
                 Started = process.StartFileTime > 0 ? DateTime.FromFileTime(process.StartFileTime) : default,
                 Origin = snapshot.Origin,
                 Starter = snapshot.Starter,
-                Part = snapshot.Part
+                Part = snapshot.Part,
+                Site = site
             });
         }
 
-        Processes = usage.ToLookup(process => process.Name, process => new AppProcess(process.ProcessId, process.CpuPercent, process.MemoryBytes, process.Started, process.Origin) { Part = process.Part }, StringComparer.OrdinalIgnoreCase);
+        Processes = usage.ToLookup(process => process.Name, process => new AppProcess(process.ProcessId, process.CpuPercent, process.MemoryBytes, process.Started, process.Origin) { Part = process.Site.Length > 0 ? process.Site : process.Part }, StringComparer.OrdinalIgnoreCase);
         // What a process did between the last reading and its end would otherwise have no name. A process that lived only in between still has none.
         foreach ((int id, ProcessCpuSnapshot ended) in _previousProcesses.Where(process => !current.TryGetValue(process.Key, out ProcessCpuSnapshot now) || now.StartFileTime != process.Value.StartFileTime))
         {
@@ -324,6 +331,8 @@ public sealed class ProcessStatsService
     private static string FileNameOf(string cached) => cached.Contains('\\') ? NormalizeProcessName(Path.GetFileName(cached)) : cached;
 
     // The program files seen so far behind a name in the lists, also when they do not run any more.
+    public BrowserSites Sites { get; } = new();
+
     public string FindFileNames(string name) => string.Join(", ", _friendlyNameCache
         .Where(pair => pair.Value.Equals(name, StringComparison.OrdinalIgnoreCase))
         .Select(pair => $"{FileNameOf(pair.Key)}.exe")
@@ -631,6 +640,7 @@ public sealed class ProcessStatsService
             starter = parent.App;
         }
 
+        (string part, int page) = BrowserParts.IsBrowser(rawName) ? ProcessReader.ReadBrowserPart(rawName, process.Id) : (string.Empty, 0);
         bool isPlainHost = host is not null && script is null;
         bool isSilent = SilentParents.Contains(rawName) || ProcessUsageInfo.IsSystemName(name);
         return new ProcessCpuSnapshot(
@@ -643,7 +653,8 @@ public sealed class ProcessStatsService
             isPlainHost || isSilent,
             host is null ? string.Empty : starter,
             host is null && !isSilent ? name : starter,
-            BrowserParts.IsBrowser(rawName) ? ProcessReader.ReadBrowserPart(rawName, process.Id) : string.Empty,
+            part,
+            page,
             ProcessReader.Open(process.Id));
     }
 
@@ -755,7 +766,7 @@ public sealed class ProcessStatsService
     }
 
     // App: the nearest one at or above it that is no script and no part of Windows.
-    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, long Wakes, string Name, string Origin, bool IsSilent, string Starter, string App, string Part, SafeProcessHandle? Handle);
+    private readonly record struct ProcessCpuSnapshot(long StartFileTime, long CpuTicks, long DiskBytes, long Wakes, string Name, string Origin, bool IsSilent, string Starter, string App, string Part, int Page, SafeProcessHandle? Handle);
 
     private readonly record struct GpuProcessUsage(double Percent, string Engine, double EnginePercent, double NpuPercent);
 

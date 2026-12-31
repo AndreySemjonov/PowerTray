@@ -258,7 +258,7 @@ public sealed partial class MainViewModel
             WindowsPowerMode? profilePowerMode = pluggedIn
                 ? e.Rule.PluggedInPowerMode
                 : IsSavingBattery ? null : e.Rule.BatteryPowerMode;
-            if (profilePowerMode is { } mode && !_appPowerPlan.Waits(pluggedIn, mode))
+            if (profilePowerMode is { } mode && CurrentMode?.Plan is null && !_appPowerPlan.Waits(pluggedIn, mode))
             {
                 await ApplyWindowsPowerModeAsync(mode, saveWifiRule: false);
                 powerMode = mode;
@@ -472,7 +472,7 @@ public sealed partial class MainViewModel
 
     private void NotifyDellThermalSettingsChanged()
     {
-        OnPropertyChanged(nameof(IsDellThermalControlVisible));
+        OnPropertyChanged(nameof(HasRoomForThermal));
         OnPropertyChanged(nameof(IsDellThermalManualVisible));
         OnPropertyChanged(nameof(IsDellThermalSyncVisible));
         OnPropertyChanged(nameof(DellThermalProfileText));

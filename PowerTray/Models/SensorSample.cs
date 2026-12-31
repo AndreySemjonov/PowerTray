@@ -11,6 +11,8 @@ public sealed record SensorSample
     // Both directions together, in megabytes per second.
     public double? DiskSpeed { get; init; }
     public double? NetworkSpeed { get; init; }
+    // Until a server on the internet answers. Only while its card is shown.
+    public double? InternetMilliseconds { get; init; }
     // The speed of every drive and network adapter by itself, only when there is more than one.
     public IReadOnlyDictionary<string, double>? Parts { get; init; }
     // Of every processor by itself.

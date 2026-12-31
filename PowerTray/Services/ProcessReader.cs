@@ -150,7 +150,24 @@ public sealed class ProcessReader
         return null;
     }
 
-    public static string ReadBrowserPart(string fileName, int processId) => ReadCommandLine(processId) is { } commandLine ? BrowserParts.Parse(fileName, commandLine) : string.Empty;
+    public static (string Part, int Page) ReadBrowserPart(string fileName, int processId) => ReadCommandLine(processId) is { } commandLine ? (BrowserParts.Parse(fileName, commandLine), BrowserParts.ParsePage(commandLine)) : (string.Empty, 0);
+
+    // 0 when Windows does not tell.
+    public static int ReadParentId(int processId)
+    {
+        const int basicInformation = 0;
+        int size = 6 * IntPtr.Size, parent = 5 * IntPtr.Size;
+        using SafeProcessHandle? process = Open(processId);
+        IntPtr buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            return process is not null && NtQueryInformationProcess(process.DangerousGetHandle(), basicInformation, buffer, size, out _) == 0 ? (int)Marshal.ReadIntPtr(buffer, parent) : 0;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
 
     // How to start the same program again. The arguments can hold passwords: they only go back to Windows, never into a list or the log.
     public static StartCommand? ReadStartCommand(int processId)

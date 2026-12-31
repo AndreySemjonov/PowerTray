@@ -89,8 +89,14 @@ public sealed partial class MainViewModel : ObservableObject
         _readPluggedIn = () => _batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth, includeTelemetry: false).IsPluggedIn; // Battery can be a few seconds old.
         _isBackgroundRecordingEnabled = settingsService.Current.EnableBackgroundReadings;
         _screenDimmerService.StateChanged += (_, _) => NotifyScreenDimmerChanged();
+        _setBrightness = percent =>
+        {
+            _screenDimmerService.AcceptBrightness(percent);
+            ScreenBrightness.Set(percent);
+        };
         _windowsThemeAutomationService.StateChanged += (_, _) => NotifyWindowsThemeToggleChanged();
         _windowsThemeAutomationService.WifiProfileApplied += WindowsThemeAutomationService_WifiProfileApplied;
+        _windowsThemeAutomationService.WifiChanged += OnWifiChanged;
 
         TopCpuProcesses = new ObservableCollection<ProcessUsageInfo>();
         TopGpuProcesses = new ObservableCollection<ProcessUsageInfo>();
@@ -535,6 +541,8 @@ public sealed partial class MainViewModel : ObservableObject
     };
     public bool IsDellChargeModeAvailable => _cctkService.IsConfigured;
     public bool IsDellThermalControlVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode != DellThermalControlMode.Off;
+    // In a narrow window the slider of the dimmer needs its place; the tray menu still has it.
+    public bool HasRoomForThermal => IsDellThermalControlVisible && (IsDashboardWide || !IsScreenDimmerEnabled);
     public bool IsDellThermalManualVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Manual;
     public bool IsDellThermalSyncVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode == DellThermalControlMode.SyncWithWindowsPowerPlan;
     public bool ShowHistoryTab => _settingsService.Current.ShowBatteryUsageSection;
@@ -547,7 +555,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsScreenDimmerEnabled => _settingsService.Current.EnableScreenDimmer;
     public bool IsDellRowVisible => IsDellChargeModeAvailable && _settingsService.Current.ShowDellControls;
     public string WindowsThemeToggleToolTip => WindowsThemeService.IsLightMode() ? "Switch Windows to dark mode" : "Switch Windows to light mode";
-    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowMemoryCard: true } or { ShowGpuLane: true } or { ShowNpuCard: true } or { ShowDiskCard: true } or { ShowNetworkCard: true };
+    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowMemoryCard: true } or { ShowGpuLane: true } or { ShowNpuCard: true } or { ShowDiskCard: true } or { ShowNetworkCard: true } or { ShowInternetCard: true };
     public string CctkStatusText => _cctkService.IsConfigured ? "OK" : "missing";
     public string SampleIntervalText => $"Sample {_settingsService.Current.SensorSampleIntervalSeconds}s";
     public string PowerModeText => CurrentWindowsPowerMode is { } mode
@@ -671,6 +679,7 @@ public sealed partial class MainViewModel : ObservableObject
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         ScreenBrightness.TurnedOn += OnScreenTurnedOn;
+        ScreenBrightness.Changed += OnBrightnessChanged;
         _foreground = new ForegroundWatch();
         _foreground.Changed += OnForegroundChanged;
         PauseDimmerForApp();
@@ -699,6 +708,7 @@ public sealed partial class MainViewModel : ObservableObject
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         ScreenBrightness.TurnedOn -= OnScreenTurnedOn;
+        ScreenBrightness.Changed -= OnBrightnessChanged;
         _foreground?.Dispose();
         _applyRefreshRate(true, 0, false);
         _chargeTopUpTimer.Stop();
@@ -845,6 +855,9 @@ public sealed partial class MainViewModel : ObservableObject
         PauseDimmerForApp();
         OnPropertyChanged(nameof(SaveBatteryToolTip));
         OnPropertyChanged(nameof(IsOpenShortcutEnabled));
+        NotifyModeChanged();
+        _windowsThemeAutomationService.UpdateListening(); // A mode may have a Wi-Fi network now.
+        _processStatsService.Sites.Update(_settingsService.Current.ShowBrowserSites);
         OnPropertyChanged(nameof(KeepsWindowReady));
         NotifyDashboardWindowBehaviorChanged();
         _screenDimmerService.ApplySettings();
@@ -1137,6 +1150,11 @@ public sealed partial class MainViewModel : ObservableObject
                 _ = RefreshHistoryAsync(force: false);
             }
 
+            if (IsLivePageVisible && IsDashboardVisible && _settingsService.Current.ShowInternetCard)
+            {
+                _internetCheck.Start();
+            }
+
             if (recordActivity)
             {
                 AddSample(new SensorSample
@@ -1148,6 +1166,7 @@ public sealed partial class MainViewModel : ObservableObject
                     MemoryPercent = snapshot.Memory.UsedPercent,
                     DiskSpeed = _diskAndNetwork.Disk?.Total,
                     NetworkSpeed = _diskAndNetwork.Network?.Total,
+                    InternetMilliseconds = _internetCheck.Latest?.InternetMs,
                     Parts = PartsOf(_diskAndNetwork),
                     CorePercents = snapshot.Cores,
                     CpuTemperatureCelsius = sensors.CpuTemperatureCelsius,
@@ -1165,6 +1184,8 @@ public sealed partial class MainViewModel : ObservableObject
                 CheckMemory(snapshot.Timestamp);
                 _ = CheckNightAsync(snapshot.Timestamp);
                 _ = CheckDrivesAsync(snapshot.Timestamp);
+                _ = CheckSpaceAsync(snapshot.Timestamp, battery.IsPluggedIn);
+                _ = ReadProblemsAsync(snapshot.Timestamp);
                 if (snapshot.ProcessStats is not null)
                 {
                     UpdateEfficiencyMode(battery.IsPluggedIn);

@@ -9,6 +9,7 @@ namespace PowerTray.ViewModels;
 // The Live tab: the battery and why it does or does not charge, and what the PC does right now as gliding graphs.
 public sealed partial class MainViewModel
 {
+    private readonly InternetCheck _internetCheck = new();
     // A little more than the graph shows: the newest reading waits outside.
     private static readonly TimeSpan GraphMargin = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan LimitWindow = TimeSpan.FromSeconds(10);
@@ -91,7 +92,7 @@ public sealed partial class MainViewModel
     public ObservableCollection<RowItem<LiveCore>> LiveCores { get; } = [];
     public IReadOnlyList<LiveFact> LiveFacts { get; private set; } = [];
     private string _coreScaleText = string.Empty;
-    public string LiveHintText => $"{(AreCoresVisible ? $"{_coreScaleText}. " : "")}Drag over a peak to see its apps{(HasSecondCard ? "" : ". Ctrl+click a card for a second graph")}";
+    public string LiveHintText => SelectedLiveCard?.Row.Kind == InternetCard && _internetCheck.Latest is { } internet ? internet.Judge() : $"{(AreCoresVisible ? $"{_coreScaleText}. " : "")}Drag over a peak to see its apps{(HasSecondCard ? "" : ". Ctrl+click a card for a second graph")}";
     // Four of 16 in a row, like Task Manager.
     public int CoreColumns => Math.Max(Math.Min(4, LiveCores.Count), (int)Math.Ceiling(Math.Sqrt(LiveCores.Count)));
     public TimeSpan LivePeriod => LivePeriods[LivePeriodIndex];
@@ -175,7 +176,7 @@ public sealed partial class MainViewModel
         }
 
         SelectedUsageView = 0;
-        SelectedUsageGraph = SelectedLiveCard?.Row.Kind is { } kind and not NpuCard ? kind : CpuCard;
+        SelectedUsageGraph = SelectedLiveCard?.Row.Kind is { } kind and not (NpuCard or InternetCard) ? kind : CpuCard;
         ShowPage(DashboardPage.Apps);
     });
 
@@ -191,7 +192,7 @@ public sealed partial class MainViewModel
         UsageAwayOnly = false;
         UsageOnBatteryOnly = isBattery;
         // The battery and the NPU have no card there; the watts mostly follow the CPU.
-        ShowUsage(UsagePeriods[0], selection: (from, to), graph: SelectedLiveCard?.Row.Kind is { } kind and not (WattsCard or NpuCard) ? kind : CpuCard);
+        ShowUsage(UsagePeriods[0], selection: (from, to), graph: SelectedLiveCard?.Row.Kind is { } kind and not (WattsCard or NpuCard or InternetCard) ? kind : CpuCard);
     });
 
     private bool IsWattsCardOfBattery => !Battery.IsPluggedIn || BatteryPowerWatts > DellChargeRules.ChargingWatts;
@@ -229,7 +230,8 @@ public sealed partial class MainViewModel
             : [Card(DiskCard, _diskAndNetwork.Disk is { } disk ? DescribeBusy(disk) : string.Empty)]).Concat(_diskAndNetwork.Adapters.Count > 1
             // By name: the busiest one changes.
             ? _diskAndNetwork.Adapters.OrderBy(adapter => adapter.Adapter, StringComparer.Ordinal).Select(adapter => PartCard(NetworkCard, adapter.Adapter, adapter.Adapter, DescribeSpeed(adapter)))
-            : [Card(NetworkCard, _diskAndNetwork.Network is { } network ? DescribeSpeed(network) : string.Empty)]).OfType<LiveCard>()));
+            : [Card(NetworkCard, _diskAndNetwork.Network is { } network ? DescribeSpeed(network) : string.Empty)])
+            .Append(Card(InternetCard, _internetCheck.Latest is not { } internet ? string.Empty : internet.InternetMs is null ? "No answer now" : internet.SignalPercent is { } signal ? $"Wi-Fi signal {signal}%" : internet.Adapter)).OfType<LiveCard>()));
         RefreshCores(shown);
         RefreshSelectedCard();
 
@@ -382,6 +384,13 @@ public sealed partial class MainViewModel
                 yield return new("Upload", $"{network.Up:#,0.0#} MB/s");
                 yield return new("Mostly through", card.Part.Length > 0 ? "" : network.Adapter);
                 yield return new("Busiest app", card.Part.Length > 0 ? "" : _processStatsService.Usage.GroupBy(process => process.Name).Select(app => (app.Key, Speed: app.Sum(process => process.NetworkSpeed) ?? 0)).MaxBy(app => app.Speed) is { Speed: >= 0.001 } talker ? talker.Key : "");
+                break;
+            case InternetCard when _internetCheck.Latest is { } internet:
+                yield return new("Internet", internet.InternetMs is { } far ? $"{far:N0} ms" : "no answer");
+                yield return new("Router", internet.RouterMs is { } near ? $"{Math.Max(1, near):N0} ms" : "no answer");
+                yield return new("Lost answers", internet.LostPercent > 0 ? $"{internet.LostPercent:N0}%" : "none");
+                yield return new("Wi-Fi signal", internet.Signal is { } dbm ? $"{internet.SignalPercent}% ({dbm} dBm)" : "");
+                yield return new("Link", internet.LinkMegabits is { } link ? $"up to {link:N0} Mbit/s" : "");
                 break;
             case WattsCard:
                 yield return new("Health", string.Join(", ", new[] { Battery.BatteryHealth.HealthPercent is { } health ? $"{health:N0}%" : "", Battery.BatteryHealth.CycleCount is { } cycles ? $"{cycles:N0} cycles" : "" }.Where(text => text.Length > 0)));

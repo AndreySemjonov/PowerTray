@@ -32,7 +32,7 @@ public sealed partial class MainViewModel
     // Startup apps mostly do not run.
     public bool HasSystemTrend => _systemView is SystemView.Services or SystemView.Connections;
     private string _startupNote = string.Empty;
-    public string SystemNote => _systemView switch { SystemView.Startup => _startupNote, SystemView.Programs => _programsNote, SystemView.Wake => _wakeNote, SystemView.Changes => ChangesNote, _ => string.Empty };
+    public string SystemNote => _systemView switch { SystemView.Startup => _startupNote, SystemView.Programs => _programsNote, SystemView.Wake => _wakeNote, SystemView.Changes => ChangesNote, SystemView.Space => _spaceNote, SystemView.Background => BackgroundNote, _ => string.Empty };
     public bool HasFourthColumn => _systemView is SystemView.Startup or SystemView.Programs;
     public string FourthColumnToolTip => _systemView == SystemView.Startup ? "What its CPU work costs on battery. 1000 mWh are 1 Wh." : "What all its starts together used of the whole CPU.";
     // Next to nothing: 1% of the CPU, or 50 KB/s.
@@ -42,18 +42,21 @@ public sealed partial class MainViewModel
     public bool IsComputerView => _systemView == SystemView.Computer;
     public bool IsSystemListVisible => !IsComputerView;
     // Connections have nothing to switch.
-    public bool HasSystemActions => _systemView is SystemView.Startup or SystemView.Services or SystemView.Wake or SystemView.Changes;
+    public bool HasSystemActions => _systemView is not (SystemView.Connections or SystemView.Computer or SystemView.Programs);
+    public bool HasSwitch => HasSystemActions && _systemView != SystemView.Problems;
     public bool HasWindowsList => HasSystemActions && !IsChangesView;
     public bool CanSwitchSelected => SelectedSystemRow?.Row.Action.Length > 0;
-    public string SwitchSelectedText => SelectedSystemRow?.Row is { Action.Length: > 0 } row ? row.Action : _systemView switch { SystemView.Services => "Stop", SystemView.Changes => "Put back", _ => "Turn off" };
+    public string SwitchSelectedText => SelectedSystemRow?.Row is { Action.Length: > 0 } row ? row.Action : _systemView switch { SystemView.Services => "Stop", SystemView.Changes => "Put back", SystemView.Space => "Open", _ => "Turn off" };
     public string SwitchSelectedToolTip => _systemView switch
     {
         SystemView.Startup => "From the next sign-in on. Apps for everyone and from the Store can only be switched in Windows settings.",
         SystemView.Wake => "Whether it may wake this PC. For a device Windows asks for an administrator.",
         SystemView.Changes => "Ends the chosen change for good.",
+        SystemView.Space => "Opens the folder.",
+        SystemView.Background => "Whether it may work while its window is closed. It takes effect when the app starts again.",
         _ => "Windows asks for an administrator. Some services cannot be stopped or started."
     };
-    public string OpenInWindowsText => IsTaskSelected ? "Task Scheduler" : _systemView switch { SystemView.Startup => "Windows settings", SystemView.Wake => "Device Manager", _ => "Windows services" };
+    public string OpenInWindowsText => IsTaskSelected ? "Task Scheduler" : _systemView switch { SystemView.Startup => "Windows settings", SystemView.Wake => "Device Manager", SystemView.Problems => "Reliability history", SystemView.Space or SystemView.Background => "Windows settings", _ => "Windows services" };
     private bool IsTaskSelected => _systemView is SystemView.Startup or SystemView.Wake && SelectedSystemRow?.Row.First.StartsWith(ScheduledTasks.Source) == true;
 
     public int SystemViewIndex
@@ -112,7 +115,7 @@ public sealed partial class MainViewModel
         }
 
         // Columns with numbers: the highest first.
-        bool isNumber = column is SystemColumn.Third or SystemColumn.Fourth || (column == SystemColumn.Second && _systemView is SystemView.Startup or SystemView.Programs) || (column == SystemColumn.Status && _systemView == SystemView.Programs);
+        bool isNumber = column is SystemColumn.Third or SystemColumn.Fourth || (column == SystemColumn.Second && _systemView is SystemView.Startup or SystemView.Programs or SystemView.Problems or SystemView.Space) || (column == SystemColumn.Status && _systemView is SystemView.Programs or SystemView.Problems or SystemView.Space);
         bool startsAscending = !isNumber;
         if (_systemSort != column)
         {
@@ -134,7 +137,16 @@ public sealed partial class MainViewModel
     {
         try
         {
-            Process.Start(new ProcessStartInfo(IsTaskSelected ? "taskschd.msc" : _systemView switch { SystemView.Startup => "ms-settings:startupapps", SystemView.Wake => "devmgmt.msc", _ => "services.msc" }) { UseShellExecute = true })?.Dispose();
+            (string file, string arguments) = IsTaskSelected ? ("taskschd.msc", "") : _systemView switch
+            {
+                SystemView.Startup => ("ms-settings:startupapps", ""),
+                SystemView.Wake => ("devmgmt.msc", ""),
+                SystemView.Problems => ("perfmon.exe", "/rel"),
+                SystemView.Space => ("ms-settings:storagesense", ""),
+                SystemView.Background => ("ms-settings:appsfeatures", ""),
+                _ => ("services.msc", "")
+            };
+            Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) // Also when the administrator question is answered with No.
         {
@@ -167,9 +179,20 @@ public sealed partial class MainViewModel
             return;
         }
 
+        if (_systemView == SystemView.Space)
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{row.Name}\"") { UseShellExecute = true })?.Dispose();
+            return;
+        }
+
         if (_systemView == SystemView.Wake)
         {
             await SwitchWakeAsync(row);
+        }
+        else if (_systemView == SystemView.Background)
+        {
+            BackgroundApps.Switch(row.Key, !row.IsOn);
+            LogService.Info($"Background permission of {row.Name} turned {(row.IsOn ? "off" : "on")}.");
         }
         else if (_systemView == SystemView.Changes)
         {
@@ -224,6 +247,9 @@ public sealed partial class MainViewModel
                 {
                     SystemView.Startup => ReadStartup(),
                     SystemView.Services => ReadServices(usage, trendOf),
+                    SystemView.Problems => ReadProblems(),
+                    SystemView.Space => ReadSpace(),
+                    SystemView.Background => ReadBackground(),
                     _ => ReadConnections(usage, trendOf)
                 });
                 if (view == _systemView)
@@ -350,10 +376,13 @@ public sealed partial class MainViewModel
             SystemView.Programs => ["Program", "Started by", "Starts", "Lasts", "CPU", "How often"],
             SystemView.Wake => ["Name", "What it is", "Next time", "", "", "Status"],
             SystemView.Changes => ["App", "How long", "", "", "", "Status"],
+            SystemView.Problems => ["What", "Problem", "Times", "", "", "Last time"],
+            SystemView.Space => ["Folder", "", "Size", "Grew", "", "Of the drive"],
+            SystemView.Background => ["App", "Started by", "", "", "", "Status"],
             _ => ["App", "Other side", "Where", "Port here", "", "Status"]
         };
         SystemHeaders = Enum.GetValues<SystemColumn>().ToDictionary(column => column.ToString(), column => names[(int)column] + (column != _systemSort ? "" : _isSystemSortAscending ? " ↑" : " ↓"));
-        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasWindowsList), nameof(IsChangesView), nameof(HasSystemTrend), nameof(HasFourthColumn), nameof(FourthColumnToolTip), nameof(SystemNote), nameof(SystemTrendLeast), nameof(SystemTrendText) })
+        foreach (string property in new[] { nameof(SystemHeaders), nameof(SystemViewIndex), nameof(SystemText), nameof(IsComputerView), nameof(IsSystemListVisible), nameof(HasSystemActions), nameof(HasSwitch), nameof(HasWindowsList), nameof(IsChangesView), nameof(HasSystemTrend), nameof(HasFourthColumn), nameof(FourthColumnToolTip), nameof(SystemNote), nameof(SystemTrendLeast), nameof(SystemTrendText) })
         {
             OnPropertyChanged(property);
         }

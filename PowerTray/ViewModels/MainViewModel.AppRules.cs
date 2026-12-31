@@ -211,7 +211,7 @@ public sealed partial class MainViewModel
 
         try
         {
-            await _appPowerPlan.UpdateAsync(_processStatsService.RunningNames, Battery.IsPluggedIn, !IsSavingBattery && !_isSwitchingSaveBattery);
+            await _appPowerPlan.UpdateAsync(_processStatsService.RunningNames, Battery.IsPluggedIn, !IsSavingBattery && !_isSwitchingSaveBattery && CurrentMode?.Plan is null);
         }
         catch (Exception ex)
         {
@@ -220,6 +220,23 @@ public sealed partial class MainViewModel
 
         OnPropertyChanged(nameof(PowerModeButtonToolTip));
     }
+
+    // The program files of an app that runs, for the choice of the graphics chip. Store apps have it only in the Windows settings.
+    public IReadOnlyList<string> GraphicsFilesOf(string app) => !GraphicsChoice.IsOffered || ProcessUsageInfo.IsSystemName(app) ? []
+        : _processStatsService.FindProcesses(app).Select(process => ProcessReader.ReadImagePath(process.Id)).OfType<string>()
+            .Where(file => !file.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    public void ChooseGraphics(string app, IReadOnlyList<string> files, int choice)
+    {
+        foreach (string file in files)
+        {
+            GraphicsChoice.Set(file, choice);
+        }
+
+        Notify($"{app}: {GraphicsText(choice).ToLowerInvariant()}. It takes effect when the app starts again.");
+    }
+
+    public static string GraphicsText(int choice) => choice switch { GraphicsChoice.PowerSaving => "Power-saving chip", GraphicsChoice.Fast => "Fast chip", _ => "Windows decides" };
 
     private Task SetPlanAsync(bool pluggedIn, WindowsPowerMode mode)
     {

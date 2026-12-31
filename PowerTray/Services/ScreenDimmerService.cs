@@ -14,6 +14,15 @@ public sealed class ScreenDimmerService : IDisposable
 {
     private const double MaximumDimLevel = 90;
     private const double DimStep = 5;
+    // Up to here the dimmer lowers the brightness of the screen, from 100 to 0%.
+    public const double ScreenPart = 50;
+    private const double OverlayPerLevel = MaximumDimLevel / (MaximumDimLevel - ScreenPart);
+    private const double DarkLevel = 70;
+    private const int BrightnessTolerance = 2;
+    private static readonly TimeSpan BrightnessSettles = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan PowerChangeLasts = TimeSpan.FromSeconds(5);
+    // Long enough to be chosen, not only passed while dragging.
+    private static readonly TimeSpan LevelIsChosen = TimeSpan.FromSeconds(3);
     private const int BrightnessMinimumThreshold = 10;
     private const int WmInput = 0x00FF;
     private const int WmHotKey = 0x0312;
@@ -47,12 +56,27 @@ public sealed class ScreenDimmerService : IDisposable
     private HwndSource? _rawInputSource;
     private bool _rawInputRegistered;
     private readonly DispatcherTimer _scheduleTimer;
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _followTimer = new();
+    private readonly Func<double?>? _readBrightness;
+    private readonly Func<int, bool>? _setBrightness;
+    private readonly Func<bool> _readPluggedIn;
     private int _eveningLevel;
+    private int _wantedBrightness;
+    private bool _isWriting, _hasNoScreen, _hasFollowed;
+    private volatile int _acceptedBrightness = -1;
+    private bool? _pluggedIn;
+    private DateTime _powerChangedAt, _levelSince;
     private bool _disposed;
 
-    public ScreenDimmerService(SettingsService settingsService)
+    // Without the two functions for the brightness the dimmer is only the overlay, and leaves the screen itself alone.
+    public ScreenDimmerService(SettingsService settingsService, Func<double?>? readBrightness = null, Func<int, bool>? setBrightness = null, Func<bool>? readPluggedIn = null)
     {
         _settingsService = settingsService;
+        (_readBrightness, _setBrightness) = (readBrightness, setBrightness);
+        _readPluggedIn = readPluggedIn ?? (() => WinForms.SystemInformation.PowerStatus.PowerLineStatus == WinForms.PowerLineStatus.Online);
+        _saveTimer.Tick += (_, _) => SaveNow();
+        _followTimer.Tick += (_, _) => FollowNow();
         _topmostTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(400)
@@ -68,10 +92,13 @@ public sealed class ScreenDimmerService : IDisposable
     public bool IsFeatureEnabled => _settingsService.Current.EnableScreenDimmer;
     public bool ExtendBrightnessKeys => _settingsService.Current.ExtendBrightnessKeysWithDimmer;
     public double DimLevel => Math.Clamp(_settingsService.Current.ScreenDimmerLevel, 0, MaximumDimLevel);
-    public bool IsDimming => IsFeatureEnabled && DimLevel > 0.1;
+    // The first part of the scale is the brightness of the screen.
+    public bool LowersScreen => _settingsService.Current.IsDimmerScreenFirst;
+    public double OverlayLevel => LowersScreen ? Math.Max(0, DimLevel - ScreenPart) * OverlayPerLevel : DimLevel;
+    public bool IsDimming => IsFeatureEnabled && OverlayLevel > 0.1;
     public string StatusText => !IsFeatureEnabled ? "Screen dimmer is disabled in Settings."
         : IsDimming && PausedFor is { } app ? $"Off while {app} is in front."
-        : $"{(IsDimming ? $"Screen dimmed by {DimLevel:N0}%." : "Screen dimmer is ready.")}{(_settingsService.Current.EnableDimmerSchedule ? $" By itself from {TimeText(_settingsService.Current.DimmerEveningStart)} to {TimeText(_settingsService.Current.DimmerEveningEnd)}." : "")}";
+        : $"{(IsDimming ? $"{(LowersScreen ? "Screen at its lowest, and an overlay of" : "Screen dimmed by")} {OverlayLevel:N0}%." : LowersScreen ? $"Screen brightness {BrightnessFor(DimLevel)}%, no overlay." : "Screen dimmer is ready.")}{(_settingsService.Current.EnableDimmerSchedule ? $" By itself from {TimeText(_settingsService.Current.DimmerEveningStart)} to {TimeText(_settingsService.Current.DimmerEveningEnd)}." : "")}";
 
     // The app in front that is not to be dimmed. The level stays as it is meanwhile.
     public string? PausedFor
@@ -113,14 +140,153 @@ public sealed class ScreenDimmerService : IDisposable
         double level = isEvening ? Math.Max(DimLevel, settings.DimmerEveningLevel) : settings.DimmerLevelBeforeEvening!.Value;
         settings.DimmerLevelBeforeEvening = isEvening ? DimLevel : null;
         settings.ScreenDimmerLevel = level;
+        WriteBrightness();
         SaveAndApply();
+    }
+
+    public static int BrightnessFor(double level) => (int)Math.Round(100 - Math.Clamp(level, 0, ScreenPart) * 100 / ScreenPart);
+
+    // The saved levels in the other scale, so that the screen looks the same as before.
+    public static void ChangeScale(AppSettings settings, bool screenFirst, double brightness)
+    {
+        if (settings.IsDimmerScreenFirst == screenFirst)
+        {
+            return;
+        }
+
+        settings.IsDimmerScreenFirst = screenFirst;
+        settings.ScreenDimmerLevel = Convert(settings.ScreenDimmerLevel);
+        settings.DimmerLevelBeforeEvening = settings.DimmerLevelBeforeEvening is { } before ? Convert(before) : null;
+        settings.DimmerLevelOnBattery = settings.DimmerLevelOnBattery is { } battery ? Convert(battery) : null;
+        settings.DimmerLevelOnCharger = settings.DimmerLevelOnCharger is { } charger ? Convert(charger) : null;
+        settings.ScreenDimmerLastLevel = screenFirst ? ScreenPart + settings.ScreenDimmerLastLevel / OverlayPerLevel : Math.Max(0, settings.ScreenDimmerLastLevel - ScreenPart) * OverlayPerLevel;
+
+        double Convert(double level)
+        {
+            if (!screenFirst)
+            {
+                return Math.Max(0, level - ScreenPart) * OverlayPerLevel;
+            }
+
+            double seen = brightness * (100 - level) / 100;
+            return seen < 1 ? ScreenPart + level / OverlayPerLevel : (100 - seen) * ScreenPart / 100;
+        }
+    }
+
+    // Call it when Windows reports another brightness: the keys, the settings of Windows or "Save battery" move the dimmer too.
+    public void FollowScreen()
+    {
+        _hasNoScreen = false; // It is there again.
+        FollowSoon();
+    }
+
+    private void FollowSoon()
+    {
+        if (!_disposed && !_isWriting && !_followTimer.IsEnabled)
+        {
+            _followTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _followTimer.Start();
+        }
+    }
+
+    // PowerTray itself sets this brightness, so the dimmer goes along with it. On any thread.
+    public void AcceptBrightness(int percent) => _acceptedBrightness = percent;
+
+    private void FollowNow()
+    {
+        _followTimer.Stop();
+        if (_disposed || !IsFeatureEnabled || _readBrightness?.Invoke() is not { } brightness)
+        {
+            return;
+        }
+
+        FollowPower(_readPluggedIn());
+        UpdateScale(brightness);
+        bool isAccepted = _acceptedBrightness >= 0 && Math.Abs(brightness - _acceptedBrightness) <= BrightnessTolerance;
+        bool isStart = !_hasFollowed;
+        _hasFollowed = true;
+        if (_isWriting || !LowersScreen)
+        {
+            return;
+        }
+
+        if (Math.Abs(brightness - BrightnessFor(DimLevel)) <= BrightnessTolerance)
+        {
+            _acceptedBrightness = -1;
+            return;
+        }
+
+        // With the overlay on, the screen stays at its lowest. Windows has a brightness of its own for the charger, and the keys below the minimum also raise the screen.
+        bool isOverlay = DimLevel > ScreenPart, isPowerChange = DateTime.UtcNow - _powerChangedAt < PowerChangeLasts;
+        if (!isAccepted && (isOverlay && (isStart || isPowerChange || ExtendBrightnessKeys) || isPowerChange && HasLevelPerPower))
+        {
+            WriteBrightness();
+            return;
+        }
+
+        _acceptedBrightness = -1;
+        _settingsService.Current.ScreenDimmerLevel = (100 - brightness) * ScreenPart / 100;
+        _levelSince = DateTime.UtcNow;
+        UpdateDimming();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void UpdateScale(double brightness)
+    {
+        bool screenFirst = _settingsService.Current.DimmerLowersScreenFirst && _setBrightness is not null && !_hasNoScreen;
+        if (screenFirst != LowersScreen)
+        {
+            ChangeScale(_settingsService.Current, screenFirst, brightness);
+            WriteBrightness();
+            SaveAndApply();
+        }
+    }
+
+    // Only the last level counts while the slider moves: Windows needs a moment for each one.
+    private async void WriteBrightness()
+    {
+        if (_setBrightness is not { } set || !IsFeatureEnabled || !LowersScreen)
+        {
+            return;
+        }
+
+        _wantedBrightness = BrightnessFor(DimLevel);
+        if (_isWriting || !_followTimer.IsEnabled && _readBrightness?.Invoke() == _wantedBrightness)
+        {
+            return;
+        }
+
+        _isWriting = true;
+        int written;
+        bool isSet;
+        do
+        {
+            written = _wantedBrightness;
+            isSet = await Task.Run(() => set(written));
+        }
+        while (written != _wantedBrightness);
+        _isWriting = false;
+        _hasNoScreen = !isSet; // The lid is closed: the other screens have only the overlay.
+        if (!_disposed)
+        {
+            _followTimer.Stop();
+            _followTimer.Interval = BrightnessSettles;
+            _followTimer.Start();
+        }
     }
 
     // Call it on every change of the charger.
     public void FollowPower(bool pluggedIn)
     {
+        if (_pluggedIn == !pluggedIn)
+        {
+            _powerChangedAt = DateTime.UtcNow;
+        }
+
+        _pluggedIn = pluggedIn;
         if (SwitchPower(_settingsService.Current, pluggedIn))
         {
+            WriteBrightness();
             SaveAndApply();
         }
     }
@@ -171,6 +337,11 @@ public sealed class ScreenDimmerService : IDisposable
         _scheduleTimer.IsEnabled = IsFeatureEnabled && _settingsService.Current.EnableDimmerSchedule;
         UpdateDimming();
         UpdateKeyboardHook();
+        if (_readBrightness?.Invoke() is not null) // Asking for it also starts the reports of Windows.
+        {
+            FollowSoon();
+        }
+
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -187,8 +358,19 @@ public sealed class ScreenDimmerService : IDisposable
             return;
         }
 
+        if (LowersScreen && DimLevel <= ScreenPart && DateTime.UtcNow - _levelSince > LevelIsChosen)
+        {
+            _settingsService.Current.DimmerLightLevel = DimLevel;
+        }
+
+        _levelSince = DateTime.UtcNow;
         _settingsService.Current.ScreenDimmerLevel = next;
-        SaveAndApply();
+        WriteBrightness();
+        UpdateDimming();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        // Not on every step of the slider.
+        _saveTimer.Stop();
+        _saveTimer.Start();
     }
 
     public void Toggle()
@@ -196,11 +378,13 @@ public sealed class ScreenDimmerService : IDisposable
         if (IsDimming)
         {
             _settingsService.Current.ScreenDimmerLastLevel = DimLevel;
-            SetDimLevel(0);
+            SetDimLevel(LowersScreen ? _settingsService.Current.DimmerLightLevel : 0);
         }
         else
         {
-            SetDimLevel(_settingsService.Current.ScreenDimmerLastLevel);
+            double dark = _settingsService.Current.ScreenDimmerLastLevel;
+            _levelSince = default; // The level now is the one to come back to.
+            SetDimLevel(LowersScreen && dark <= ScreenPart ? DarkLevel : dark);
         }
     }
 
@@ -235,13 +419,25 @@ public sealed class ScreenDimmerService : IDisposable
         SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
         _topmostTimer.Stop();
         _scheduleTimer.Stop();
+        _followTimer.Stop();
+        if (_saveTimer.IsEnabled)
+        {
+            SaveNow();
+        }
+
         DisposeRawInputSource();
         CloseOverlays();
     }
 
+    private void SaveNow()
+    {
+        _saveTimer.Stop();
+        _settingsService.Save(_settingsService.Current);
+    }
+
     private void SaveAndApply()
     {
-        _settingsService.Save(_settingsService.Current);
+        SaveNow();
         ApplySettings();
     }
 
@@ -262,7 +458,7 @@ public sealed class ScreenDimmerService : IDisposable
             return;
         }
 
-        UpdateOverlay(DimLevel);
+        UpdateOverlay(OverlayLevel);
     }
 
     private void UpdateOverlay(double overlayLevel)
@@ -487,7 +683,7 @@ public sealed class ScreenDimmerService : IDisposable
             return false;
         }
 
-        if (DimLevel > 0.1 || TryGetHardwareBrightness(out int brightness) && brightness <= BrightnessMinimumThreshold)
+        if (LowersScreen ? DimLevel >= ScreenPart : DimLevel > 0.1 || TryGetHardwareBrightness(out int brightness) && brightness <= BrightnessMinimumThreshold)
         {
             return DimDown();
         }
@@ -497,7 +693,7 @@ public sealed class ScreenDimmerService : IDisposable
 
     private bool HandleBrightnessUp()
     {
-        if (!IsFeatureEnabled || !ExtendBrightnessKeys || DimLevel <= 0.1)
+        if (!IsFeatureEnabled || !ExtendBrightnessKeys || !IsDimming) // The key itself raises the brightness of the screen.
         {
             return false;
         }

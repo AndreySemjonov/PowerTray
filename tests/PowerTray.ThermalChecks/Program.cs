@@ -1,6 +1,7 @@
 using PowerTray.Controls;
 using PowerTray.Models;
 using PowerTray.Services;
+using PowerTray.ViewModels;
 
 // The app that the restart check closes and starts again. Its window lies outside of every screen.
 if (args is ["--window", ..])
@@ -849,6 +850,13 @@ using (var kept = System.Diagnostics.Process.Start(new System.Diagnostics.Proces
 
 CheckDrivers();
 CheckEnergyReport();
+CheckHotKeys();
+CheckBrowserSites();
+CheckAppPermissions();
+CheckInternet();
+CheckProblems();
+CheckFolders();
+CheckOtherStart();
 
 // Did it help? 10 W and 5% CPU; from the change on what the test says.
 ChangeResult? HelpOf(Func<int, PcState> stateAt, Func<int, double> wattsAt, Func<int, double> cpuAt, out ChangeWatch watch, int seconds = 900)
@@ -1230,6 +1238,16 @@ Expect("dimmer: each power source gets its last level back", firstKeeps && batte
 ScreenDimmerService.SwitchPower(dimmerSettings, pluggedIn: false);
 Expect("dimmer: in the evening the schedule goes first, and the morning gets the right level", dimmerSettings.ScreenDimmerLevel == 45 && dimmerSettings.DimmerLevelBeforeEvening == 60);
 Expect("dimmer: without the setting nothing changes", !ScreenDimmerService.SwitchPower(new AppSettings { EnableScreenDimmer = true, ScreenDimmerLevel = 60 }, pluggedIn: false));
+
+Expect("dimmer: first the brightness of the screen, down to nothing at the mark", ScreenDimmerService.BrightnessFor(0) == 100 && ScreenDimmerService.BrightnessFor(20) == 60 && ScreenDimmerService.BrightnessFor(50) == 0 && ScreenDimmerService.BrightnessFor(90) == 0);
+var oneScale = new AppSettings { ScreenDimmerLevel = 50, DimmerLevelBeforeEvening = 0, ScreenDimmerLastLevel = 45 };
+ScreenDimmerService.ChangeScale(oneScale, screenFirst: true, brightness: 80);
+Expect("dimmer: the new scale looks the same as brightness and overlay before", oneScale is { ScreenDimmerLevel: 30, DimmerLevelBeforeEvening: 10, ScreenDimmerLastLevel: 70, DimmerLevelOnBattery: null, IsDimmerScreenFirst: true });
+var alreadyDark = new AppSettings { ScreenDimmerLevel = 45 };
+ScreenDimmerService.ChangeScale(alreadyDark, screenFirst: true, brightness: 0);
+bool staysDark = alreadyDark.ScreenDimmerLevel == 70;
+ScreenDimmerService.ChangeScale(alreadyDark, screenFirst: false, brightness: 0);
+Expect("dimmer: an overlay on the lowest brightness stays, and goes back to the old scale", staysDark && Math.Abs(alreadyDark.ScreenDimmerLevel - 45) < 0.01 && !alreadyDark.IsDimmerScreenFirst);
 
 DateTimeOffset growthNow = noon;
 UsageSlice MemorySlice(int minutesAgo, double leaky, double steady) => new(growthNow.AddMinutes(-minutesAgo), 60, false, 0, null, 0, [], AppMemory: new() { ["Leaky"] = leaky * 60, ["Steady"] = steady * 60 });
@@ -1771,6 +1789,142 @@ async Task CheckNetworkMeterAsync()
         Expect($"own event {id}", EventWrite(provider, descriptor, 1, [.. BitConverter.GetBytes(values.AddrOfPinnedObject().ToInt64()), .. BitConverter.GetBytes(8L)]) == 0);
         values.Free();
     }
+}
+
+void CheckOtherStart()
+{
+    var monday = new DateTimeOffset(new DateTime(2026, 12, 14));
+    Expect("compare: the other line starts with the day or week of the other time", MainViewModel.OtherStart(monday, 1, monday.AddDays(-1).AddHours(8)) == monday.AddDays(-1) && MainViewModel.OtherStart(monday, 1, monday.AddDays(-1)) == monday.AddDays(-1)
+        && MainViewModel.OtherStart(monday, 7, monday.AddDays(-3)) == monday.AddDays(-7) && MainViewModel.OtherStart(monday, 1, monday.AddDays(2).AddHours(1)) == monday.AddDays(2) && MainViewModel.OtherStart(monday, 1, monday.AddHours(5)) is null);
+}
+
+void CheckProblems()
+{
+    Expect("problems: an app that crashed, with the module", PcProblems.Parse("Application Error", 1000, ["tool.exe", "1.0", "0", "ntdll.dll"]) is { Kind: "App crashed", Name: "tool", Detail: "in ntdll.dll" });
+    Expect("problems: a service, and nothing for unknown events", PcProblems.Parse("Service Control Manager", 7031, ["Some service", "3"]) is { Kind: "Service crashed", Name: "Some service" } && PcProblems.Parse("Other", 1, ["x"]) is null && PcProblems.Parse("Application Error", 1000, []) is null);
+    Expect("problems: lost power is not a blue screen", PcProblems.Parse("Microsoft-Windows-Kernel-Power", 41, ["0", "0"])?.Kind == "Sudden power off" && PcProblems.Parse("Microsoft-Windows-Kernel-Power", 41, ["159"]) is { Kind: "Blue screen", Detail: "0x0000009f" }
+        && PcProblems.Parse("Microsoft-Windows-WER-SystemErrorReporting", 1001, ["0x0000009f (0x1, 0x2)", "C:\\x.dmp"]) is { Kind: "Blue screen", Detail: "0x0000009f" });
+    DateTimeOffset now = DateTimeOffset.Now;
+    PcProblem At(double minutes, string kind = "Blue screen", string name = "Windows") => new(now.AddMinutes(minutes), kind, name, "");
+    Expect("problems: one blue screen, told by two sources", PcProblems.WithoutDoubles([At(0), At(1), At(60), At(0.5, "App crashed", "a")]).Count() == 3);
+    var hour = new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);
+    Expect("problems: the same one is one mark per hour", PcProblems.ForGraphs(Enumerable.Range(0, 120).Select(i => new PcProblem(hour.AddMinutes(i), "Service crashed", "s", ""))).Count == 2);
+}
+
+void CheckFolders()
+{
+    const long MB = 1L << 20, GB = 1L << 30;
+    var before = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase) { [@"C:\"] = 50 * GB, [@"C:\Users"] = 20 * GB, [@"C:\Users\me"] = 20 * GB, [@"C:\Users\me\Old"] = 3 * GB };
+    var now = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase) { [@"C:\"] = 60 * GB, [@"C:\Users"] = 30 * GB, [@"C:\Users\me"] = 30 * GB, [@"C:\Users\me\Downloads"] = 13 * GB, [@"C:\Users\me\Small"] = 60 * MB };
+    IReadOnlyList<FolderGrowth> lines = FolderSizes.Describe(now, before);
+    Expect("folders: what grew comes first, and every byte is in one line", lines[0] is { Path: @"C:\Users\me\Downloads", Grew: 13 * GB } && lines.Sum(line => line.Size) == 60 * GB && lines.Sum(line => line.Grew) == 10 * GB);
+    Expect("folders: a deleted one is told too", lines.Any(line => line is { Path: @"C:\Users\me\Old", Size: 0, Grew: -3 * GB }) && lines.All(line => line.Path != @"C:\Users"));
+    Expect("folders: nothing grew without an earlier measurement", FolderSizes.Describe(now, null).All(line => line.Grew is null));
+    DateTimeOffset day = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    FolderSnapshot On(double days) => new(day.AddDays(days), []);
+    List<FolderSnapshot> thin = FolderSizes.Thin([On(0), On(0.1), On(7), On(7.2), On(14), On(80), On(80.1)]);
+    Expect("folders: one measurement per week is kept", thin.Select(item => Math.Round((item.At - day).TotalDays, 1)).SequenceEqual([80d, 80.1]) && FolderSizes.Thin([On(0), On(0.1)]).Count == 2 && FolderSizes.Thin([On(0), On(0.1), On(7), On(7.2)]).Select(item => Math.Round((item.At - day).TotalDays, 1)).SequenceEqual([0d, 7, 7.2]));
+    Expect("folders: compared with about a month ago", FolderSizes.FindBefore([On(0), On(20), On(40)])?.At == On(20).At && FolderSizes.FindBefore([On(0), On(50)])?.At == On(0).At && FolderSizes.FindBefore([On(0)]) is null);
+    string root = Directory.CreateTempSubdirectory("powertray-folders").FullName;
+    try
+    {
+        string deep = Directory.CreateDirectory(Path.Combine(root, "a", "b")).FullName;
+        using (FileStream file = File.Create(Path.Combine(deep, "large.bin")))
+        {
+            file.SetLength(80 * MB);
+        }
+
+        File.WriteAllText(Path.Combine(root, "small.txt"), "x");
+        var sizes = new System.Collections.Concurrent.ConcurrentDictionary<string, long>();
+        FolderSizes.Measure(root, sizes, threads: 4);
+        Expect("folders: measured with everything inside", sizes.Count == 3 && sizes[root] == 80 * MB + 1 && sizes[deep] == 80 * MB);
+    }
+    finally
+    {
+        Directory.Delete(root, recursive: true);
+    }
+
+    (string, long, long)[] drives = [(@"C:\", 15 * GB, 1000 * GB), (@"D:\", 15 * GB, 100 * GB), (@"E:\", 22 * GB, 1000 * GB)];
+    Expect("drives: almost full, and told only once", SystemAlertRules.FindFullDrives(drives, []) is [@"C:\"] && SystemAlertRules.FindFullDrives(drives, [@"E:\"]) is [@"C:\", @"E:\"]);
+}
+
+void CheckInternet()
+{
+    var good = new InternetReading("Wi-Fi", true, 3, 18, 0, -55, 800);
+    Expect("internet: says where the slow part is", good.Judge().StartsWith("Fine") && (good with { Signal = -80 }).Judge().StartsWith("Weak Wi-Fi") && (good with { RouterMs = 90 }).Judge().Contains("router") && (good with { InternetMs = 300 }).Judge().StartsWith("Slow behind")
+        && (good with { InternetMs = null }).Judge().Contains("provider") && (good with { InternetMs = null, RouterMs = null }).Judge().StartsWith("No answer") && (good with { RouterMs = null }).Judge().StartsWith("Fine") && (good with { Adapter = "" }).Judge() == "Not connected");
+    Expect("internet: signal in percent", good.SignalPercent == 90 && (good with { Signal = -30 }).SignalPercent == 100 && (good with { Signal = null }).SignalPercent is null);
+}
+
+void CheckAppPermissions()
+{
+    string key = $@"Software\PowerTrayTest{Environment.ProcessId}"; // Not the real choices of this user.
+    Microsoft.Win32.RegistryKey user = Microsoft.Win32.Registry.CurrentUser;
+    try
+    {
+        const string File = @"C:\Apps\tool.exe";
+        using (Microsoft.Win32.RegistryKey choices = user.CreateSubKey(key))
+        {
+            choices.SetValue(File, "SwapEffectUpgradeEnable=1;GpuPreference=2;");
+        }
+
+        int before = GraphicsChoice.Read(user, key, File);
+        GraphicsChoice.Set(user, key, File, GraphicsChoice.PowerSaving);
+        using (Microsoft.Win32.RegistryKey choices = user.OpenSubKey(key)!)
+        {
+            Expect("graphics chip: changed, and other choices for the app stay", before == GraphicsChoice.Fast && (string?)choices.GetValue(File) == "SwapEffectUpgradeEnable=1;GpuPreference=1;" && GraphicsChoice.Read(user, key, File) == GraphicsChoice.PowerSaving);
+        }
+
+        GraphicsChoice.Set(user, key, @"C:\Apps\other.exe", GraphicsChoice.Fast);
+        GraphicsChoice.Set(user, key, @"C:\Apps\other.exe", GraphicsChoice.Automatic);
+        using (Microsoft.Win32.RegistryKey choices = user.OpenSubKey(key)!)
+        {
+            Expect("graphics chip: Windows decides leaves nothing behind", choices.GetValueNames().Length == 1 && GraphicsChoice.Read(user, key, "not there") == GraphicsChoice.Automatic);
+        }
+
+        BackgroundApps.Switch(user, key, "App_1", isAllowed: false);
+        bool isOff = !BackgroundApps.IsAllowed(user, key, "App_1");
+        BackgroundApps.Switch(user, key, "App_1", isAllowed: true);
+        Expect("background: off and on again, allowed without a choice", isOff && BackgroundApps.IsAllowed(user, key, "App_1") && BackgroundApps.IsAllowed(user, key, "App_2"));
+    }
+    finally
+    {
+        user.DeleteSubKeyTree(key, throwOnMissingSubKey: false);
+    }
+
+    Expect("background: what starts the app", BackgroundApps.Describe("""<Extension Category="windows.backgroundTasks" EntryPoint="A.B"><BackgroundTasks><Task Type="timer"/><Task Type="systemEvent" /></BackgroundTasks></Extension><uap:Extension Category="windows.protocol"><x Type="other"/></uap:Extension>""") == "a timer, events of Windows"
+        && BackgroundApps.Describe("""<Extension Category="windows.protocol"/>""") == "");
+}
+
+void CheckBrowserSites()
+{
+    DateTimeOffset now = DateTimeOffset.Now;
+    using var sites = new BrowserSites();
+    sites.Add([100, 7], [new(5, "news.example", "news.example"), new(6, "ads.example", "news.example"), new(8, "a.example", "a.example"), new(8, "b.example", "b.example"), new(8, "c.example", "c.example"), new(8, "ads.example", "a.example"), new(9, "", "x.example"), new(-1, "x.example", "x.example"), new(10, new string('x', 200), "x.example"), null!], now);
+    Expect("browser sites: found by browser and page, parts of a page say where they are", sites.Find(7, 5, now) == "news.example" && sites.Find(100, 5, now) == "news.example" && sites.Find(8, 5, now) == "" && sites.Find(7, 6, now) == "ads.example in news.example" && sites.Find(7, 8, now) == "a.example, b.example and 1 more");
+    Expect("browser sites: broken entries are left out", new[] { 0, 9, 10, -1 }.All(page => sites.Find(7, page, now) == ""));
+    sites.Add([7], [new(5, "other.example", "other.example")], now.AddMinutes(4));
+    Expect("browser sites: the newest counts, old ones are forgotten", sites.Find(7, 5, now.AddMinutes(4)) == "other.example" && sites.Find(7, 8, now.AddMinutes(4)) == "");
+    sites.Count("Browser", "a.example", 30);
+    sites.Count("Browser", "b.example", 60);
+    sites.Count("browser", "a.example", 10);
+    sites.Count("Another", "c.example", 500);
+    IReadOnlyList<(string Site, double Share)> largest = sites.Largest("Browser", 6);
+    Expect("browser sites: largest first, only of this browser", largest[0].Site == "b.example" && Math.Abs(largest.Sum(site => site.Share) - 1) < 0.2 && largest.All(site => site.Site != "c.example"));
+    Expect("browser sites: page number from the command line", BrowserParts.ParsePage("chrome.exe --type=renderer --renderer-client-id=42 --x") == 42 && BrowserParts.ParsePage("chrome.exe") == 0);
+    using (var self = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c pause") { RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!)
+    {
+        Expect("browser sites: who started a process", ProcessReader.ReadParentId(self.Id) == Environment.ProcessId);
+        self.Kill();
+    }
+}
+
+void CheckHotKeys()
+{
+    Expect("keys: as text and back", HotKey.ToText(System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt, System.Windows.Input.Key.D7) == "Ctrl+Alt+7"
+        && HotKey.TryParse("Ctrl+Alt+7", out uint modifiers, out uint key) && modifiers == 3 && key == 0x37 && HotKey.TryParse("Win+Shift+F9", out modifiers, out key) && modifiers == 12 && key == 0x78);
+    Expect("keys: a letter alone or only Shift is no shortcut", HotKey.ToText(System.Windows.Input.ModifierKeys.Shift, System.Windows.Input.Key.A) is null && !HotKey.TryParse("A", out _, out _) && !HotKey.TryParse("Shift+A", out _, out _)
+        && HotKey.ToText(System.Windows.Input.ModifierKeys.Control, System.Windows.Input.Key.LeftCtrl) is null && !HotKey.TryParse("", out _, out _) && !HotKey.TryParse("Ctrl+Nothing", out _, out _) && !HotKey.TryParse("Ctrl+999", out _, out _));
 }
 
 async Task Check(string name, string argument, int[] exits, string[] expected, int expectedExit)

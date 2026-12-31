@@ -19,7 +19,7 @@ public sealed partial class MainViewModel
     // Fields, so that the checks leave the real screen alone.
     private Func<bool> _readPluggedIn;
     private Func<double?> _readBrightness = () => ScreenBrightness.IsOff ? null : ScreenBrightness.Percent;
-    private Action<int> _setBrightness = ScreenBrightness.Set;
+    private Action<int> _setBrightness;
     private Action<bool, int, bool> _applyRefreshRate = ScreenRefreshRate.Apply;
     // shortcut: forgotten when PowerTray restarts on battery, save it in the settings if that bothers anyone.
     private bool _saveBatteryTurnedOff;
@@ -63,6 +63,12 @@ public sealed partial class MainViewModel
     private async Task StartSavingBatteryAsync()
     {
         if (_isSwitchingSaveBattery || Battery.IsPluggedIn)
+        {
+            return;
+        }
+
+        await StopModeAsync(); // One at a time, or neither knows what to put back.
+        if (_isSwitchingSaveBattery)
         {
             return;
         }
@@ -196,6 +202,14 @@ public sealed partial class MainViewModel
     }
 
     private void OnScreenTurnedOn() => _timer.Dispatcher.BeginInvoke(() => _ = PutBrightnessBackAsync());
+
+    private void OnBrightnessChanged() => _timer.Dispatcher.BeginInvoke(() =>
+    {
+        if (!IsLessonRunning) // It puts the brightness back itself.
+        {
+            _screenDimmerService.FollowScreen();
+        }
+    });
 
     private void SaveBeforeSavingBattery(BeforeSavingBattery? before)
     {

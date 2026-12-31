@@ -19,8 +19,9 @@ namespace PowerTray;
 public sealed class TrayIconManager : IDisposable
 {
     private const string AppDisplayName = "PowerTray";
-    private const int WmHotKey = 0x0312, OpenShortcutId = 5201;
-    private const uint ModAlt = 1, ModControl = 2, ModNoRepeat = 0x4000, KeyP = 0x50;
+    private const int WmHotKey = 0x0312, FirstShortcutId = 5201;
+    private const uint ModNoRepeat = 0x4000;
+    private const string OpenKeys = "Ctrl+Alt+P";
 
     private readonly MainViewModel _viewModel;
     private readonly Func<SettingsWindow> _settingsWindowFactory;
@@ -38,7 +39,9 @@ public sealed class TrayIconManager : IDisposable
     private readonly List<(DateTime At, Alert Alert)> _heldAlerts = [];
     private readonly DispatcherTimer _heldAlertsTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private SmallWindow? _smallWindow;
-    private bool _hasOpenShortcut;
+    // What Windows calls PowerTray for now, by id from the first one on.
+    private readonly List<Action> _shortcuts = [];
+    private string _shortcutsNow = string.Empty;
     private bool _disposed;
 
     public TrayIconManager(MainViewModel viewModel, Func<SettingsWindow> settingsWindowFactory, Func<DimmerWindow> dimmerWindowFactory, Func<WindowsThemeSettingsWindow> windowsThemeSettingsWindowFactory)
@@ -63,7 +66,7 @@ public sealed class TrayIconManager : IDisposable
     public void Show()
     {
         _notifyIcon.Visible = true;
-        UpdateOpenShortcut(); // After the icon, which has to tell when the keys are taken.
+        UpdateShortcuts(); // After the icon, which has to tell when the keys are taken.
         // Later: right after the sign-in everything else starts too.
         var prepareTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = PrepareAfter };
         prepareTimer.Tick += (_, _) =>
@@ -247,7 +250,7 @@ public sealed class TrayIconManager : IDisposable
 
         _disposed = true;
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
-        UnregisterHotKey(0, OpenShortcutId);
+        ReleaseShortcuts();
         _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         _viewModel.NotificationRequested -= ViewModel_NotificationRequested;
         _viewModel.AlertRequested -= ViewModel_AlertRequested;
@@ -297,6 +300,8 @@ public sealed class TrayIconManager : IDisposable
 
         contextMenu.Items.Add(powerModeMenu);
         ToolStripMenuItem saveBatteryItem = AddItem(contextMenu.Items, "Save battery", () => _viewModel.IsSavingBattery, () => _viewModel.ToggleSaveBatteryCommand.Execute(null));
+        var modesMenu = new ToolStripMenuItem("Modes");
+        contextMenu.Items.Add(modesMenu);
         var thermalMenu = new ToolStripMenuItem();
         foreach (DellThermalProfile profile in Enum.GetValues<DellThermalProfile>())
         {
@@ -313,6 +318,9 @@ public sealed class TrayIconManager : IDisposable
             balancedItem.Text = _viewModel.BalancedBatteryPresetMenuText;
             (fullByItem.Text, fullByItem.Available) = (_viewModel.FullByMenuText.TrimStart('✓', ' '), _viewModel.CanSetFullBy);
             saveBatteryItem.Available = _viewModel.IsSaveBatteryVisible;
+            modesMenu.Available = _viewModel.ShowModes && _viewModel.Modes.Count > 0;
+            modesMenu.DropDownItems.Clear(); // The user can change them at any time.
+            modesMenu.DropDownItems.AddRange([.. _viewModel.Modes.Select(mode => new ToolStripMenuItem(mode.Name, null, (_, _) => _viewModel.ToggleModeCommand.Execute(mode)) { Checked = mode.Name == _viewModel.CurrentMode?.Name, ToolTipText = MainViewModel.TextOf(mode) })]);
             thermalMenu.Available = _viewModel.IsDellThermalControlVisible;
             thermalMenu.Text = _viewModel.IsDellThermalSyncVisible ? "Dell Thermal Profile (until next power change)" : "Dell Thermal Profile";
             ticks.ForEach(tick => tick.Item.Checked = tick.IsActive());
@@ -351,9 +359,9 @@ public sealed class TrayIconManager : IDisposable
             return;
         }
 
-        if (e.PropertyName == nameof(MainViewModel.IsOpenShortcutEnabled))
+        if (e.PropertyName is nameof(MainViewModel.IsOpenShortcutEnabled) or nameof(MainViewModel.Modes))
         {
-            UpdateOpenShortcut();
+            UpdateShortcuts();
         }
         else if (e.PropertyName == nameof(MainViewModel.KeepsWindowReady))
         {
@@ -422,33 +430,60 @@ public sealed class TrayIconManager : IDisposable
         ViewModel_AlertRequested(this, alert);
     }
 
-    private void UpdateOpenShortcut()
+    private void UpdateShortcuts()
     {
-        bool wanted = _viewModel.IsOpenShortcutEnabled;
-        if (_hasOpenShortcut == wanted)
+        var wanted = _viewModel.Shortcuts().ToList();
+        if (_viewModel.IsOpenShortcutEnabled)
+        {
+            wanted.Insert(0, ("Open PowerTray", OpenKeys, false, ToggleDashboard));
+        }
+
+        string now = string.Join("|", wanted.Select(shortcut => $"{shortcut.Name}={shortcut.Keys}"));
+        if (now == _shortcutsNow)
         {
             return;
         }
 
-        if (!wanted)
+        _shortcutsNow = now;
+        ReleaseShortcuts();
+        var taken = new List<string>();
+        foreach (var shortcut in wanted)
         {
-            UnregisterHotKey(0, OpenShortcutId);
-            _hasOpenShortcut = false;
+            _shortcuts.Add(shortcut.Run);
+            if (!HotKey.TryParse(shortcut.Keys, out uint modifiers, out uint key) || !RegisterHotKey(0, FirstShortcutId + _shortcuts.Count - 1, modifiers | (shortcut.Repeats ? 0 : ModNoRepeat), key))
+            {
+                taken.Add($"{shortcut.Keys} ({shortcut.Name})");
+            }
         }
-        else if (!(_hasOpenShortcut = RegisterHotKey(0, OpenShortcutId, ModAlt | ModControl | ModNoRepeat, KeyP)))
+
+        if (taken.Count > 0)
         {
-            ViewModel_NotificationRequested(this, "Ctrl+Alt+P does not work for PowerTray: another program already uses it.");
+            ViewModel_NotificationRequested(this, $"Another program or shortcut already uses {string.Join(", ", taken)}. Choose other keys in Settings.");
         }
+    }
+
+    private void ReleaseShortcuts()
+    {
+        for (int i = 0; i < _shortcuts.Count; i++)
+        {
+            UnregisterHotKey(0, FirstShortcutId + i);
+        }
+
+        _shortcuts.Clear();
     }
 
     private void OnThreadMessage(ref MSG message, ref bool handled)
     {
-        if (message.message != WmHotKey || message.hwnd != 0 || (int)message.wParam != OpenShortcutId)
+        int index = message.message == WmHotKey && message.hwnd == 0 ? (int)message.wParam - FirstShortcutId : -1;
+        if (index >= 0 && index < _shortcuts.Count)
         {
-            return;
+            handled = true;
+            _shortcuts[index]();
         }
+    }
 
-        handled = true;
+    private void ToggleDashboard()
+    {
         if (_dashboardWindow is { IsVisible: true, IsActive: true } window)
         {
             window.Close();

@@ -40,6 +40,10 @@ public sealed class AppSettings
     public bool ShowNpuCard { get; set; } = true;
     public bool ShowDiskCard { get; set; } = true;
     public bool ShowNetworkCard { get; set; } = true;
+    // Off: PowerTray goes online only when the user wants it.
+    public bool ShowInternetCard { get; set; }
+    // Needs the extension in the browser.
+    public bool ShowBrowserSites { get; set; }
     // The cards of all pages, by their kinds, once the user moved one.
     public List<string> CardOrder { get; set; } = [];
     // The columns of the process list.
@@ -65,6 +69,7 @@ public sealed class AppSettings
     // The process list on the Live tab; the name is from when it held the five busiest apps.
     public bool ShowTopDrain { get; set; } = true;
     public bool ShowSaveBattery { get; set; } = true;
+    public bool ShowModes { get; set; } = true;
     public bool ShowDellControls { get; set; } = true;
     public bool ShowWindowBehaviorButton { get; set; } = true;
     public bool ShowWifiProfilesButton { get; set; } = true;
@@ -90,6 +95,12 @@ public sealed class AppSettings
     // What the dimmer button goes back to.
     public double ScreenDimmerLastLevel { get; set; } = 45;
     public bool ExtendBrightnessKeysWithDimmer { get; set; }
+    // The first part of the dimmer lowers the brightness of the built-in screen, only the rest is the overlay.
+    public bool DimmerLowersScreenFirst { get; set; } = true;
+    // The levels below are saved in that scale. False without a built-in screen: then all of it is the overlay.
+    public bool IsDimmerScreenFirst { get; set; }
+    // The last level without the overlay, for the way back from the dark.
+    public double DimmerLightLevel { get; set; } = 20;
     public bool EnableDimmerSchedule { get; set; }
     // Both in minutes after midnight.
     public int DimmerEveningStart { get; set; } = 20 * 60;
@@ -118,6 +129,9 @@ public sealed class AppSettings
     public DateTimeOffset? LastNightReport { get; set; }
     public bool EnableMemoryGrowthAlert { get; set; } = true;
     public bool EnableDriveAlert { get; set; } = true;
+    public bool EnableSpaceAlert { get; set; } = true;
+    // Drives the user was told about.
+    public List<string> FullDrives { get; set; } = [];
     // What was told about the drives, so it is told once.
     public string DriveProblem { get; set; } = string.Empty;
     public bool EnableWeeklyReport { get; set; } = true;
@@ -151,6 +165,15 @@ public sealed class AppSettings
     public DateTimeOffset? FullChargeBy { get; set; }
     // Set while "Save battery" is on.
     public BeforeSavingBattery? BeforeSavingBattery { get; set; }
+    // Examples to start with. The user changes or deletes them in Settings.
+    public List<WorkMode> Modes { get; set; } =
+    [
+        new("Travel", WindowsPowerMode.BestPowerEfficiency, 25, 60),
+        new("Meeting", WindowsPowerMode.Balanced, 0),
+        new("Work", WindowsPowerMode.BestPerformance)
+    ];
+    public BeforeMode? BeforeMode { get; set; }
+    public List<AppShortcut> Shortcuts { get; set; } = [];
     // Set when it is off again, but the brightness could not come back yet.
     public BrightnessToPutBack? BrightnessToPutBack { get; set; }
     // Set while PowerTray learns the watts of this PC.

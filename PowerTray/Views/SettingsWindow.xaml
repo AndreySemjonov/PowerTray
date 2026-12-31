@@ -131,6 +131,7 @@
                                 <TextBlock Text="Hiding only takes it out of view: everything is still recorded." Style="{StaticResource Note}" />
                                 <TextBlock Text="Quick bar" Style="{StaticResource GroupTitle}" Margin="0,8,0,8" />
                                 <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" ToolTip="It is only there on battery." />
+                                <CheckBox Content="Modes button" IsChecked="{Binding ShowModes}" ToolTip="Also in the menu of the tray icon." />
                                 <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" ToolTip="Off also stops the dimming and the brightness keys below the minimum." />
                                 <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" ToolTip="Needs Dell Command | Configure." />
                                 <TextBlock Text="Readings (Live, Apps and History tabs)" Style="{StaticResource GroupTitle}" />
@@ -142,6 +143,7 @@
                                 <CheckBox Content="NPU" IsChecked="{Binding ShowNpuCard}" ToolTip="The processor for AI. The card is there only when the PC has one." />
                                 <CheckBox Content="Disk" IsChecked="{Binding ShowDiskCard}" />
                                 <CheckBox Content="Network" IsChecked="{Binding ShowNetworkCard}" />
+                                <CheckBox Content="Internet check (Live tab)" IsChecked="{Binding ShowInternetCard}" ToolTip="How fast your router and the internet answer, and how strong the Wi-Fi is: shows whether the PC, the Wi-Fi or the provider is slow. While the Live tab is open, it asks your router and the public server 1.1.1.1 (Cloudflare) every few seconds whether they are there. Nothing about you or your PC is sent." />
                                 <CheckBox Content="Battery forecast on today's History graph" IsChecked="{Binding ShowBatteryForecast}" ToolTip="A dashed line: where the battery goes if you use the PC as on the last days. Only on battery." />
                                 <CheckBox Content="Marks for alerts, updates and power plan changes" IsChecked="{Binding ShowGraphMarks}" ToolTip="Small marks at the top of the graphs on the Apps and History tabs. Point at one to see what happened then." />
                                 <TextBlock Text="Live tab: processes" Style="{StaticResource GroupTitle}" />
@@ -155,6 +157,11 @@
                                 <CheckBox Content="Small graph of its CPU use" IsChecked="{Binding ShowTrendColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Apps above, background processes below" IsChecked="{Binding SeparateBackground}" IsEnabled="{Binding ShowTopDrain}" ToolTip="Two groups: what has a window, and everything else. Without it, one list with the costliest first." />
                                 <CheckBox Content="Scripts under the app they were started in" IsChecked="{Binding GroupScripts}" IsEnabled="{Binding ShowTopDrain}" ToolTip="PowerShell, Python, Node.js and others count for the terminal or editor they were started in: one line with the watts of all of them. Open the line to see each one." />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Open the extension" Click="ExtensionButton_Click" Width="140" Height="28" Margin="10,0,0,8" />
+                                    <CheckBox Content="Sites of browser tabs" IsChecked="{Binding ShowBrowserSites}" ToolTip="Shows which site a process of Chrome, Edge, Brave, Vivaldi or Opera belongs to, and which sites use the most. Only the browser knows that, so it needs the small extension of PowerTray. Names of sites stay on this PC, in memory only." />
+                                </DockPanel>
+                                <TextBlock Text="For the sites, the browser needs our extension once: open its page Extensions, turn on Developer mode, click Load unpacked and choose the folder that opens here." Style="{StaticResource Note}" />
                                 <TextBlock Text="Tabs" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Apps" IsChecked="{Binding ShowAppsTab}" />
                                 <CheckBox Content="History" IsChecked="{Binding ShowBatteryUsageSection}" />
@@ -256,6 +263,52 @@
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>
+                    <TabItem Header="Modes and keys">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="Modes" Style="{StaticResource GroupTitle}" Margin="0,0,0,8" />
+                                <TextBlock Text="Several settings with one click in the top bar. One more click puts everything back. For keys, click the field beside the name and press them, for example Ctrl+Alt+T; Delete clears it." Style="{StaticResource Note}" />
+                                <ItemsControl ItemsSource="{Binding Modes}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1" Padding="0,0,0,8" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <DockPanel Margin="0,0,0,6">
+                                                        <Button DockPanel.Dock="Right" Content="Delete" Command="{Binding DataContext.RemoveModeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name, StringFormat=Delete {0}}" Width="70" />
+                                                        <TextBox DockPanel.Dock="Right" Width="150" Margin="6,0" Text="{Binding Keys}" IsReadOnly="True" IsReadOnlyCaretVisible="False" PreviewKeyDown="Keys_PreviewKeyDown" ToolTip="Keys that start and end this mode, everywhere in Windows. Click here and press them; Delete clears it." AutomationProperties.Name="{Binding Name, StringFormat=Keys for {0}}" />
+                                                        <TextBox Text="{Binding Name}" MaxLength="30" FontWeight="SemiBold" AutomationProperties.Name="Name of the mode" />
+                                                    </DockPanel>
+                                                    <UniformGrid Columns="2" Margin="0,0,-6,0">
+                                                        <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Plans}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Plan}" AutomationProperties.Name="Power plan" />
+                                                        <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Dimmers}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Dimmer}" AutomationProperties.Name="Dimmer level" />
+                                                        <ComboBox Margin="0,0,6,6" ItemsSource="{Binding RefreshRates}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding RefreshRate}" AutomationProperties.Name="Refresh rate" />
+                                                        <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Networks}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Wifi}" ToolTip="Starts by itself when the PC joins this Wi-Fi network, and ends when it leaves. The network now and the ones from the Wi-Fi profiles are in the list." AutomationProperties.Name="Start with a Wi-Fi network" />
+                                                    </UniformGrid>
+                                                    <DockPanel>
+                                                        <TextBlock Text="Slows these apps" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                        <TextBox Text="{Binding SlowApps}" ToolTip="Names as in the app lists, with a comma between them. They run in Efficiency mode while this mode is on." AutomationProperties.Name="Apps to slow down" />
+                                                    </DockPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Add a mode" Command="{Binding AddModeCommand}" HorizontalAlignment="Left" MinWidth="110" />
+                                <TextBlock Text="Keyboard shortcuts" Style="{StaticResource GroupTitle}" />
+                                <TextBlock Text="They work everywhere in Windows. Click a field and press the keys; Delete clears it." Style="{StaticResource Note}" />
+                                <ItemsControl ItemsSource="{Binding Shortcuts}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <TextBox DockPanel.Dock="Right" Width="150" Text="{Binding Keys}" IsReadOnly="True" IsReadOnlyCaretVisible="False" PreviewKeyDown="Keys_PreviewKeyDown" AutomationProperties.Name="{Binding Text}" />
+                                                <TextBlock Text="{Binding Text}" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
                     <TabItem Header="Alerts">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,8,0">
@@ -278,6 +331,7 @@
                                 </DockPanel>
                                 <CheckBox Content="App whose memory keeps growing" IsChecked="{Binding EnableMemoryGrowthAlert}" ToolTip="Notify when the memory of an app only ever went up, by at least 1 GB, and is now at least twice as much. Once a day per app, with a button to restart it." />
                                 <CheckBox Content="SSD wears out or has problems" IsChecked="{Binding EnableDriveAlert}" ToolTip="Notify when an SSD reports a problem, or 90% of its planned life is used. Once." />
+                                <CheckBox Content="Drive almost full" IsChecked="{Binding EnableSpaceAlert}" ToolTip="Notify once when a drive has less than a tenth and less than 20 GB free. To say which folders grew, PowerTray measures them once a week while the charger is in; this stays on your PC." />
                                 <CheckBox Content="CPU too hot" IsChecked="{Binding EnableHeatAlert}" ToolTip="Notify when the CPU was at 95 °C or slowed itself down for 3 minutes, and which app did the most work. At most every two hours." />
                                 <CheckBox Content="Charger problems" IsChecked="{Binding EnableChargerAlert}" ToolTip="Notify when the charger keeps dropping out, or when the battery drains or barely charges for 10 minutes while plugged in." />
                                 <CheckBox Content="Battery loss during sleep" IsChecked="{Binding EnableSleepDrainAlert}" ToolTip="Notify when the battery lost 5% or more in an hour or more of sleep, at 0.5% per hour or faster." />
@@ -383,6 +437,7 @@
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding DimmerEveningLevel}" AutomationProperties.Name="Dimmer in the evening, %" />
                                     <TextBlock Text="Dimmer in the evening, %" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <CheckBox Content="Dimmer lowers the screen brightness first" IsChecked="{Binding DimmerLowersScreenFirst}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Up to the mark on the slider the screen itself gets darker, which saves battery. Only behind it comes the overlay. Off: the dimmer is only the overlay. Screens without a brightness that Windows can set have only the overlay." />
                                 <CheckBox Content="Own dimmer level for battery and charger" IsChecked="{Binding EnableDimmerPerPower}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show). The last level you used on battery comes back when you unplug the charger, and the other one when you plug it in." />
                                 <TextBlock Text="To keep the dimmer off for photos or films, right-click the app in a list." Style="{StaticResource Note}" />
                                 <TextBlock Text="New PC or fresh start" Style="{StaticResource GroupTitle}" />

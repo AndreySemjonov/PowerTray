@@ -21,7 +21,7 @@ public static class StartupApps
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Run32Key = @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
     private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
-    private const string PackagesKey = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\";
+    internal const string PackagesKey = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\";
     // Windows opens the app for its name, which is slow.
     private static readonly ConcurrentDictionary<string, string?> Texts = new();
 
@@ -120,7 +120,7 @@ public static class StartupApps
     }
 
     // Names of Store apps are mostly links to a text inside the app.
-    private static string? ReadText(string? text)
+    internal static string? ReadText(string? text)
     {
         if (text is null || !text.StartsWith('@'))
         {

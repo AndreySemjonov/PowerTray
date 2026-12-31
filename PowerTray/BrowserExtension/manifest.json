@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "PowerTray sites",
+  "description": "Tells PowerTray on this PC which site each tab shows, so it can say which one uses the most. Nothing leaves the PC.",
+  "version": "1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["webNavigation", "tabs", "alarms"],
+  "host_permissions": ["http://127.0.0.1:47621/*"],
+  "background": { "service_worker": "sites.js" }
+}

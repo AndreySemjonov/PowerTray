@@ -32,6 +32,10 @@ public sealed class WindowsThemeAutomationService : IDisposable
 
     public event EventHandler? StateChanged;
     public event EventHandler<WifiProfileAppliedEventArgs>? WifiProfileApplied;
+    // The name of the network, empty without one.
+    public event EventHandler<string>? WifiChanged;
+
+    private bool IsWanted => _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork || _settingsService.Current.Modes.Any(mode => mode.Wifi.Length > 0);
 
     // Last known network; netsh is too slow to run on the UI thread.
     public string CurrentWifiSsid { get; private set; } = string.Empty;
@@ -42,7 +46,7 @@ public sealed class WindowsThemeAutomationService : IDisposable
 
     public void ApplySettings()
     {
-        if (_settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork)
+        if (IsWanted)
         {
             StartNetworkChangeListener();
             ApplyAutomation();
@@ -53,6 +57,21 @@ public sealed class WindowsThemeAutomationService : IDisposable
         _lastSsid = string.Empty;
         _manualOverrideSsid = string.Empty;
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // After a change of the settings, without applying a profile again.
+    public async void UpdateListening()
+    {
+        if (!IsWanted)
+        {
+            StopNetworkChangeListener();
+        }
+        else if (!_isListeningForNetworkChanges)
+        {
+            StartNetworkChangeListener();
+            await RefreshCurrentWifiAsync();
+            _lastSsid = CurrentWifiSsid; // The network now is no change.
+        }
     }
 
     public void MarkManualOverrideUntilNetworkChanges()
@@ -164,16 +183,14 @@ public sealed class WindowsThemeAutomationService : IDisposable
 
     private void OnNetworkChanged(object? sender, EventArgs e)
     {
-        if (_disposed ||
-            _settingsService.Current.WindowsThemeAutomationMode != WindowsThemeAutomationMode.WifiNetwork)
+        if (_disposed || !IsWanted)
         {
             return;
         }
 
         _networkChangeDebounceTimer.Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed ||
-                _settingsService.Current.WindowsThemeAutomationMode != WindowsThemeAutomationMode.WifiNetwork)
+            if (_disposed || !IsWanted)
             {
                 return;
             }
@@ -186,7 +203,7 @@ public sealed class WindowsThemeAutomationService : IDisposable
     private async void ApplyAutomation()
     {
         await RefreshCurrentWifiAsync();
-        if (_disposed || _settingsService.Current.WindowsThemeAutomationMode != WindowsThemeAutomationMode.WifiNetwork)
+        if (_disposed || !IsWanted)
         {
             return;
         }
@@ -196,9 +213,11 @@ public sealed class WindowsThemeAutomationService : IDisposable
         {
             _lastSsid = ssid;
             _manualOverrideSsid = string.Empty;
+            WifiChanged?.Invoke(this, ssid);
         }
 
-        if (string.IsNullOrWhiteSpace(ssid) ||
+        if (_settingsService.Current.WindowsThemeAutomationMode != WindowsThemeAutomationMode.WifiNetwork ||
+            string.IsNullOrWhiteSpace(ssid) ||
             ssid.Equals(_manualOverrideSsid, StringComparison.OrdinalIgnoreCase))
         {
             StateChanged?.Invoke(this, EventArgs.Empty);

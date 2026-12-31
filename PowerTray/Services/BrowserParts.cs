@@ -46,6 +46,9 @@ public static class BrowserParts
         };
     }
 
+    // The number a browser itself has for the process of a page: what its extensions see, too.
+    public static int ParsePage(string commandLine) => int.TryParse(Regex.Match(commandLine, @"\s--renderer-client-id=(\d+)").Groups[1].Value, out int page) ? page : 0;
+
     // Averages over the time recorded with parts, largest first. Time on the charger counts with what it would use on battery.
     public static IReadOnlyList<BrowserPart> Use(IEnumerable<UsageSlice> slices, string app, DateTimeOffset start, DateTimeOffset end, DrainModel model)
     {

@@ -20,7 +20,7 @@ public sealed record TimeGraph(IReadOnlyList<double?> Values, DateTimeOffset Sta
 // What the cards of the Live, Apps and History pages have in common.
 public sealed partial class MainViewModel
 {
-    private const string WattsCard = "Watts", CpuCard = "CPU", GpuCard = "GPU", NpuCard = "NPU", TemperatureCard = "Temperature", MemoryCard = "Memory", DiskCard = "Disk", NetworkCard = "Network", BatteryCard = "Battery";
+    private const string WattsCard = "Watts", CpuCard = "CPU", GpuCard = "GPU", NpuCard = "NPU", TemperatureCard = "Temperature", MemoryCard = "Memory", DiskCard = "Disk", NetworkCard = "Network", InternetCard = "Internet", BatteryCard = "Battery";
     private static readonly double[] PercentScales = [25, 50, 100];
     private static readonly double[] TemperatureScales = [100, 120];
     private static readonly double[] WattScales = [10, 20, 30, 50, 75, 100, 150, 250];
@@ -35,7 +35,8 @@ public sealed partial class MainViewModel
         [GpuCard] = new("GPU", sample => sample.GpuUsagePercent, "%", "N0", PercentScales),
         [NpuCard] = new("NPU", sample => sample.NpuUsagePercent, "%", "N0", PercentScales),
         [DiskCard] = new("Disk", sample => sample.DiskSpeed, " MB/s", "#,0.0", SpeedScales),
-        [NetworkCard] = new("Network", sample => sample.NetworkSpeed, " MB/s", "#,0.0#", SpeedScales)
+        [NetworkCard] = new("Network", sample => sample.NetworkSpeed, " MB/s", "#,0.0#", SpeedScales),
+        [InternetCard] = new("Internet", sample => sample.InternetMilliseconds, " ms", "N0", [50, 100, 200, 500, 1000, 5000])
     };
 
     private sealed record Reading(string Name, Func<SensorSample, double?> ValueOf, string Unit, string Format, IReadOnlyList<double> Scales, double Minimum = 0)
@@ -43,7 +44,7 @@ public sealed partial class MainViewModel
         public string Show(double value) => value.ToString(Format) + Unit;
     }
 
-    private static readonly string[] StandardCardOrder = [BatteryCard, WattsCard, CpuCard, TemperatureCard, MemoryCard, GpuCard, NpuCard, DiskCard, NetworkCard];
+    private static readonly string[] StandardCardOrder = [BatteryCard, WattsCard, CpuCard, TemperatureCard, MemoryCard, GpuCard, NpuCard, DiskCard, NetworkCard, InternetCard];
 
     // The user's order, and what it does not name at its usual place in the end.
     private string[] CardOrder => _settingsService.Current.CardOrder.Intersect(StandardCardOrder).Union(StandardCardOrder).ToArray();
@@ -98,6 +99,7 @@ public sealed partial class MainViewModel
             NpuCard => settings.ShowNpuCard,
             DiskCard => settings.ShowDiskCard,
             NetworkCard => settings.ShowNetworkCard,
+            InternetCard => settings.ShowInternetCard,
             _ => true
         };
     }
@@ -143,6 +145,7 @@ public sealed partial class MainViewModel
 
     private IReadOnlyList<GraphEvent> EventsBetween(DateTimeOffset start, DateTimeOffset end) => !_settingsService.Current.ShowGraphMarks ? [] :
         _alertLog.NewestFirst.Select(alert => new GraphEvent(alert.At, $"{alert.Title}: {(alert.Text.Length > 90 ? alert.Text[..90] + "..." : alert.Text)}")).Concat(_eventLog.NewestFirst.Select(item => new GraphEvent(item.At, item.Text)))
+            .Concat(_problemsOnGraphs.Select(problem => new GraphEvent(problem.At, $"{problem.Kind}: {problem.Name}")))
             .Where(item => item.At >= start && item.At < end).OrderBy(item => item.At).ToArray();
 
     // What is worth knowing about the chosen time, below the graph.

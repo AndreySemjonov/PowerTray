@@ -12,7 +12,10 @@ public enum SystemView
     Computer,
     Programs,
     Wake,
-    Changes
+    Changes,
+    Problems,
+    Space,
+    Background
 }
 
 public enum SystemColumn

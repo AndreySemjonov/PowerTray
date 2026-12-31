@@ -160,6 +160,9 @@
                     <DataTrigger Binding="{Binding Row.Kind}" Value="Network">
                         <Setter Property="BorderBrush" Value="{DynamicResource NetworkAccentBrush}" />
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding Row.Kind}" Value="Internet">
+                        <Setter Property="BorderBrush" Value="{DynamicResource NetworkAccentBrush}" />
+                    </DataTrigger>
                 </Style.Triggers>
             </Style>
             <Style x:Key="ListButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -682,6 +685,24 @@
                             </Button.Style>
                         </Button>
                     </Border>
+                    <Border DockPanel.Dock="Left" MinWidth="84" MaxWidth="130" Margin="8,0,0,0" Background="{DynamicResource ButtonPanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="7" Visibility="{Binding ShowModes, Converter={StaticResource Vis}}">
+                        <Button Content="{Binding ModeButtonText}" ContentTemplate="{StaticResource ButtonText}" Click="ModesButton_Click" ToolTip="{Binding ModeButtonToolTip}" AutomationProperties.Name="Modes">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PlanButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasMode}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <Button.ContextMenu>
+                                <ContextMenu />
+                            </Button.ContextMenu>
+                        </Button>
+                    </Border>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Height="30" Margin="12,0,0,0" Visibility="{Binding IsDellRowVisible, Converter={StaticResource Vis}}">
                             <Button Height="28" MinHeight="28" MaxWidth="170" FontSize="12" Padding="10,0" Content="{Binding ChargeButtonText}" ContentTemplate="{StaticResource ButtonText}" ToolTip="{Binding ChargeButtonToolTip}" AutomationProperties.Name="{Binding ChargeButtonToolTip}" Click="ContextMenuButton_Click">
                                 <Button.ContextMenu>
@@ -698,7 +719,7 @@
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
-                            <Button Height="28" MinHeight="28" MaxWidth="140" Margin="8,0,0,0" FontSize="12" Padding="10,0" Content="{Binding DellThermalProfileText}" ContentTemplate="{StaticResource ButtonText}" ToolTip="{Binding DellThermalButtonToolTip}" AutomationProperties.Name="{Binding DellThermalButtonToolTip}" Click="ContextMenuButton_Click" Visibility="{Binding IsDellThermalControlVisible, Converter={StaticResource Vis}}">
+                            <Button Height="28" MinHeight="28" MaxWidth="140" Margin="8,0,0,0" FontSize="12" Padding="10,0" Content="{Binding DellThermalProfileText}" ContentTemplate="{StaticResource ButtonText}" ToolTip="{Binding DellThermalButtonToolTip}" AutomationProperties.Name="{Binding DellThermalButtonToolTip}" Click="ContextMenuButton_Click" Visibility="{Binding HasRoomForThermal, Converter={StaticResource Vis}}">
                                 <Button.ContextMenu>
                                     <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                         <MenuItem Header="Follows the power plan (change this in Settings)" IsEnabled="False" Visibility="{Binding IsDellThermalSyncVisible, Converter={StaticResource Vis}}" />
@@ -727,16 +748,26 @@
                                 </Button.Style>
                                 <Button.ContextMenu>
                                     <ContextMenu DataContext="{Binding PlacementTarget.DataContext.Dimmer, RelativeSource={RelativeSource Self}}">
-                                        <MenuItem Header="Off" Command="{Binding SetPresetCommand}" CommandParameter="Off" />
+                                        <MenuItem Header="Overlay off" Command="{Binding SetPresetCommand}" CommandParameter="Off" />
                                         <MenuItem Header="Low (20%)" Command="{Binding SetPresetCommand}" CommandParameter="Low" />
                                         <MenuItem Header="Night (45%)" Command="{Binding SetPresetCommand}" CommandParameter="Night" />
                                         <MenuItem Header="Dark (70%)" Command="{Binding SetPresetCommand}" CommandParameter="Dark" />
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
-                            <TextBlock Text="Dimmer" FontSize="12" VerticalAlignment="Center" Margin="4,0,12,0" />
+                            <TextBlock Text="Dimmer" FontSize="12" VerticalAlignment="Center" Margin="4,0,12,0" Visibility="{Binding IsDashboardWide, Converter={StaticResource Vis}}" />
                             <TextBlock DockPanel.Dock="Right" Text="{Binding Dimmer.DimLevelText}" FontSize="13" FontWeight="SemiBold" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
-                            <Slider Minimum="0" Maximum="90" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Value="{Binding Dimmer.DimLevel, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Screen dimmer" />
+                            <Grid ToolTip="{Binding Dimmer.LevelToolTip}">
+                                <!-- Where the overlay begins: at 50 of 90, counted between the middles of the round handle at both ends. -->
+                                <Grid Margin="8,0" IsHitTestVisible="False" Visibility="{Binding Dimmer.LowersScreen, Converter={StaticResource Vis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="5*" />
+                                        <ColumnDefinition Width="4*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="2" Height="18" HorizontalAlignment="Right" Margin="0,0,-1,0" Background="{DynamicResource MutedTextBrush}" />
+                                </Grid>
+                                <Slider Minimum="0" Maximum="90" SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Value="{Binding Dimmer.DimLevel, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Screen dimmer" />
+                            </Grid>
                         </DockPanel>
                 </DockPanel>
             </Border>
@@ -753,6 +784,9 @@
                             <ListBoxItem Content="Short-lived" ToolTip="Programs that start and end too fast for the other lists, and who starts them" />
                             <ListBoxItem Content="May wake it" ToolTip="Devices, tasks and timers that may wake this PC from sleep" />
                             <ListBoxItem Content="By PowerTray" ToolTip="Everything PowerTray slows, pauses, limits or changes now, and the way back" />
+                            <ListBoxItem Content="Problems" ToolTip="App crashes, blue screens and errors of drivers and drives in the last 14 days" />
+                            <ListBoxItem Content="Space" ToolTip="The largest folders, and which ones grew" />
+                            <ListBoxItem Content="Background" ToolTip="Store apps that may work while their window is closed" />
                         </ListBox>
                     </DockPanel>
                     <DockPanel DockPanel.Dock="Top" Height="30" Margin="0,6,0,0" LastChildFill="False" Visibility="{Binding IsSystemListVisible, Converter={StaticResource Vis}}">
@@ -773,7 +807,7 @@
                         </Grid>
                         <TextBlock Text="{Binding SystemText}" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding HasSystemActions, Converter={StaticResource Vis}}">
-                            <Button Style="{StaticResource ListButtonStyle}" Content="{Binding SwitchSelectedText}" Click="SwitchSystemRow_Click" IsEnabled="{Binding CanSwitchSelected}" ToolTip="{Binding SwitchSelectedToolTip}" />
+                            <Button Style="{StaticResource ListButtonStyle}" Content="{Binding SwitchSelectedText}" Click="SwitchSystemRow_Click" Visibility="{Binding HasSwitch, Converter={StaticResource Vis}}" IsEnabled="{Binding CanSwitchSelected}" ToolTip="{Binding SwitchSelectedToolTip}" />
                             <Button Style="{StaticResource ListButtonStyle}" Content="{Binding OpenInWindowsText}" Command="{Binding OpenInWindowsCommand}" Visibility="{Binding HasWindowsList, Converter={StaticResource Vis}}" ToolTip="Opens the same list in Windows, where everything can be changed." />
                             <Button Style="{StaticResource ListButtonStyle}" Content="Put everything back" Click="PutEverythingBack_Click" Visibility="{Binding IsChangesView, Converter={StaticResource Vis}}" ToolTip="Ends all of these changes for good" />
                         </StackPanel>
@@ -1620,7 +1654,7 @@
                             </DockPanel>
                             <ItemsControl DockPanel.Dock="Bottom" Style="{StaticResource FactsStyle}" ItemsSource="{Binding HistoryFacts}" />
                             <ContentControl x:Name="HistoryLargeGraph" Margin="0,4,0,4" Focusable="False" DataContext="{Binding SelectedHistoryCard}" Style="{StaticResource KindStyle}">
-                                <controls:UsageDetailGraphControl DataContext="{Binding DataContext.HistoryGraph, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource TimeGraphStyle}" SelectCommand="{Binding DataContext.SelectHistoryRangeCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                <controls:UsageDetailGraphControl DataContext="{Binding DataContext.HistoryGraph, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource TimeGraphStyle}" OverlayStroke="{DynamicResource MutedTextBrush}" SelectCommand="{Binding DataContext.SelectHistoryRangeCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                             </ContentControl>
                         </DockPanel>
                     </Border>
@@ -1683,8 +1717,8 @@
                         <DockPanel Grid.Row="1" Visibility="{Binding IsHistoryCompare, Converter={StaticResource Vis}}">
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,6,6">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                                    <Button Style="{StaticResource ListButtonStyle}" Content="Same hours earlier" Command="{Binding CompareEarlierCommand}" ToolTip="Compares the first time with the same hours one day earlier, or one week earlier in the week view." />
-                                    <Button Style="{StaticResource ListButtonStyle}" Content="Start from here" Command="{Binding StartCompareCommand}" ToolTip="The time shown now becomes the first one." />
+                                    <Button Style="{StaticResource ListButtonStyle}" Content="Further back" Command="{Binding CompareEarlierCommand}" ToolTip="Compares with the same hours one more day back, or one more week in the week view." />
+                                    <Button Style="{StaticResource ListButtonStyle}" Content="Start from here" Command="{Binding StartCompareCommand}" ToolTip="The time shown now becomes the one to compare with. Then choose another one." />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Text="{Binding CompareTimesText}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
@@ -1817,6 +1851,8 @@
                                 <controls:SharesControl Facts="{Binding AppParts}" Margin="0,8,0,4" />
                                 <ItemsControl Style="{StaticResource FactsStyle}" MinHeight="0" ItemsSource="{Binding AppParts}" />
                                 <TextBlock Text="{Binding AppPartsText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding AppSitesText}" Style="{StaticResource HiddenWhenEmpty}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" FontWeight="SemiBold" Margin="0,8,0,2" ToolTip="What the tabs of each site did, as a part of all of them. PowerTray keeps this only until it closes, never in a file." />
+                                <ItemsControl Style="{StaticResource FactsStyle}" MinHeight="0" ItemsSource="{Binding AppSites}" />
                             </StackPanel>
                             <ListBox DockPanel.Dock="Top" SelectedIndex="{Binding AppPageView}" HorizontalAlignment="Left" Margin="0,10,0,0" AutomationProperties.Name="About this app" Style="{StaticResource SegmentListStyle}">
                                 <ListBoxItem Content="Running now" ToolTip="Every process of this app, and what started it" />

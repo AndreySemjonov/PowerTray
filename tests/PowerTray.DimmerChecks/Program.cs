@@ -145,12 +145,89 @@ internal static class Program
             bool closed = overlays.All(window => !window.IsVisible);
             Console.WriteLine($"{(closed ? "PASS" : "FAIL")} turning dimming off closes all overlays");
             if (!closed) failures++;
+            failures += ScreenFirst(expected.Count);
             return failures == 0 ? 0 : 1;
         }
         finally
         {
             service.Dispose();
             app.Shutdown();
+        }
+    }
+
+    // A screen that exists only here. The overlay stays nearly invisible.
+    private static int ScreenFirst(int screens)
+    {
+        int failures = 0;
+        double? brightness = 80;
+        bool pluggedIn = false, hasScreen = true;
+        var settings = new SettingsService();
+        settings.Current.EnableScreenDimmer = true;
+        using var service = new ScreenDimmerService(settings, () => brightness, percent =>
+        {
+            if (hasScreen)
+            {
+                brightness = percent;
+            }
+
+            return hasScreen;
+        }, () => pluggedIn);
+        int Overlays() => ((ICollection)typeof(ScreenDimmerService).GetField("_overlays", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(service)!).Count;
+        service.ApplySettings();
+        Settle();
+        Check("the dimmer starts at the brightness of the screen", service.LowersScreen && service.DimLevel == 10 && brightness == 80);
+        service.SetDimLevel(30);
+        service.SetDimLevel(35);
+        Settle();
+        Check("up to the mark it lowers the screen, without an overlay", brightness == 30 && Overlays() == 0 && !service.IsDimming);
+        service.SetDimLevel(51);
+        Settle();
+        Check("behind the mark the screen is at its lowest and the overlay comes on top", brightness == 0 && Overlays() == screens && Math.Abs(service.OverlayLevel - 2.25) < 0.01);
+        brightness = 40;
+        service.FollowScreen();
+        Settle();
+        Check("a brighter screen by the keys turns the overlay off", service.DimLevel == 30 && Overlays() == 0 && brightness == 40);
+        settings.Current.ScreenDimmerLastLevel = 51;
+        service.Toggle();
+        Settle();
+        bool isDark = brightness == 0 && service.DimLevel == 51;
+        service.Toggle();
+        Settle();
+        Check("the button goes to the dark and back to the last brightness", isDark && brightness == 40 && service.DimLevel == 30);
+        service.SetDimLevel(51);
+        Settle();
+        pluggedIn = true;
+        brightness = 90; // Windows has another one for the charger.
+        service.FollowScreen();
+        Settle();
+        Check("the charger does not end the dark", brightness == 0 && service.DimLevel == 51);
+        service.AcceptBrightness(60);
+        brightness = 60;
+        service.FollowScreen();
+        Settle();
+        Check("a brightness that PowerTray puts back moves the dimmer", brightness == 60 && service.DimLevel == 20);
+        hasScreen = false;
+        service.SetDimLevel(52);
+        Settle();
+        Check("without the built-in screen the dimmer is only the overlay", !service.LowersScreen && service.OverlayLevel is > 4 and < 5);
+        service.SetDimLevel(0);
+        Settle();
+        return failures;
+
+        void Settle()
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.9) };
+            timer.Tick += (_, _) => frame.Continue = false;
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+            timer.Stop();
+        }
+
+        void Check(string name, bool passed)
+        {
+            Console.WriteLine($"{(passed ? "PASS" : "FAIL")} {name} (brightness {brightness}, dimmer {service.DimLevel})");
+            failures += passed ? 0 : 1;
         }
     }
 

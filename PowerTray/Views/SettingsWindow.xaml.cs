@@ -131,6 +131,28 @@ public partial class SettingsWindow : Window
             .Any(part => part?.Contains(text, StringComparison.CurrentCultureIgnoreCase) == true)
         || LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>().Any(child => Contains(child, text));
 
+    // The field shows the keys that are pressed in it.
+    private void Keys_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not IHasKeys row || e.Key == Key.Tab)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (e.Key is Key.Delete or Key.Back && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            row.Keys = string.Empty;
+        }
+        else if (Services.HotKey.ToText(Keyboard.Modifiers, e.Key == Key.System ? e.SystemKey : e.Key) is { } keys)
+        {
+            row.Keys = keys;
+        }
+    }
+
+    private void ExtensionButton_Click(object sender, RoutedEventArgs e) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{System.IO.Path.Combine(AppContext.BaseDirectory, "BrowserExtension")}\""))?.Dispose();
+
     private void AboutButton_Click(object sender, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();

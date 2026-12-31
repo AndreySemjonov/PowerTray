@@ -154,6 +154,7 @@ public sealed partial class MainViewModel
         if (_efficiencyMode.IsOn(app.Name))
         {
             bool byHand = _slowedByHand.Remove(app.Name);
+            _fastInMode.Add(app.Name);
             if (_slowedWhileLow.Remove(app.Name) || !byHand)
             {
                 _keptFast.Add(app.Name);
@@ -439,7 +440,8 @@ public sealed partial class MainViewModel
     {
         UpdateSlowedWhileLow(pluggedIn);
         string[] onBattery = pluggedIn ? [] : [.. _settingsService.Current.EfficiencyModeAppsOnBattery, .. SlowedOverBudget];
-        string[] wanted = [.. _slowedByHand, .. _slowedWhileLow, .. onBattery, .. onBattery.SelectMany(ScriptsOf).Where(script => !_keptFast.Contains(script) && !ProcessUsageInfo.IsSystemName(script))];
+        string[] inMode = [.. (CurrentMode?.Slowed ?? []).Where(app => !_fastInMode.Contains(app) && !ProcessUsageInfo.IsSystemName(app))];
+        string[] wanted = [.. _slowedByHand, .. _slowedWhileLow, .. inMode, .. onBattery, .. onBattery.SelectMany(ScriptsOf).Where(script => !_keptFast.Contains(script) && !ProcessUsageInfo.IsSystemName(script))];
         foreach (string app in _efficiencyMode.Apps.Except(wanted, StringComparer.OrdinalIgnoreCase))
         {
             _efficiencyMode.Restore(app);

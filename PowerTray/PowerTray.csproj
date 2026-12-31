@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\AppIcon.ico" />
+    <None Include="BrowserExtension\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

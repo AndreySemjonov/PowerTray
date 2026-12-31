@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PowerTray Dimmer"
         Width="420"
-        Height="372"
+        Height="390"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         WindowStyle="None"
@@ -12,6 +12,9 @@
         Topmost="True"
         Background="Transparent"
         Foreground="{DynamicResource TextBrush}">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Vis" />
+    </Window.Resources>
     <Border Background="{DynamicResource WindowBg}"
             BorderBrush="{DynamicResource PanelBorder}"
             BorderThickness="1"
@@ -81,7 +84,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="64" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Overlay dim level"
+                            <TextBlock Text="How dark"
                                        Foreground="{DynamicResource MutedTextBrush}"
                                        VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1"
@@ -91,14 +94,33 @@
                                        HorizontalAlignment="Right" />
                         </Grid>
 
-                        <Slider Grid.Row="1"
-                                AutomationProperties.Name="Overlay dim level"
-                                Minimum="0"
-                                Maximum="90"
-                                TickFrequency="5"
-                                IsSnapToTickEnabled="True"
-                                Value="{Binding DimLevel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                Margin="0,12,0,0" />
+                        <Grid Grid.Row="1" Margin="0,12,0,0" ToolTip="{Binding LevelToolTip}">
+                            <Grid Height="24" VerticalAlignment="Top" Margin="8,0" IsHitTestVisible="False" Visibility="{Binding LowersScreen, Converter={StaticResource Vis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="5*" />
+                                    <ColumnDefinition Width="4*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="2" Height="18" HorizontalAlignment="Right" Margin="0,0,-1,0" Background="{DynamicResource MutedTextBrush}" />
+                            </Grid>
+                            <Slider AutomationProperties.Name="Screen dimmer"
+                                    Minimum="0"
+                                    Maximum="90"
+                                    SmallChange="5"
+                                    LargeChange="10"
+                                    TickFrequency="1"
+                                    IsSnapToTickEnabled="True"
+                                    IsMoveToPointEnabled="True"
+                                    VerticalAlignment="Top"
+                                    Value="{Binding DimLevel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Grid Margin="8,24,8,0" Visibility="{Binding LowersScreen, Converter={StaticResource Vis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="5*" />
+                                    <ColumnDefinition Width="4*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Screen brightness" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Grid.Column="1" Text="and an overlay" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                            </Grid>
+                        </Grid>
 
                         <UniformGrid Grid.Row="2" Columns="4" Margin="0,14,0,0">
                             <Button Content="Off" Command="{Binding SetPresetCommand}" CommandParameter="Off" Margin="0,0,6,0" />

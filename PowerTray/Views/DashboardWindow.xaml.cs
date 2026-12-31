@@ -395,6 +395,26 @@ public partial class DashboardWindow : Window
         OpenContextMenu(element);
     }
 
+    private void ModesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var button = (FrameworkElement)sender;
+        button.ContextMenu.Items.Clear();
+        foreach (Models.WorkMode mode in _viewModel.Modes)
+        {
+            bool isOn = mode.Name == _viewModel.CurrentMode?.Name;
+            button.ContextMenu.Items.Add(new MenuItem
+            {
+                Header = new TextBlock { Text = $"{mode.Name}: {MainViewModel.TextOf(mode)}" }, // As text: an underscore in a name would become an access key.
+                InputGestureText = mode.Keys, IsChecked = isOn, Command = _viewModel.ToggleModeCommand, CommandParameter = mode
+            });
+        }
+
+        button.ContextMenu.Items.Add(new Separator());
+        button.ContextMenu.Items.Add(new MenuItem { Header = "Save how it is now as a mode...", Command = _viewModel.SaveModeCommand });
+        button.ContextMenu.Items.Add(new MenuItem { Header = "Change modes and shortcuts...", Command = _viewModel.OpenModeSettingsCommand });
+        OpenContextMenu(button);
+    }
+
     // Keeps an auto-hiding window open while the right-click menu is.
     private void ContextMenu_Opening(object sender, ContextMenuEventArgs e)
     {
@@ -453,6 +473,16 @@ public partial class DashboardWindow : Window
         foreach (WindowsPowerMode? plan in new WindowsPowerMode?[] { null, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.Balanced, WindowsPowerMode.BestPerformance })
         {
             AddChoice(plans, plan is { } mode ? Services.WindowsPowerModeService.ToDisplayName(mode) : "Do not change", rule.Plan == plan, () => _viewModel.SetPlanWhileRunning(app.Name, plan));
+        }
+
+        if (_viewModel.GraphicsFilesOf(app.Name) is { Count: > 0 } files)
+        {
+            int chosen = Services.GraphicsChoice.Read(files[0]);
+            MenuItem graphics = AddMenu("Graphics chip", "This PC has two. The power-saving one makes the battery last longer, the fast one is for games and 3D. Windows keeps the choice, also without PowerTray.");
+            foreach (int choice in new[] { Services.GraphicsChoice.Automatic, Services.GraphicsChoice.PowerSaving, Services.GraphicsChoice.Fast })
+            {
+                AddChoice(graphics, MainViewModel.GraphicsText(choice), choice == chosen, () => _viewModel.ChooseGraphics(app.Name, files, choice));
+            }
         }
 
         MenuItem budget = AddMenu("Battery budget a day", _viewModel.BudgetToolTip(app.Name));

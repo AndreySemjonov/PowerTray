@@ -176,7 +176,7 @@ public static class ProcessRows
                 rows.Add(app);
                 if (app.IsExpanded)
                 {
-                    rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", process.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin, Part = process.Part, Network = process.NetworkSpeed, Wakes = process.Wakes, Trend = trendOf?.Invoke([process.ProcessId]) ?? [] }),
+                    rows.AddRange(Sort(running.Select(process => new ProcessRow($"{app.Key}\0{process.ProcessId}", process.Name, process.ProcessId, process.Started.ToFileTime(), 1, wattsOf(process.CpuPercent, process.GpuPercent), TimeSpan.Zero, process.CpuPercent, process.GpuPercent, process.MemoryBytes, process.DiskSpeed, totals) { Origin = process.Origin, Part = process.Site.Length > 0 ? process.Site : process.Part, Network = process.NetworkSpeed, Wakes = process.Wakes, Trend = trendOf?.Invoke([process.ProcessId]) ?? [] }),
                         row => row, sort == ProcessColumn.Time ? ProcessColumn.Watts : sort, isAscending));
                 }
             }
@@ -184,7 +184,7 @@ public static class ProcessRows
 
         static double? NetworkOf(IEnumerable<ProcessUsageInfo> processes) => processes.Any(process => process.NetworkSpeed.HasValue) ? processes.Sum(process => process.NetworkSpeed) : null;
         bool Contains(string name) => name.Contains(filter, StringComparison.OrdinalIgnoreCase);
-        bool IsFound(ProcessUsageInfo process) => Contains(process.Name) || Contains(process.Part) || process.ProcessId.ToString() == filter;
+        bool IsFound(ProcessUsageInfo process) => Contains(process.Name) || Contains(process.Part) || Contains(process.Site) || process.ProcessId.ToString() == filter;
     }
 
     public static IEnumerable<IGrouping<string, ProcessUsageInfo>> Group(IReadOnlyList<ProcessUsageInfo> usage, bool isGrouped)

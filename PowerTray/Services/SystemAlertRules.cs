@@ -5,6 +5,10 @@ namespace PowerTray.Services;
 // When the PC as a whole gets too hot or too full.
 public static class SystemAlertRules
 {
+    // Little space left: under a tenth of the drive, and under 20 GB. A drive already told about has to get a quarter more first.
+    public static string[] FindFullDrives(IEnumerable<(string Name, long Free, long Total)> drives, IReadOnlyCollection<string> told) =>
+        drives.Where(drive => drive.Total > 0 && drive.Free < Math.Min(drive.Total / 10d, 20d * (1L << 30)) * (told.Contains(drive.Name) ? 1.25 : 1)).Select(drive => drive.Name).ToArray();
+
     // shortcut: about where Intel laptop CPUs slow themselves down, read the limit of the CPU if others need it.
     public const double HotCelsius = 95;
     public static readonly TimeSpan HotTime = TimeSpan.FromMinutes(3);

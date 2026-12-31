@@ -19,6 +19,9 @@ public sealed class DimmerViewModel : ObservableObject
     public bool IsDimming => _screenDimmerService.IsDimming;
     public string StatusText => _screenDimmerService.StatusText;
     public string DimLevelText => $"{DimLevel:N0}%";
+    // Then the slider has a mark where the overlay begins.
+    public bool LowersScreen => _screenDimmerService.LowersScreen;
+    public string LevelToolTip => LowersScreen ? $"{StatusText}{Environment.NewLine}Up to the mark it lowers the brightness of the screen, which saves battery. Behind the mark an overlay makes it even darker." : StatusText;
 
     public double DimLevel
     {
@@ -52,7 +55,7 @@ public sealed class DimmerViewModel : ObservableObject
 
     public ICommand SetPresetCommand { get; }
     public ICommand ToggleCommand { get; }
-    public string ToggleToolTip => IsDimming ? "Dimmer off. Right-click for presets." : "Dimmer back to its last level. Right-click for presets.";
+    public string ToggleToolTip => IsDimming ? $"{(LowersScreen ? "Back to your last brightness without the overlay" : "Dimmer off")}. Right-click for presets." : $"{(LowersScreen ? "Dark, as the last time" : "Dimmer back to its last level")}. Right-click for presets.";
 
     public void Detach() => _screenDimmerService.StateChanged -= ScreenDimmerService_StateChanged;
 
@@ -66,6 +69,7 @@ public sealed class DimmerViewModel : ObservableObject
 
         double level = parameter?.ToString() switch
         {
+            "Off" when LowersScreen => DimLevel, // Without the overlay there is nothing to turn off.
             "Off" => 0,
             "Low" => 20,
             "Night" => 45,
@@ -85,6 +89,8 @@ public sealed class DimmerViewModel : ObservableObject
         OnPropertyChanged(nameof(ToggleToolTip));
         OnPropertyChanged(nameof(DimLevel));
         OnPropertyChanged(nameof(DimLevelText));
+        OnPropertyChanged(nameof(LowersScreen));
+        OnPropertyChanged(nameof(LevelToolTip));
         OnPropertyChanged(nameof(ExtendBrightnessKeys));
         OnPropertyChanged(nameof(HasLevelPerPower));
         OnPropertyChanged(nameof(StatusText));

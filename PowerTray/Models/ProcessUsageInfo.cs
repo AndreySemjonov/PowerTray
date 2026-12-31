@@ -58,6 +58,8 @@ public sealed class ProcessUsageInfo
     public double Wakes { get; init; }
     // Sent and received, in megabytes per second. Only the helper service can tell.
     public double? NetworkSpeed { get; init; }
+    // Which site a process of a browser shows. Only with the browser extension, and never saved.
+    public string Site { get; init; } = string.Empty;
     public DateTime Started { get; init; }
     // The programs that started it, first one first.
     public string Origin { get; init; } = string.Empty;

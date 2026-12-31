@@ -18,6 +18,7 @@ public static class ScreenBrightness
 
     // On any thread. Only after somebody asked for the brightness.
     public static event Action? TurnedOn;
+    public static event Action? Changed;
 
     // Not in a static constructor: Windows may call back on another thread before registering returns, which would deadlock there.
     private static void Start()
@@ -53,9 +54,10 @@ public static class ScreenBrightness
         }
     }
 
-    // Does nothing without a built-in screen. Slow: not for the UI thread.
-    public static void Set(int percent)
+    // False without a built-in screen that is on. Slow: not for the UI thread.
+    public static bool Set(int percent)
     {
+        bool isSet = false;
         try
         {
             using var searcher = new ManagementObjectSearcher("root\\WMI", "SELECT * FROM WmiMonitorBrightnessMethods WHERE Active = TRUE");
@@ -63,12 +65,15 @@ public static class ScreenBrightness
             foreach (ManagementObject screen in screens.Cast<ManagementObject>())
             {
                 screen.InvokeMethod("WmiSetBrightness", [1u, (byte)Math.Clamp(percent, 0, 100)]);
+                isSet = true;
             }
         }
         catch (Exception ex)
         {
             LogService.Error(ex, "Failed to set the screen brightness.");
         }
+
+        return isSet;
     }
 
     private static void StartOnce()
@@ -89,6 +94,7 @@ public static class ScreenBrightness
             if (id == MonitorBrightness)
             {
                 _brightness = Math.Clamp(value, 0, 100);
+                Changed?.Invoke();
             }
             else if (id == ConsoleDisplayState)
             {

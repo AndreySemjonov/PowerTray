@@ -70,6 +70,7 @@ public sealed partial class MainViewModel
         get => _historyList;
         set
         {
+            bool wasCompare = IsHistoryCompare;
             if (value >= 0 && SetProperty(ref _historyList, value))
             {
                 OnPropertyChanged(nameof(IsHistoryApps));
@@ -77,7 +78,12 @@ public sealed partial class MainViewModel
                 OnPropertyChanged(nameof(IsHistorySessions));
                 OnPropertyChanged(nameof(IsHistoryCompare));
                 OnPropertyChanged(nameof(HistoryListText));
-                _ = LoadHistoryListAsync();
+                if (IsHistoryCompare)
+                {
+                    _compareFirst ??= (Earlier(HistoryRange.From), Earlier(HistoryRange.To));
+                }
+
+                _ = wasCompare || IsHistoryCompare ? RefreshHistoryAsync() : LoadHistoryListAsync(); // The graph has its line only while comparing.
             }
         }
     }
@@ -190,25 +196,29 @@ public sealed partial class MainViewModel
     public bool HasComparedWatts { get; private set; }
     public bool HasComparedApps => ComparedApps.Count > 0;
 
-    // The time shown now becomes the first one.
-    public ICommand StartCompareCommand => _startCompareCommand ??= new RelayCommand(() =>
-    {
-        _compareFirst = HistoryRange;
-        _historyListOf = null;
-        _ = LoadHistoryListAsync();
-    });
+    // The time shown now becomes the one to compare with.
+    public ICommand StartCompareCommand => _startCompareCommand ??= new RelayCommand(() => CompareWith(HistoryRange));
 
-    // The same hours one day or week earlier than the first time.
+    // The same hours one more day or week back.
     public ICommand CompareEarlierCommand => _compareEarlierCommand ??= new RelayCommand(() =>
     {
         (DateTimeOffset from, DateTimeOffset to) = _compareFirst ?? HistoryRange;
-        // By the clock on the wall: a day can have 23 hours.
-        DateTimeOffset Earlier(DateTimeOffset time) => new(time.LocalDateTime.AddDays(-HistoryDays));
-        ShowHistoryDate(Earlier(to.AddTicks(-1)).Date);
-        _historySelection = Earlier(from) == HistoryStart && Earlier(to) == HistoryEnd ? null : (Earlier(from), Earlier(to));
-        NotifyHistoryTitle();
-        _ = RefreshHistoryAsync();
+        CompareWith((Earlier(from), Earlier(to)));
     });
+
+    private void CompareWith((DateTimeOffset, DateTimeOffset) first)
+    {
+        _compareFirst = first;
+        _historyListOf = null;
+        _ = RefreshHistoryAsync();
+    }
+
+    // By the clock on the wall: a day can have 23 hours.
+    private DateTimeOffset Earlier(DateTimeOffset time) => new(time.LocalDateTime.AddDays(-HistoryDays));
+
+    // Where the day or week with the other time starts, for its line in the graph. Null: it is the one that is shown.
+    public static DateTimeOffset? OtherStart(DateTimeOffset start, int days, DateTimeOffset first) =>
+        (int)Math.Ceiling((start - first).TotalDays / days) is var back and not 0 ? new DateTimeOffset(start.LocalDateTime.AddDays(-back * days)) : null;
 
     public ObservableCollection<WindowsBatteryUsageInfo> HistoryWindowsApps { get; } = [];
     public string HistoryWindowsText { get; private set; } = string.Empty;
@@ -311,24 +321,30 @@ public sealed partial class MainViewModel
         AppColumn sort = HistoryTable.Sort;
         AppUsageHistoryService history = _processStatsService.UsageHistory;
         // Charging depends on the user, so there is nothing to foresee.
+        DateTimeOffset? otherStart = IsHistoryCompare && _compareFirst is { } first ? OtherStart(start, days, first.From) : null;
         double? levelNow = HistoryView == 0 && IsHistoryToday && !Battery.IsPluggedIn && _settingsService.Current.ShowBatteryForecast ? Battery.Percentage : null;
         try
         {
-            (BatteryUsageSnapshot battery, IReadOnlyList<UsageSlice> slices, SensorSample?[] slots, AppUsageReport? report, double?[] forecast) = await Task.Run(() =>
+            (BatteryUsageSnapshot battery, IReadOnlyList<UsageSlice> slices, SensorSample?[] slots, AppUsageReport? report, double?[] forecast, SensorSample?[] other) = await Task.Run(() =>
             {
                 BatteryUsageSnapshot read = _batteryUsageService.GetSnapshot(start.DateTime, days);
                 if (!isRange)
                 {
-                    return (read, Array.Empty<UsageSlice>(), Array.Empty<SensorSample?>(), (AppUsageReport?)null, Array.Empty<double?>());
+                    return (read, Array.Empty<UsageSlice>(), Array.Empty<SensorSample?>(), (AppUsageReport?)null, Array.Empty<double?>(), Array.Empty<SensorSample?>());
                 }
 
                 UsageSlice[] all = history.GetSlices(start).Where(slice => slice.Start < end).ToArray();
                 int count = (int)Math.Round((end - start) / slot); // Two days a year have 23 or 25 hours.
-                double?[] levels = BatteryHistory.Levels(read.Buckets, start, slot, count);
-                SensorSample?[] built = AppUsageHistoryService.BuildSlots(all, start, slot, count)
-                    .Select((sample, i) => levels[i] is not { } level ? sample : (sample ?? new SensorSample { Timestamp = start + slot * (i + 0.5) }) with { BatteryPercent = level }).ToArray();
-                return (read, all, built, AppUsageHistoryService.BuildTable(isGrouped ? AppUsageHistoryService.GroupScripts(all) : all, from, to, batteryOnly, history.DrainModel, sort),
-                    levelNow is not { } level ? [] : BatteryHistory.Forecast(_batteryUsageService.GetSnapshot(start.DateTime.AddDays(-BatteryUsageService.RetentionDays), BatteryUsageService.RetentionDays).Buckets, start, slot, count, now, level));
+                SensorSample?[] Slots(IReadOnlyList<UsageSlice> used, BatteryUsageSnapshot charge, DateTimeOffset first)
+                {
+                    double?[] levels = BatteryHistory.Levels(charge.Buckets, first, slot, count);
+                    return AppUsageHistoryService.BuildSlots(used, first, slot, count)
+                        .Select((sample, i) => levels[i] is not { } level ? sample : (sample ?? new SensorSample { Timestamp = first + slot * (i + 0.5) }) with { BatteryPercent = level }).ToArray();
+                }
+
+                return (read, all, Slots(all, read, start), AppUsageHistoryService.BuildTable(isGrouped ? AppUsageHistoryService.GroupScripts(all) : all, from, to, batteryOnly, history.DrainModel, sort),
+                    levelNow is not { } level ? [] : BatteryHistory.Forecast(_batteryUsageService.GetSnapshot(start.DateTime.AddDays(-BatteryUsageService.RetentionDays), BatteryUsageService.RetentionDays).Buckets, start, slot, count, now, level),
+                    otherStart is not { } before ? [] : Slots(history.GetSlices(before).Where(slice => slice.Start < before + slot * count).ToArray(), _batteryUsageService.GetSnapshot(before.DateTime, days), before));
             });
             if (request != _historyRequest) // Something else was chosen meanwhile.
             {
@@ -341,7 +357,7 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(HasFullBatteryWeeks));
             if (report is not null)
             {
-                ShowHistoryRange(slices, slots, report, start, slot, from, to, forecast);
+                ShowHistoryRange(slices, slots, report, start, slot, from, to, forecast, other);
                 _ = LoadHistoryListAsync();
             }
 
@@ -354,7 +370,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    private void ShowHistoryRange(IReadOnlyList<UsageSlice> slices, SensorSample?[] slots, AppUsageReport report, DateTimeOffset start, TimeSpan slot, DateTimeOffset from, DateTimeOffset to, double?[] forecast)
+    private void ShowHistoryRange(IReadOnlyList<UsageSlice> slices, SensorSample?[] slots, AppUsageReport report, DateTimeOffset start, TimeSpan slot, DateTimeOffset from, DateTimeOffset to, double?[] forecast, SensorSample?[] other)
     {
         (_historyApps, _historySlots) = (report.Apps, slots);
         GraphSelection? selection = _historySelection is null ? null : new((int)Math.Round((from - start) / slot), (int)Math.Round((to - start) / slot) - 1);
@@ -367,13 +383,19 @@ public sealed partial class MainViewModel
                 : card with { ValueText = $"{levels[^1]:N0}%", DetailText = use.UsedPercent > 0 ? $"Used {use.UsedPercent:N0}%" : "Nothing used" };
         })));
         LiveCard shown = SelectedHistoryCard!.Row;
+        double?[] line = other.Select(sample => sample is null ? null : Readings[shown.Kind].ValueOf(sample)).ToArray();
+        if (line.Any(value => value is not null))
+        {
+            shown = shown with { Maximum = ScaleFor(shown.Points.Select(point => point.Value).Concat(line), Readings[shown.Kind].Scales) };
+        }
+
         IReadOnlyList<GraphBand> bands = BatteryHistory.Bands(BatteryUsage.Buckets);
         HistoryGraph = PastGraph(shown, slots, start, slot, isWeek
             ? [.. Enumerable.Range(0, DaysInWeek).Select(day => start.DateTime.AddDays(day).ToString("ddd d")), ""]
-            : [.. Enumerable.Range(0, 8).Select(part => $"{(start + slot * slots.Length * (part / 8d)).LocalDateTime:HH:mm}"), "24:00"]) with { Selection = selection, Bands = bands, Events = EventsBetween(start, start + slot * slots.Length), Forecast = shown.Kind == BatteryCard ? forecast : [] };
+            : [.. Enumerable.Range(0, 8).Select(part => $"{(start + slot * slots.Length * (part / 8d)).LocalDateTime:HH:mm}"), "24:00"]) with { Selection = selection, Bands = bands, Events = EventsBetween(start, start + slot * slots.Length), Forecast = shown.Kind == BatteryCard ? forecast : [], Overlay = line };
         HistoryLegend = bands.Where(band => band.Kind is not (GraphBandKind.Plan or GraphBandKind.Sleep)).DistinctBy(band => band.Kind).ToArray();
         HistoryFacts = (shown.Kind == BatteryCard ? DescribeBattery(use).Append(new("If used as usual", _historySelection is null ? DescribeForecast(forecast, start, slot) : "")) : DescribePast(shown.Kind, slots, slot, selection, report.Apps, AppUsageHistoryService.SlowedTime(slices, from, to)).Concat(
-            shown.Kind == WattsCard ? DescribeCostliest(slices, from, to, isWeek) : [])).Where(fact => fact.Text.Length > 0).ToArray();
+            shown.Kind == WattsCard ? DescribeCostliest(slices, from, to, isWeek) : [])).Prepend(new("Grey line", DescribeOther(line, shown.Kind, start, slot))).Where(fact => fact.Text.Length > 0).ToArray();
         HistoryTable.Show(Describe(report.Rows), IsBackgroundRecordingEnabled ? "No use by apps recorded in this time." : "No use by apps recorded in this time. Background readings are off, so PowerTray only records while its window is open.");
         bool batteryOnly = shown.Kind is BatteryCard or WattsCard;
         _historyAppsText = report.Duration == TimeSpan.Zero ? string.Empty
@@ -383,6 +405,17 @@ public sealed partial class MainViewModel
         {
             OnPropertyChanged(property);
         }
+    }
+
+    private string DescribeOther(double?[] line, string kind, DateTimeOffset start, TimeSpan slot)
+    {
+        if (_compareFirst is not { } first || line.Length == 0 || OtherStart(start, HistoryDays, first.From) is not { } from)
+        {
+            return string.Empty;
+        }
+
+        double[] known = line.OfType<double>().ToArray();
+        return $"{NameOf((from, new(from.LocalDateTime.AddDays(HistoryDays))))}, {(known.Length == 0 ? "nothing recorded" : $"average {Readings[kind].Show(known.Average())}")}";
     }
 
     private IEnumerable<LiveFact> DescribeBattery(BatteryUse use)
@@ -507,7 +540,7 @@ public sealed partial class MainViewModel
     {
         if (first == second)
         {
-            Show($"First time: {NameOf(first)}", "Now choose the second one: drag over the graph, go to another day with < and >, or click the button for the same hours earlier.", [], false);
+            Show($"First time: {NameOf(first)}", "Now choose the second one: drag over the graph, or go to another day with < and >.", [], false);
             return;
         }
 

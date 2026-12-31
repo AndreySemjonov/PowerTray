@@ -242,6 +242,9 @@ internal static class Program
         service.Current.DimmerLevelBeforeEvening = 10;
         service.Current.CardOrder = ["CPU", "Battery"];
         service.Current.BeforeSavingBattery = new BeforeSavingBattery(WindowsPowerMode.Balanced, 80, 40);
+        service.Current.Modes = [new WorkMode("Desk", WindowsPowerMode.BestPerformance, 30, 60, "App, Other", "Some network", "Ctrl+Alt+T"), new WorkMode("Nothing")];
+        service.Current.BeforeMode = new BeforeMode(service.Current.Modes[0], WindowsPowerMode.Balanced, null, 10, true);
+        service.Current.Shortcuts = [new AppShortcut(ShortcutAction.NextPowerPlan, "Ctrl+Shift+F5")];
         service.Current.AppTestResults = [new AppTestResult("App", new DateTime(2026, 12, 30), "Without App: 3 W less.", 3)];
         service.Current.StartWithWindows = false; // Read from Windows, not from the file.
         var window = new SettingsViewModel(service, new StartupService());
@@ -363,6 +366,38 @@ internal static class Program
         RunTask(viewModel.PutEverythingBackAsync());
         yield return ("what PowerTray changes: all of it goes back, other rules stay", !viewModel.IsSavingBattery && plans.OnBattery == WindowsPowerMode.BestPerformance && brightness == 80
             && service.Current.EfficiencyModeAppsOnBattery.Count == 0 && service.Current.AppRules is [{ App: "Some app", IsQuiet: true, Processors: 0, Plan: null, Priority: 0 }]);
+
+        // A mode, with the same screen and plans.
+        var rates = new System.Collections.Concurrent.ConcurrentQueue<(bool PluggedIn, int Rate)>();
+        SetField(viewModel, "_applyRefreshRate", (bool isIn, int rate, bool _) => rates.Enqueue((isIn, rate)));
+        service.Current.EnableScreenDimmer = true;
+        dimmer.PausedFor = "this test"; // No dark screen for whoever sits here.
+        dimmer.SetDimLevel(20);
+        plans.PluggedIn = WindowsPowerMode.Balanced;
+        var travel = new WorkMode("Travel", WindowsPowerMode.BestPowerEfficiency, 40, 60, "Slow app.exe, Other app");
+        Run("StartModeAsync", travel, second: false);
+        SpinWait.SpinUntil(() => !rates.IsEmpty, 2000);
+        yield return ("mode: on sets both power plans, the dimmer and the refresh rate, and remembers them", viewModel.HasMode && dimmer.DimLevel == 40 && plans is { OnBattery: WindowsPowerMode.BestPowerEfficiency, PluggedIn: WindowsPowerMode.BestPowerEfficiency }
+            && rates.Contains((false, 60)) && new SettingsService(service.SettingsPath).Load().BeforeMode is { Dimmer: 20, BatteryPlan: WindowsPowerMode.BestPerformance, PluggedInPlan: WindowsPowerMode.Balanced });
+        yield return ("mode: its apps are named as in the lists", travel.Slowed is ["Slow app", "Other app"]);
+        Run("StartModeAsync", new WorkMode("Meeting", WindowsPowerMode.Balanced, 0), second: false);
+        yield return ("mode: another one starts from what was there before the first", viewModel.CurrentMode?.Name == "Meeting" && service.Current.BeforeMode is { Dimmer: 20, BatteryPlan: WindowsPowerMode.BestPerformance });
+        dimmer.SetDimLevel(70);
+        Run("StopModeAsync");
+        yield return ("mode: off puts the plans back, and keeps the level the user chose meanwhile", !viewModel.HasMode && dimmer.DimLevel == 70 && plans is { OnBattery: WindowsPowerMode.BestPerformance, PluggedIn: WindowsPowerMode.Balanced });
+        Run("StartModeAsync", travel, second: false);
+        Run("StartSavingBatteryAsync");
+        yield return ("mode: Save battery ends it first", !viewModel.HasMode && service.Current.BeforeSavingBattery?.PowerMode == WindowsPowerMode.BestPerformance);
+        Run("StartModeAsync", travel, second: false);
+        yield return ("mode: and a mode ends Save battery", viewModel.HasMode && !viewModel.IsSavingBattery && service.Current.BeforeMode?.BatteryPlan == WindowsPowerMode.BestPerformance);
+        Run("StopModeAsync");
+        yield return ("shortcut: the power plans follow each other", MainViewModel.NextPlan(WindowsPowerMode.BestPerformance) == WindowsPowerMode.BestPowerEfficiency && MainViewModel.NextPlan(WindowsPowerMode.Balanced) == WindowsPowerMode.BestPerformance);
+        service.Current.Shortcuts = [new AppShortcut(ShortcutAction.DimmerDarker, "Ctrl+Alt+D"), new AppShortcut(ShortcutAction.SaveBattery, "")];
+        service.Current.Modes = [travel with { Keys = "Ctrl+Alt+T" }, new WorkMode("No keys")];
+        var shortcuts = viewModel.Shortcuts().ToArray();
+        shortcuts[0].Run();
+        yield return ("shortcut: only those with keys, and the dimmer moves", shortcuts.Length == 2 && shortcuts[1].Name == "Travel" && dimmer.DimLevel == 75);
+        dimmer.SetDimLevel(0);
         viewModel.Stop();
 
         void Plug(bool isIn)
@@ -373,10 +408,10 @@ internal static class Program
 
         Task Call(string method, params object[] arguments) => (Task)typeof(MainViewModel).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, arguments)!;
 
-        void Run(string method, object? argument = null, Action? first = null)
+        void Run(string method, object? argument = null, Action? first = null, object? second = null)
         {
             first?.Invoke();
-            RunTask(argument is null ? Call(method) : Call(method, argument));
+            RunTask(argument is null ? Call(method) : second is null ? Call(method, argument) : Call(method, argument, second));
         }
 
         void RunTask(Task task)

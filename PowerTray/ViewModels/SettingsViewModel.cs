@@ -43,6 +43,8 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showNpuCard;
     private bool _showDiskCard;
     private bool _showNetworkCard;
+    private bool _showInternetCard;
+    private bool _showBrowserSites;
     private bool _showWattsColumn;
     private bool _showGpuColumn;
     private bool _showMemoryColumn;
@@ -59,6 +61,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showSystemTab;
     private bool _showTopDrain;
     private bool _showSaveBattery;
+    private bool _showModes;
     private bool _showDellControls;
     private bool _showWindowBehaviorButton;
     private bool _showSmallWindowButton;
@@ -71,6 +74,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _extendBrightnessKeysWithDimmer;
     private bool _enableDimmerSchedule;
     private bool _enableDimmerPerPower;
+    private bool _dimmerLowersScreenFirst;
     private int _dimmerEveningStart;
     private int _dimmerEveningEnd;
     private int _dimmerEveningLevel;
@@ -86,6 +90,7 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _enableDeviceBatteryAlert;
     private bool _enableSleepDrainAlert;
     private bool _enableDriveAlert;
+    private bool _enableSpaceAlert;
     private bool _enableMemoryGrowthAlert;
     private bool _enableNightReport;
     private bool _enableWeeklyReport;
@@ -104,7 +109,7 @@ public sealed class SettingsViewModel : ObservableObject
     // What this window showed when it opened or saved last.
     private Dictionary<string, string> _asShown;
 
-    public SettingsViewModel(SettingsService settingsService, StartupService startupService)
+    public SettingsViewModel(SettingsService settingsService, StartupService startupService, Func<Task<string>>? readWifi = null)
     {
         _settingsService = settingsService;
         _startupService = startupService;
@@ -139,6 +144,8 @@ public sealed class SettingsViewModel : ObservableObject
         _showNpuCard = settings.ShowNpuCard;
         _showDiskCard = settings.ShowDiskCard;
         _showNetworkCard = settings.ShowNetworkCard;
+        _showInternetCard = settings.ShowInternetCard;
+        _showBrowserSites = settings.ShowBrowserSites;
         _showWattsColumn = settings.ShowWattsColumn;
         _showGpuColumn = settings.ShowGpuColumn;
         _showMemoryColumn = settings.ShowMemoryColumn;
@@ -153,6 +160,7 @@ public sealed class SettingsViewModel : ObservableObject
         _showSystemTab = settings.ShowSystemTab;
         _showTopDrain = settings.ShowTopDrain;
         _showSaveBattery = settings.ShowSaveBattery;
+        _showModes = settings.ShowModes;
         _showDellControls = settings.ShowDellControls;
         _showWindowBehaviorButton = settings.ShowWindowBehaviorButton;
         _showSmallWindowButton = settings.ShowSmallWindowButton;
@@ -167,6 +175,7 @@ public sealed class SettingsViewModel : ObservableObject
         _extendBrightnessKeysWithDimmer = settings.ExtendBrightnessKeysWithDimmer;
         _enableDimmerSchedule = settings.EnableDimmerSchedule;
         _enableDimmerPerPower = settings.EnableDimmerPerPower;
+        _dimmerLowersScreenFirst = settings.DimmerLowersScreenFirst;
         _dimmerEveningStart = settings.DimmerEveningStart;
         _dimmerEveningEnd = settings.DimmerEveningEnd;
         _dimmerEveningLevel = settings.DimmerEveningLevel;
@@ -182,6 +191,7 @@ public sealed class SettingsViewModel : ObservableObject
         _enableDeviceBatteryAlert = settings.EnableDeviceBatteryAlert;
         _enableSleepDrainAlert = settings.EnableSleepDrainAlert;
         _enableDriveAlert = settings.EnableDriveAlert;
+        _enableSpaceAlert = settings.EnableSpaceAlert;
         _enableMemoryGrowthAlert = settings.EnableMemoryGrowthAlert;
         _enableNightReport = settings.EnableNightReport;
         _enableWeeklyReport = settings.EnableWeeklyReport;
@@ -198,6 +208,13 @@ public sealed class SettingsViewModel : ObservableObject
         // A saved rate stays in the list when the screen is off or gone at the moment.
         BatteryRefreshRates = ScreenRefreshRate.LowerRates().Append(_batteryRefreshRate).Where(rate => rate > 0).Distinct().Order()
             .Select(rate => new RefreshRateOption(rate, $"{rate} Hz")).Prepend(new RefreshRateOption(0, "Do not change")).ToArray();
+        var networks = new ObservableCollection<ModeRow.Choice<string>>(settings.Modes.Select(mode => mode.Wifi).Concat(settings.WindowsThemeWifiRules.Select(rule => rule.Ssid))
+            .Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Select(ModeRow.StartsOn).Prepend(new(string.Empty, "Starts with a click")));
+        _ = AddWifiNowAsync(networks, readWifi);
+        Modes = new ObservableCollection<ModeRow>(settings.Modes.Select(mode => new ModeRow(mode, networks)));
+        AddModeCommand = new RelayCommand(() => Modes.Add(new ModeRow(new WorkMode(Enumerable.Range(1, 100).Select(number => $"My mode {number}").First(name => Modes.All(row => row.Name != name))), networks)));
+        RemoveModeCommand = new RelayCommand(parameter => Modes.Remove((ModeRow)parameter!));
+        Shortcuts = Enum.GetValues<ShortcutAction>().Select(action => new ShortcutRow(action, settings.Shortcuts.FirstOrDefault(shortcut => shortcut.Action == action)?.Keys ?? string.Empty)).ToArray();
         RemoveEfficiencyAppCommand = new RelayCommand(app =>
         {
             if (app is string name && EfficiencyApps.Remove(name))
@@ -457,6 +474,18 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showDiskCard, value);
     }
 
+    public bool ShowBrowserSites
+    {
+        get => _showBrowserSites;
+        set => SetProperty(ref _showBrowserSites, value);
+    }
+
+    public bool ShowInternetCard
+    {
+        get => _showInternetCard;
+        set => SetProperty(ref _showInternetCard, value);
+    }
+
     public bool ShowNetworkCard
     {
         get => _showNetworkCard;
@@ -565,6 +594,26 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetProperty(ref _showTopDrain, value);
     }
 
+    // The network now can be chosen for a mode. Asking Windows for it takes a moment.
+    private static async Task AddWifiNowAsync(ObservableCollection<ModeRow.Choice<string>> networks, Func<Task<string>>? readWifi)
+    {
+        if (readWifi is not null && await readWifi() is { Length: > 0 } wifi && !networks.Any(network => network.Value.Equals(wifi, StringComparison.OrdinalIgnoreCase)))
+        {
+            networks.Add(ModeRow.StartsOn(wifi));
+        }
+    }
+
+    public bool ShowModes
+    {
+        get => _showModes;
+        set => SetProperty(ref _showModes, value);
+    }
+
+    public ObservableCollection<ModeRow> Modes { get; }
+    public ICommand AddModeCommand { get; }
+    public ICommand RemoveModeCommand { get; }
+    public IReadOnlyList<ShortcutRow> Shortcuts { get; }
+
     public bool ShowSaveBattery
     {
         get => _showSaveBattery;
@@ -635,6 +684,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _dimmerEveningStart;
         set => SetProperty(ref _dimmerEveningStart, value);
+    }
+
+    public bool DimmerLowersScreenFirst
+    {
+        get => _dimmerLowersScreenFirst;
+        set => SetProperty(ref _dimmerLowersScreenFirst, value);
     }
 
     public bool EnableDimmerPerPower
@@ -727,6 +782,12 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _enableMemoryGrowthAlert;
         set => SetProperty(ref _enableMemoryGrowthAlert, value);
+    }
+
+    public bool EnableSpaceAlert
+    {
+        get => _enableSpaceAlert;
+        set => SetProperty(ref _enableSpaceAlert, value);
     }
 
     public bool EnableDriveAlert
@@ -973,6 +1034,18 @@ public sealed class SettingsViewModel : ObservableObject
             return;
         }
 
+        if (Modes.Any(row => string.IsNullOrWhiteSpace(row.Name)) || Modes.DistinctBy(row => row.Name.Trim(), StringComparer.CurrentCultureIgnoreCase).Count() < Modes.Count)
+        {
+            Status = "Every mode needs its own name.";
+            return;
+        }
+
+        if (Modes.Select(row => row.Keys).Concat(Shortcuts.Select(row => row.Keys)).Append(EnableOpenShortcut ? "Ctrl+Alt+P" : string.Empty).Where(keys => keys.Length > 0).GroupBy(keys => keys).FirstOrDefault(group => group.Count() > 1) is { } twice)
+        {
+            Status = $"{twice.Key} is used twice.";
+            return;
+        }
+
         string encryptedBiosSetupPassword = _settingsService.Current.EncryptedBiosSetupPassword;
         if (!string.IsNullOrEmpty(BiosSetupPassword))
         {
@@ -1050,6 +1123,8 @@ public sealed class SettingsViewModel : ObservableObject
             ShowNpuCard = ShowNpuCard,
             ShowDiskCard = ShowDiskCard,
             ShowNetworkCard = ShowNetworkCard,
+            ShowInternetCard = ShowInternetCard,
+            ShowBrowserSites = ShowBrowserSites,
             ShowWattsColumn = ShowWattsColumn,
             ShowGpuColumn = ShowGpuColumn,
             ShowMemoryColumn = ShowMemoryColumn,
@@ -1065,6 +1140,9 @@ public sealed class SettingsViewModel : ObservableObject
             ShowSystemTab = ShowSystemTab,
             ShowTopDrain = ShowTopDrain,
             ShowSaveBattery = ShowSaveBattery,
+            ShowModes = ShowModes,
+            Modes = Modes.Select(row => row.ToMode()).ToList(),
+            Shortcuts = Shortcuts.Where(row => row.Keys.Length > 0).Select(row => new AppShortcut(row.Action, row.Keys)).ToList(),
             ShowDellControls = ShowDellControls,
             ShowWindowBehaviorButton = ShowWindowBehaviorButton,
             ShowSmallWindowButton = ShowSmallWindowButton,
@@ -1078,6 +1156,7 @@ public sealed class SettingsViewModel : ObservableObject
             ExtendBrightnessKeysWithDimmer = EnableScreenDimmer && ExtendBrightnessKeysWithDimmer,
             EnableDimmerSchedule = EnableDimmerSchedule,
             EnableDimmerPerPower = EnableDimmerPerPower,
+            DimmerLowersScreenFirst = DimmerLowersScreenFirst,
             DimmerEveningStart = DimmerEveningStart,
             DimmerEveningEnd = DimmerEveningEnd,
             DimmerEveningLevel = DimmerEveningLevel,
@@ -1093,6 +1172,7 @@ public sealed class SettingsViewModel : ObservableObject
             EnableDeviceBatteryAlert = EnableDeviceBatteryAlert,
             EnableSleepDrainAlert = EnableSleepDrainAlert,
             EnableDriveAlert = EnableDriveAlert,
+            EnableSpaceAlert = EnableSpaceAlert,
             EnableMemoryGrowthAlert = EnableMemoryGrowthAlert,
             EnableNightReport = EnableNightReport,
             EnableWeeklyReport = EnableWeeklyReport,

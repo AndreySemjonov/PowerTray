@@ -58,6 +58,10 @@ public sealed class SettingsService
     {
         settings.SensorSampleIntervalSeconds = Math.Clamp(settings.SensorSampleIntervalSeconds, 1, 60);
         settings.ScreenDimmerLevel = Math.Clamp(settings.ScreenDimmerLevel, 0, 90);
+        settings.DimmerLightLevel = Math.Clamp(settings.DimmerLightLevel, 0, 50);
+        settings.Modes = (settings.Modes ?? []).Where(mode => mode is { Name.Length: > 0, SlowApps: not null, Wifi: not null, Keys: not null }).DistinctBy(mode => mode.Name).ToList();
+        settings.FullDrives ??= [];
+        settings.Shortcuts = (settings.Shortcuts ?? []).Where(shortcut => shortcut is { Keys: not null }).ToList();
         settings.DimmerEveningLevel = Math.Clamp(settings.DimmerEveningLevel, 5, 90);
         settings.DimmerEveningStart = Math.Clamp(settings.DimmerEveningStart, 0, 24 * 60 - 1);
         settings.DimmerEveningEnd = Math.Clamp(settings.DimmerEveningEnd, 0, 24 * 60 - 1);
@@ -113,9 +117,13 @@ public sealed class SettingsService
         settings.LastUpdateCheck = own.LastUpdateCheck;
         settings.LearnReminderShown = own.LearnReminderShown;
         settings.ScreenDimmerLevel = own.ScreenDimmerLevel;
+        settings.ScreenDimmerLastLevel = own.ScreenDimmerLastLevel;
+        settings.IsDimmerScreenFirst = own.IsDimmerScreenFirst;
+        settings.DimmerLightLevel = own.DimmerLightLevel;
         settings.DimmerLevelBeforeEvening = own.DimmerLevelBeforeEvening;
         settings.BeforeAppPlan = own.BeforeAppPlan;
         settings.BeforeSavingBattery = own.BeforeSavingBattery;
+        settings.BeforeMode = own.BeforeMode;
         settings.BrightnessBeforeLesson = own.BrightnessBeforeLesson;
         settings.BrightnessToPutBack = own.BrightnessToPutBack;
         settings.ChargeTopUpRestoreMode = own.ChargeTopUpRestoreMode;
@@ -126,6 +134,7 @@ public sealed class SettingsService
         settings.DimmerPluggedIn = own.DimmerPluggedIn;
         settings.LastNightReport = own.LastNightReport;
         settings.DriveProblem = own.DriveProblem;
+        settings.FullDrives = own.FullDrives;
     }
 
     public void Save(AppSettings settings)

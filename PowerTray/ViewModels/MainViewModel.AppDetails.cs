@@ -196,6 +196,9 @@ public sealed partial class MainViewModel
     // Of a browser: what its processes were for, in the time of the graph.
     public IReadOnlyList<LiveFact> AppParts { get; private set; } = [];
     public string AppPartsText { get; private set; } = string.Empty;
+    // Of a browser with the extension: the sites, since PowerTray started. They are kept only in memory.
+    public IReadOnlyList<LiveFact> AppSites { get; private set; } = [];
+    public string AppSitesText { get; private set; } = string.Empty;
 
     private void RefreshAppParts(string? app, IReadOnlyList<UsageSlice> slices, DateTimeOffset from, DateTimeOffset to)
     {
@@ -206,9 +209,14 @@ public sealed partial class MainViewModel
             Share = BrowserParts.Amount(part),
             Shade = 1 - 0.85 * i / parts.Count
         }).ToArray();
-        AppPartsText = AppParts.Count == 0 ? string.Empty : BrowserParts.Describe(parts);
+        BrowserSites sites = _processStatsService.Sites;
+        AppSites = app is null ? [] : sites.Largest(app, 6).Select(site => new LiveFact(site.Site, $"{site.Share * 100:N0}%")).ToArray();
+        AppSitesText = AppSites.Count > 0 ? $"SITES SINCE {sites.Since:HH:mm}" : string.Empty;
+        AppPartsText = AppParts.Count == 0 || AppSites.Count > 0 ? string.Empty : BrowserParts.Describe(parts);
         OnPropertyChanged(nameof(AppParts));
         OnPropertyChanged(nameof(AppPartsText));
+        OnPropertyChanged(nameof(AppSites));
+        OnPropertyChanged(nameof(AppSitesText));
     }
 
     private void RefreshAppProcesses(string app)

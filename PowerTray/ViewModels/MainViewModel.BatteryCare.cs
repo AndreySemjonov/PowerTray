@@ -433,6 +433,12 @@ public sealed partial class MainViewModel
         }
 
         _refreshRatePluggedIn = pluggedIn;
+        if (CurrentMode is { RefreshRate: > 0 } mode) // On the charger too. The lower one of both.
+        {
+            _ = Task.Run(() => _applyRefreshRate(false, pluggedIn || rate <= 0 ? mode.RefreshRate : Math.Min(rate, mode.RefreshRate), wasLowered));
+            return;
+        }
+
         _ = Task.Run(() => _applyRefreshRate(pluggedIn, lowerAnyway ? ScreenRefreshRate.LowerRates().FirstOrDefault(lower => lower >= SavingRefreshRate) : rate, wasLowered));
     }
 

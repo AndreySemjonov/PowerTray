@@ -77,14 +77,18 @@ public partial class App : System.Windows.Application
         var windowsPowerModeService = new WindowsPowerModeService();
         var batteryUsageService = new BatteryUsageService();
         var windowsBatteryUsageService = new ElevatedWindowsBatteryUsageService();
-        _screenDimmerService = new ScreenDimmerService(settingsService);
+        _screenDimmerService = new ScreenDimmerService(settingsService, () => ScreenBrightness.IsOff ? null : ScreenBrightness.Percent, ScreenBrightness.Set);
         _screenDimmerService.ApplySettings();
         _windowsThemeAutomationService = new WindowsThemeAutomationService(settingsService);
 
         _mainViewModel = new MainViewModel(settingsService, cctkService, batteryService, sensorService, processStatsService, windowsPowerModeService, batteryUsageService, windowsBatteryUsageService, _screenDimmerService, _windowsThemeAutomationService);
         SettingsViewModel CreateSettings()
         {
-            var settingsViewModel = new SettingsViewModel(settingsService, startupService);
+            var settingsViewModel = new SettingsViewModel(settingsService, startupService, async () =>
+            {
+                await _windowsThemeAutomationService.RefreshCurrentWifiAsync();
+                return _windowsThemeAutomationService.CurrentWifiSsid;
+            });
             settingsViewModel.Saved += (_, _) =>
             {
                 ThemeService.Apply(settingsService.Current.Theme);
@@ -125,6 +129,7 @@ public partial class App : System.Windows.Application
 
         bool isBackgroundLaunch = forceMinimized || settingsService.Current.StartMinimized;
         _mainViewModel.Start(allowStartupElevation: !isBackgroundLaunch);
+        processStatsService.Sites.Update(settingsService.Current.ShowBrowserSites);
         _ = Task.Run(StartupCosts.WatchAsync);
         if (e.Args.Contains(CrashRestart.Argument))
         {

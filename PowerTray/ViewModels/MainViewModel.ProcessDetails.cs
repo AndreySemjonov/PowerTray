@@ -188,6 +188,9 @@ public sealed partial class MainViewModel
         yield return new(processes.Length == 1 ? "PID" : "Processes", processes.Length == 1 ? $"{processes[0].ProcessId}" : $"{processes.Length}");
         yield return new("Running since", processes[0].Started.ToString(processes[0].Started.Date == DateTime.Today ? "HH:mm:ss" : "d MMM HH:mm"));
         yield return new("Started by", processes[0].Origin);
+        yield return new("Site", processes.Length == 1 ? processes[0].Site : "");
+        yield return new("Busiest sites now", processes.Length == 1 ? "" : string.Join(", ", processes.Where(process => process.Site.Length > 0).GroupBy(process => process.Site).Select(site => (site.Key, Percent: site.Sum(process => process.CpuPercent + process.GpuPercent)))
+            .Where(site => site.Percent >= 0.05).OrderByDescending(site => site.Percent).Take(3).Select(site => $"{site.Key} {site.Percent:N1}%")));
         yield return new("Wakes the CPU", $"{row.Wakes:N0} times a second");
         yield return new("NPU", processes.Sum(process => process.NpuPercent) is >= 0.05 and { } npu ? $"{npu:N1}%" : "");
         // A number can belong to a newer process by now, which then did not start this one.

@@ -6,7 +6,7 @@ namespace PowerTray.ViewModels;
 // Everything PowerTray changes now, on the System tab, and the way back.
 public sealed partial class MainViewModel
 {
-    private const string SlowedKind = "slowed", PausedKind = "paused", LimitKind = "limit", PriorityKind = "priority", PlanKind = "plan", SavingKind = "saving", AwakeKind = "awake";
+    private const string SlowedKind = "slowed", PausedKind = "paused", LimitKind = "limit", PriorityKind = "priority", PlanKind = "plan", SavingKind = "saving", AwakeKind = "awake", ModeKind = "mode";
     private const string ChangesNote = "What PowerTray changes on this PC. When PowerTray closes, all of it goes back by itself, and what you set for an app comes back at the next start. \"Put back\" ends it for good.";
 
     public bool IsChangesView => _systemView == SystemView.Changes;
@@ -19,9 +19,14 @@ public sealed partial class MainViewModel
             Add(SavingKind, "Save battery", $"Power efficiency, darker screen{(_settingsService.Current.SaveBatterySlowsApps ? ", apps you are not using are slowed" : "")}", "Until the charger or a click");
         }
 
+        if (CurrentMode is { } mode)
+        {
+            Add(ModeKind, mode.Name, $"Mode: {TextOf(mode)}", "Until you end it");
+        }
+
         foreach (string app in _efficiencyMode.Apps.Union(_settingsService.Current.EfficiencyModeAppsOnBattery, StringComparer.OrdinalIgnoreCase))
         {
-            Add(SlowedKind, app, "Efficiency mode", _slowedByHand.Contains(app) ? "Until it closes" : IsSlowedOnBattery(app) ? "Always on battery" : _slowedWhileLow.Contains(app) ? "While you do not use it" : SlowedOverBudget.Contains(app, StringComparer.OrdinalIgnoreCase) ? "Battery budget used up" : "With the app it was started in", _efficiencyMode.IsOn(app));
+            Add(SlowedKind, app, "Efficiency mode", _slowedByHand.Contains(app) ? "Until it closes" : CurrentMode?.Slowed.Contains(app, StringComparer.OrdinalIgnoreCase) == true ? "While the mode is on" : IsSlowedOnBattery(app) ? "Always on battery" : _slowedWhileLow.Contains(app) ? "While you do not use it" : SlowedOverBudget.Contains(app, StringComparer.OrdinalIgnoreCase) ? "Battery budget used up" : "With the app it was started in", _efficiencyMode.IsOn(app));
         }
 
         foreach (string app in _pausedApps.Processes.Select(process => _processStatsService.ReadName(process.Id)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
@@ -68,10 +73,14 @@ public sealed partial class MainViewModel
                 _saveBatteryTurnedOff = true;
                 await StopSavingBatteryAsync(Battery.IsPluggedIn);
                 break;
+            case ModeKind:
+                await StopModeAsync();
+                break;
             case SlowedKind:
                 _slowedByHand.Remove(app);
                 _slowedWhileLow.Remove(app);
                 _keptFast.Add(app);
+                _fastInMode.Add(app);
                 _settingsService.Current.EfficiencyModeAppsOnBattery.RemoveAll(name => name.Equals(app, StringComparison.OrdinalIgnoreCase));
                 _settingsService.Save(_settingsService.Current);
                 _efficiencyMode.Restore(app);
