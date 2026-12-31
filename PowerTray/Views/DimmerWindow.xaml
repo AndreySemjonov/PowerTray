@@ -118,7 +118,7 @@
                                     <ColumnDefinition Width="4*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Screen brightness" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
-                                <TextBlock Grid.Column="1" Text="and an overlay" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Grid.Column="1" Text="and a darker picture" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
                             </Grid>
                         </Grid>
 
@@ -143,7 +143,7 @@
                 </Border>
 
                 <TextBlock Grid.Row="3"
-                           Text="Turn this feature on from Settings first. The overlay is click-through. Brightness keys depend on laptop firmware; Ctrl+F7/F8 and Ctrl+Alt+Down/Up are available when key extension is enabled."
+                           Text="Brightness keys depend on laptop firmware; Ctrl+F7/F8 and Ctrl+Alt+Down/Up are available when key extension is enabled."
                            Foreground="{DynamicResource MutedTextBrush}"
                            FontSize="10"
                            TextWrapping="Wrap"

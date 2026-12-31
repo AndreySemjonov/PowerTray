@@ -19,9 +19,9 @@ public sealed class DimmerViewModel : ObservableObject
     public bool IsDimming => _screenDimmerService.IsDimming;
     public string StatusText => _screenDimmerService.StatusText;
     public string DimLevelText => $"{DimLevel:N0}%";
-    // Then the slider has a mark where the overlay begins.
+    // Then the slider has a mark where the screen is at its lowest.
     public bool LowersScreen => _screenDimmerService.LowersScreen;
-    public string LevelToolTip => LowersScreen ? $"{StatusText}{Environment.NewLine}Up to the mark it lowers the brightness of the screen, which saves battery. Behind the mark an overlay makes it even darker." : StatusText;
+    public string LevelToolTip => LowersScreen ? $"{StatusText}{Environment.NewLine}Up to the mark it lowers the brightness of the screen, which saves battery. Behind the mark the picture itself gets darker." : StatusText;
 
     public double DimLevel
     {
@@ -55,7 +55,7 @@ public sealed class DimmerViewModel : ObservableObject
 
     public ICommand SetPresetCommand { get; }
     public ICommand ToggleCommand { get; }
-    public string ToggleToolTip => IsDimming ? $"{(LowersScreen ? "Back to your last brightness without the overlay" : "Dimmer off")}. Right-click for presets." : $"{(LowersScreen ? "Dark, as the last time" : "Dimmer back to its last level")}. Right-click for presets.";
+    public string ToggleToolTip => IsDimming ? $"{(LowersScreen ? "Back to your last brightness before the mark" : "Dimmer off")}. Right-click for presets." : $"{(LowersScreen ? "Dark, as the last time" : "Dimmer back to its last level")}. Right-click for presets.";
 
     public void Detach() => _screenDimmerService.StateChanged -= ScreenDimmerService_StateChanged;
 
@@ -69,7 +69,7 @@ public sealed class DimmerViewModel : ObservableObject
 
         double level = parameter?.ToString() switch
         {
-            "Off" when LowersScreen => DimLevel, // Without the overlay there is nothing to turn off.
+            "Off" when LowersScreen => DimLevel, // Before the mark there is nothing to turn off.
             "Off" => 0,
             "Low" => 20,
             "Night" => 45,

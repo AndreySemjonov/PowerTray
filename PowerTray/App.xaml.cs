@@ -77,7 +77,7 @@ public partial class App : System.Windows.Application
         var windowsPowerModeService = new WindowsPowerModeService();
         var batteryUsageService = new BatteryUsageService();
         var windowsBatteryUsageService = new ElevatedWindowsBatteryUsageService();
-        _screenDimmerService = new ScreenDimmerService(settingsService, () => ScreenBrightness.IsOff ? null : ScreenBrightness.Percent, ScreenBrightness.Set);
+        _screenDimmerService = new ScreenDimmerService(settingsService, () => ScreenBrightness.IsOff ? null : ScreenBrightness.Percent, ScreenBrightness.Set, dimPicture: ScreenColorEffect.Dim);
         _screenDimmerService.ApplySettings();
         _windowsThemeAutomationService = new WindowsThemeAutomationService(settingsService);
 

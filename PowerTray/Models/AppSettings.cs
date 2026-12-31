@@ -95,11 +95,11 @@ public sealed class AppSettings
     // What the dimmer button goes back to.
     public double ScreenDimmerLastLevel { get; set; } = 45;
     public bool ExtendBrightnessKeysWithDimmer { get; set; }
-    // The first part of the dimmer lowers the brightness of the built-in screen, only the rest is the overlay.
+    // The first part of the dimmer lowers the brightness of the built-in screen, only the rest makes the picture darker.
     public bool DimmerLowersScreenFirst { get; set; } = true;
-    // The levels below are saved in that scale. False without a built-in screen: then all of it is the overlay.
+    // The levels below are saved in that scale. False without a built-in screen: then all of it makes the picture darker.
     public bool IsDimmerScreenFirst { get; set; }
-    // The last level without the overlay, for the way back from the dark.
+    // The last level before the mark, for the way back from the dark.
     public double DimmerLightLevel { get; set; } = 20;
     public bool EnableDimmerSchedule { get; set; }
     // Both in minutes after midnight.

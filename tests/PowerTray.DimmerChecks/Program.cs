@@ -155,6 +155,48 @@ internal static class Program
         }
     }
 
+    private static int ColorEffect(int screens)
+    {
+        int failures = 0;
+        bool isFree = true;
+        var asked = new List<double>();
+        var settings = new SettingsService();
+        settings.Current.EnableScreenDimmer = true;
+        settings.Current.ScreenDimmerLevel = 2;
+        using (var service = new ScreenDimmerService(settings, dimPicture: percent =>
+        {
+            asked.Add(percent);
+            return isFree;
+        }))
+        {
+            int Overlays() => ((ICollection)typeof(ScreenDimmerService).GetField("_overlays", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(service)!).Count;
+            service.ApplySettings();
+            Check("the color effect dims without an overlay", asked[^1] == 2 && Overlays() == 0);
+            isFree = false;
+            typeof(ScreenDimmerService).GetMethod("TopmostTimer_Tick", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(service, [null, EventArgs.Empty]);
+            Check("the overlay takes over when another program has the effect", Overlays() == screens);
+            isFree = true;
+            typeof(ScreenDimmerService).GetMethod("TopmostTimer_Tick", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(service, [null, EventArgs.Empty]);
+            Check("and goes when the effect is free again", Overlays() == 0);
+            service.PausedFor = "an app";
+            Check("the effect ends for an app without dimmer", asked[^1] == 0);
+            service.PausedFor = null;
+        }
+
+        Check("the effect ends with PowerTray", asked[^1] == 0);
+
+        // The real one, hardly visible and only for a moment.
+        bool isOn = ScreenColorEffect.Dim(1), isSetTwice = ScreenColorEffect.Dim(2), isOff = ScreenColorEffect.Dim(0);
+        Check("Windows takes the real effect and gives it back", isOn && isSetTwice && isOff);
+        return failures;
+
+        void Check(string name, bool isRight)
+        {
+            Console.WriteLine($"{(isRight ? "PASS" : "FAIL")} {name}");
+            failures += isRight ? 0 : 1;
+        }
+    }
+
     // A screen that exists only here. The overlay stays nearly invisible.
     private static int ScreenFirst(int screens)
     {
@@ -163,6 +205,7 @@ internal static class Program
         bool pluggedIn = false, hasScreen = true;
         var settings = new SettingsService();
         settings.Current.EnableScreenDimmer = true;
+        failures += ColorEffect(screens);
         using var service = new ScreenDimmerService(settings, () => brightness, percent =>
         {
             if (hasScreen)

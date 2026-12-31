@@ -748,7 +748,7 @@
                                 </Button.Style>
                                 <Button.ContextMenu>
                                     <ContextMenu DataContext="{Binding PlacementTarget.DataContext.Dimmer, RelativeSource={RelativeSource Self}}">
-                                        <MenuItem Header="Overlay off" Command="{Binding SetPresetCommand}" CommandParameter="Off" />
+                                        <MenuItem Header="Off" Command="{Binding SetPresetCommand}" CommandParameter="Off" />
                                         <MenuItem Header="Low (20%)" Command="{Binding SetPresetCommand}" CommandParameter="Low" />
                                         <MenuItem Header="Night (45%)" Command="{Binding SetPresetCommand}" CommandParameter="Night" />
                                         <MenuItem Header="Dark (70%)" Command="{Binding SetPresetCommand}" CommandParameter="Dark" />
@@ -758,7 +758,7 @@
                             <TextBlock Text="Dimmer" FontSize="12" VerticalAlignment="Center" Margin="4,0,12,0" Visibility="{Binding IsDashboardWide, Converter={StaticResource Vis}}" />
                             <TextBlock DockPanel.Dock="Right" Text="{Binding Dimmer.DimLevelText}" FontSize="13" FontWeight="SemiBold" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
                             <Grid ToolTip="{Binding Dimmer.LevelToolTip}">
-                                <!-- Where the overlay begins: at 50 of 90, counted between the middles of the round handle at both ends. -->
+                                <!-- Where the screen is at its lowest: at 50 of 90, counted between the middles of the round handle at both ends. -->
                                 <Grid Margin="8,0" IsHitTestVisible="False" Visibility="{Binding Dimmer.LowersScreen, Converter={StaticResource Vis}}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="5*" />
