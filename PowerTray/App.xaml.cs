@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using PowerTray.Models;
 using PowerTray.Services;
 using PowerTray.ViewModels;
 using PowerTray.Views;
@@ -130,7 +131,11 @@ public partial class App : System.Windows.Application
         bool isBackgroundLaunch = forceMinimized || settingsService.Current.StartMinimized;
         _mainViewModel.Start(allowStartupElevation: !isBackgroundLaunch);
         processStatsService.Sites.Update(settingsService.Current.ShowBrowserSites);
-        _ = Task.Run(StartupCosts.WatchAsync);
+        if (settingsService.Current.IsOn(Feature.StartupCosts))
+        {
+            _ = Task.Run(StartupCosts.WatchAsync);
+        }
+
         if (e.Args.Contains(CrashRestart.Argument))
         {
             _mainViewModel.TellRestarted();

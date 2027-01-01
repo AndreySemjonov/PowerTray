@@ -11,4 +11,6 @@ public sealed class WindowsBatteryUsageRequest
     public int CctkChargeStart { get; init; }
     public int CctkChargeStop { get; init; }
     public string CctkSetupPassword { get; init; } = string.Empty;
+    public LaptopDevices Device { get; init; }
+    public bool DeviceOn { get; init; }
 }

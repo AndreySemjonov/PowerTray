@@ -6,7 +6,7 @@ namespace PowerTray.ViewModels;
 // Everything PowerTray changes now, on the System tab, and the way back.
 public sealed partial class MainViewModel
 {
-    private const string SlowedKind = "slowed", PausedKind = "paused", LimitKind = "limit", PriorityKind = "priority", PlanKind = "plan", SavingKind = "saving", AwakeKind = "awake", ModeKind = "mode", BoostKind = "boost", ScreenSavingKind = "screen";
+    private const string SlowedKind = "slowed", PausedKind = "paused", LimitKind = "limit", PriorityKind = "priority", PlanKind = "plan", SavingKind = "saving", AwakeKind = "awake", ModeKind = "mode", BoostKind = "boost", ScreenSavingKind = "screen", PowerKind = "power", DeviceKind = "device";
     private const string ChangesNote = "What PowerTray changes on this PC. When PowerTray closes, all of it goes back by itself, and what you set for an app comes back at the next start. \"Put back\" ends it for good.";
 
     public bool IsChangesView => _systemView == SystemView.Changes;
@@ -26,7 +26,7 @@ public sealed partial class MainViewModel
 
         foreach (bool pluggedIn in new[] { false, true })
         {
-            if (pluggedIn ? _settingsService.Current.NoCpuBoostOnCharger : _settingsService.Current.NoCpuBoostOnBattery)
+            if (WantsCpuBoost && (pluggedIn ? _settingsService.Current.NoCpuBoostOnCharger : _settingsService.Current.NoCpuBoostOnBattery))
             {
                 Add(BoostKind, $"CPU boost {PowerText(pluggedIn)}", "Off", "Until you turn it on", CurrentMode?.CpuBoost != true);
             }
@@ -35,6 +35,17 @@ public sealed partial class MainViewModel
             {
                 Add(ScreenSavingKind, $"Screen {PowerText(pluggedIn)}", $"Power saving of the graphics driver: {(level == ScreenPowerSaving.Off ? "off" : $"level {level}")}", "Until you change it in Settings");
             }
+        }
+
+        foreach (LaptopDevices device in Each(_settingsService.Current.DevicesOff))
+        {
+            Add($"{DeviceKind} {(int)device}", NameOf(device), "Off", "Until you turn it on");
+        }
+
+        foreach (PowerChoice choice in _settingsService.Current.PowerChoices)
+        {
+            PowerControlInfo info = PowerControlInfo.Of(choice.Control);
+            Add($"{PowerKind} {(int)choice.Control} {choice.PluggedIn}", $"{info.Name} {PowerText(choice.PluggedIn)}", info.NameOf(choice.Value), "Until you change it in Settings");
         }
 
         foreach (string app in _efficiencyMode.Apps.Union(_settingsService.Current.EfficiencyModeAppsOnBattery, StringComparer.OrdinalIgnoreCase))
@@ -98,6 +109,14 @@ public sealed partial class MainViewModel
                 break;
             case ScreenSavingKind:
                 _ = app.EndsWith(PowerText(true), StringComparison.Ordinal) ? _settingsService.Current.ScreenSavingOnCharger = -1 : _settingsService.Current.ScreenSavingOnBattery = -1;
+                _settingsService.Save(_settingsService.Current);
+                await UpdatePowerSettingsAsync();
+                break;
+            case DeviceKind:
+                await SwitchByHandAsync(Each(_settingsService.Current.DevicesOff).First(device => NameOf(device) == app), isOn: true);
+                break;
+            case PowerKind when row.Key.Split(' ') is [_, var control, var pluggedIn, ..]:
+                _settingsService.Current.PowerChoices.RemoveAll(choice => $"{(int)choice.Control}" == control && $"{choice.PluggedIn}" == pluggedIn);
                 _settingsService.Save(_settingsService.Current);
                 await UpdatePowerSettingsAsync();
                 break;

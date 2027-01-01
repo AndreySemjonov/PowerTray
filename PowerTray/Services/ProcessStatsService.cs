@@ -116,12 +116,20 @@ public sealed class ProcessStatsService
     // Set by the owner: only a program with a window hears from Windows about locking.
     public bool IsLocked { get; set; }
     public string? Mode { get; set; }
+    // The counters of the graphics chip cost more than most other readings.
+    public bool ReadsGpu { get; set; } = true;
 
-    public void Suspend()
+    private Dictionary<int, GpuProcessUsage> ForgetGpu()
     {
         _previousGpuSamples = null;
         GpuPercent = null;
         NpuPercent = null;
+        return [];
+    }
+
+    public void Suspend()
+    {
+        ForgetGpu();
         Dictionary<int, ProcessCpuSnapshot> processes = _previousProcesses;
         _previousProcesses = [];
         foreach (ProcessCpuSnapshot process in processes.Values)
@@ -158,7 +166,7 @@ public sealed class ProcessStatsService
         double tickSpan = totalTicks - _previousTotalTicks;
         // After a pause or sleep there is no usable "before": this sample only starts a new measurement.
         bool hasBaseline = _previousProcesses.Count > 0 && tickSpan > 0 && elapsedSeconds > 0 && elapsedSeconds < MaxSampleGap.TotalSeconds;
-        Dictionary<int, GpuProcessUsage> gpuUsageByPid = SampleGpuUsageByPid();
+        Dictionary<int, GpuProcessUsage> gpuUsageByPid = ReadsGpu ? SampleGpuUsageByPid() : ForgetGpu();
         gpuPercent ??= GpuPercent;
         var current = new Dictionary<int, ProcessCpuSnapshot>(processes.Count);
         var usage = new List<ProcessUsageInfo>(processes.Count);

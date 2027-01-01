@@ -11,6 +11,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>PowerTray</AssemblyName>
     <RootNamespace>PowerTray</RootNamespace>
+    <!-- The thread pool of .NET measures all processors twice after each bit of work: 40% of all wake-ups of PowerTray. The one of Windows does not. -->
+    <UseWindowsThreadPool>true</UseWindowsThreadPool>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
 

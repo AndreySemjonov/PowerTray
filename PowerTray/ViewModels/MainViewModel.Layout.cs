@@ -75,6 +75,8 @@ public sealed partial class MainViewModel
         }
 
         _settingsService.Save(settings);
+        ApplyFeatures();
+        _ = UpdatePowerSettingsAsync();
         NotifyLayoutChanged();
         RefreshProcesses(); // The list is not kept up while it is hidden.
     }

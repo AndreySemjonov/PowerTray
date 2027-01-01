@@ -30,6 +30,7 @@ public sealed class SensorService
     public SensorReadings Read(bool isQuiet = false)
     {
         _builtInProvider.KeepsTemperature = isQuiet;
+        _builtInProvider.ReadsTemperature = _settingsService.Current is { ShowTemperatureLane: true } or { EnableHeatAlert: true };
         SensorReadings? hwinfoReadings = null;
         if (_settingsService.Current.EnableHwinfoIntegration)
         {

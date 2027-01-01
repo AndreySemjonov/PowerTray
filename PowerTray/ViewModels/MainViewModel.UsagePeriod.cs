@@ -138,7 +138,7 @@ public sealed partial class MainViewModel
             _selectedUsageApp = (parameter as AppUsageRow)?.Name;
             RefreshUsagePeriod();
         }
-        else if (parameter is AppUsageRow { Name: AppUsageHistoryService.OtherName } && ShowSystemTab)
+        else if (parameter is AppUsageRow { Name: AppUsageHistoryService.OtherName } && IsListOn(SystemView.Programs))
         {
             ShowShortLivedPrograms();
         }

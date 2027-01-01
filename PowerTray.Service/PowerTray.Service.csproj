@@ -19,6 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\PowerTray\Models\LaptopDevices.cs" Link="Shared\Models\LaptopDevices.cs" />
+    <Compile Include="..\PowerTray\Services\DeviceSwitch.cs" Link="Shared\Services\DeviceSwitch.cs" />
     <Compile Include="..\PowerTray\Models\CommandResult.cs" Link="Shared\Models\CommandResult.cs" />
     <Compile Include="..\PowerTray\Models\WindowsBatteryUsageInfo.cs" Link="Shared\Models\WindowsBatteryUsageInfo.cs" />
     <Compile Include="..\PowerTray\Models\WindowsBatteryUsageRequest.cs" Link="Shared\Models\WindowsBatteryUsageRequest.cs" />

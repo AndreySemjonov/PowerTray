@@ -134,6 +134,11 @@ internal static class Program
             Check("saving from Settings keeps every setting", SettingsSurviveSave());
             Check("Settings saves what was changed in it, and only that", OnlyChangesAreSaved());
             Check("the Settings window can be opened", SettingsWindowOpens());
+            foreach ((string name, bool passed) in FeaturePageChecks())
+            {
+                Check(name, passed);
+            }
+
             foreach ((string name, bool passed) in SaveBatteryChecks().Concat(DimmerByItselfChecks()))
             {
                 Check(name, passed);
@@ -243,11 +248,14 @@ internal static class Program
         service.Current.DimmerLevelBeforeEvening = 10;
         service.Current.CardOrder = ["CPU", "Battery"];
         service.Current.BeforeSavingBattery = new BeforeSavingBattery(WindowsPowerMode.Balanced, 80, 40);
-        service.Current.Modes = [new WorkMode("Desk", WindowsPowerMode.BestPerformance, 30, 60, "App, Other", "Some network", "Ctrl+Alt+T", CpuBoost: false), new WorkMode("Nothing")];
+        service.Current.Modes = [new WorkMode("Desk", WindowsPowerMode.BestPerformance, 30, 60, "App, Other", "Some network", "Ctrl+Alt+T", CpuBoost: false, DevicesOff: LaptopDevices.Wifi | LaptopDevices.Camera), new WorkMode("Nothing", DevicesOff: LaptopDevices.Bluetooth | LaptopDevices.TouchScreen)];
         service.Current.BeforeMode = new BeforeMode(service.Current.Modes[0], WindowsPowerMode.Balanced, null, 10, true);
         service.Current.Shortcuts = [new AppShortcut(ShortcutAction.NextPowerPlan, "Ctrl+Shift+F5")];
         service.Current.AppTestResults = [new AppTestResult("App", new DateTime(2026, 12, 30), "Without App: 3 W less.", 3)];
         service.Current.StartWithWindows = false; // Read from Windows, not from the file.
+        service.Current.FeaturesOff = [Feature.ServiceList, Feature.TrayWifi];
+        service.Current.PowerChoices = [new PowerChoice(PowerControl.ScreenOff, false, 300), new PowerChoice(PowerControl.CpuSpeed, true, 2200)]; // The second is not in the list of the window.
+        service.Current.HeldPower = new() { ["a setting"] = [new HeldValue(false, 0, 300, Guid.Empty)] };
         var window = new SettingsViewModel(service, new StartupService());
         AppSettings saved = (AppSettings)typeof(SettingsViewModel).GetMethod("BuildSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [service.Current.EncryptedBiosSetupPassword])!;
         saved.StartWithWindows = false;
@@ -273,6 +281,45 @@ internal static class Program
             Console.WriteLine(ex.InnerException?.Message ?? ex.Message);
             return false;
         }
+    }
+
+    private static IEnumerable<(string, bool)> FeaturePageChecks()
+    {
+        var service = new SettingsService(Path.Combine(LogService.AppDataRoot, "features.json"));
+        var window = new SettingsViewModel(service, new StartupService());
+        AppSettings Choose(string choice)
+        {
+            window.ChooseFeaturesCommand.Execute(choice);
+            return (AppSettings)typeof(SettingsViewModel).GetMethod("BuildSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [string.Empty])!;
+        }
+
+        string Shown(AppSettings settings) => string.Join(", ", typeof(AppSettings).GetProperties().Where(property => property.Name.StartsWith("Show") && property.GetValue(settings) is false).Select(property => property.Name));
+        string usual = Shown(new AppSettings());
+        AppSettings simple = Choose("Simple");
+        yield return ("features: Simple keeps the watts and the app list, and leaves the dimmer and Dell alone", simple is { ShowTopDrain: true, ShowWattsColumn: true, ShowSystemTab: false, ShowDiskCard: false, ShowDellControls: true, FeaturesOff.Count: > 15 }
+            && simple.EnableScreenDimmer == service.Current.EnableScreenDimmer && !simple.IsOn(Feature.AppRuns) && simple.IsOn(Feature.TrayPowerPlan));
+        AppSettings everything = Choose("Everything");
+        yield return ("features: Everything turns on all but the sites, which need an extension", Shown(everything) == nameof(AppSettings.ShowBrowserSites) && everything.FeaturesOff.Count == 0);
+        yield return ("features: Normal is what a new user has", Shown(Choose("Normal")) == usual);
+        yield return ("features: nothing is saved before Save", Shown(service.Current) == usual && service.Current.FeaturesOff.Count == 0);
+        yield return ("features: each one is there once, and the lists are in the order of the System tab", FeatureInfo.All.Select(info => info.Feature).SequenceEqual(Enum.GetValues<Feature>())
+            && Enum.GetNames<SystemView>().Length == (int)Feature.StartupCosts);
+
+        // Before, a hidden tile went on working by itself.
+        string old = Path.Combine(LogService.AppDataRoot, "old-settings.json");
+        File.WriteAllText(old, """{"ShowModes":false,"ShowSaveBattery":false,"ShowCpuBoost":false,"NoCpuBoostOnBattery":true,"SaveBatteryBelowPercent":0,"Modes":[{"Name":"Desk","Keys":"Ctrl+Alt+T"}],"FeaturesOff":[3,999]}""");
+        var updated = new SettingsService(old);
+        updated.Load();
+        bool isShownAgain = updated.Current is { ShowModes: true, ShowSaveBattery: false, ShowCpuBoost: true } && updated.Current.FeaturesOff is [Feature.ComputerList];
+        updated.Current.ShowModes = false;
+        updated.Save(updated.Current);
+        updated.Load();
+        yield return ("features: after an update what was in use stays on, but only once", isShownAgain && !updated.Current.ShowModes);
+
+        using var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.AddRange([new System.Windows.Forms.ToolStripSeparator(), new System.Windows.Forms.ToolStripMenuItem("A"), new System.Windows.Forms.ToolStripSeparator(), new System.Windows.Forms.ToolStripMenuItem("B") { Available = false }, new System.Windows.Forms.ToolStripSeparator(), new System.Windows.Forms.ToolStripMenuItem("C")]);
+        PowerTray.TrayIconManager.TidySeparators(menu.Items);
+        yield return ("features: no two lines after each other in the tray menu", menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Select(item => item.Available).SequenceEqual([false, true, true, false, false, true]));
     }
 
     // Changes every setting of the window, with another one changed elsewhere while it was open.
@@ -503,7 +550,7 @@ internal static class Program
         plans.PluggedIn = WindowsPowerMode.Balanced;
         var travel = new WorkMode("Travel", WindowsPowerMode.BestPowerEfficiency, 40, 60, "Slow app.exe, Other app", Colors: DimmerColors.Grey);
         Run("StartModeAsync", travel, second: false);
-        SpinWait.SpinUntil(() => !rates.IsEmpty, 2000);
+        SpinWait.SpinUntil(() => rates.Contains((false, 60)), 2000);
         yield return ("mode: on sets both power plans, the dimmer and the refresh rate, and remembers them", viewModel.HasMode && dimmer.DimLevel == 40 && dimmer.Colors == DimmerColors.Grey && plans is { OnBattery: WindowsPowerMode.BestPowerEfficiency, PluggedIn: WindowsPowerMode.BestPowerEfficiency }
             && rates.Contains((false, 60)) && new SettingsService(service.SettingsPath).Load().BeforeMode is { Dimmer: 20, BatteryPlan: WindowsPowerMode.BestPerformance, PluggedInPlan: WindowsPowerMode.Balanced });
         yield return ("mode: its apps are named as in the lists", travel.Slowed is ["Slow app", "Other app"]);
@@ -541,7 +588,7 @@ internal static class Program
 
         // CPU boost, with a power plan that exists only here.
         var boost = new Dictionary<bool, int> { [false] = 2, [true] = 2 };
-        SetField(viewModel, "_cpuBoost", new HeldSetting((isIn, _) => boost[isIn], (isIn, _, value) => boost[isIn] = value, () => Guid.Empty, () => service.Current.HeldCpuBoost, () => service.Save(service.Current)));
+        SetField(viewModel, "_cpuBoost", new HeldSetting((isIn, _) => boost[isIn], (isIn, _, value) => boost[isIn] = value, _ => [Guid.Empty], () => service.Current.HeldCpuBoost, () => service.Save(service.Current)));
         Run("ToggleCpuBoostAsync");
         yield return ("boost: a click turns it off for the battery only", viewModel.IsCpuBoostOff && viewModel.HasCpuBoost && boost is { Count: 2 } && boost[false] == 0 && boost[true] == 2 && service.Current is { NoCpuBoostOnBattery: true, NoCpuBoostOnCharger: false });
         Run("StartModeAsync", travel with { CpuBoost = true }, second: false);
@@ -564,7 +611,71 @@ internal static class Program
         shortcuts[0].Run();
         yield return ("shortcut: only those with keys, and the dimmer moves", shortcuts.Length == 2 && shortcuts[1].Name == "Travel" && dimmer.DimLevel == 75);
         dimmer.SetDimLevel(0);
+
+        // Screen, sleep and CPU, in a plan that exists only here.
+        var inPlan = new Dictionary<bool, int> { [false] = 0, [true] = 0 };
+        SetField(viewModel, "_powerControls", new (PowerControl, HeldSetting)[] { (PowerControl.ScreenOff, new HeldSetting((isIn, _) => inPlan[isIn], (isIn, _, value) => inPlan[isIn] = value, _ => [Guid.Empty], () => service.Current.HeldPower.TryGetValue("screen", out var held) ? held : service.Current.HeldPower["screen"] = [], () => service.Save(service.Current))) });
+        service.Current.PowerChoices = [new PowerChoice(PowerControl.ScreenOff, false, 300)];
+        Run("UpdatePowerSettingsAsync");
+        yield return ("power: the screen turns off on battery only, and the old time is remembered", inPlan is { Count: 2 } && inPlan[false] == 300 && inPlan[true] == 0 && new SettingsService(service.SettingsPath).Load().HeldPower["screen"] is [{ PluggedIn: false, Before: 0, Now: 300 }]);
+        RunTask(viewModel.PutEverythingBackAsync());
+        yield return ("power: put back from the list of changes", inPlan[false] == 0 && service.Current.PowerChoices.Count == 0);
+        service.Current.PowerChoices = [new PowerChoice(PowerControl.ScreenOff, true, 600)];
+        Run("UpdatePowerSettingsAsync");
+        Run("ToggleCpuBoostAsync");
+
+        // Devices that exist only here. This PC has no touch screen.
+        const LaptopDevices there = LaptopDevices.Wifi | LaptopDevices.Bluetooth | LaptopDevices.Camera;
+        LaptopDevices on = LaptopDevices.Wifi | LaptopDevices.Camera;
+        SetField(viewModel, "_readDevices", (Func<Task<(LaptopDevices, LaptopDevices)>>)(() => Task.FromResult((there, on))));
+        SetField(viewModel, "_switchDevice", (Func<LaptopDevices, bool, Task<string?>>)((device, isOn) =>
+        {
+            on = isOn ? on | device : on & ~device;
+            return Task.FromResult<string?>(null);
+        }));
+        WorkMode offline = new("Offline", DevicesOff: LaptopDevices.Wifi | LaptopDevices.Bluetooth | LaptopDevices.TouchScreen | LaptopDevices.Camera);
+        Run("StartModeAsync", offline, second: false);
+        bool isAllOff = on == LaptopDevices.None && service.Current.BeforeMode?.DevicesOff == (LaptopDevices.Wifi | LaptopDevices.Camera);
+        Run("StopModeAsync");
+        yield return ("devices: a mode turns them off, and only what was on comes back", isAllOff && on == (LaptopDevices.Wifi | LaptopDevices.Camera));
+        Run("StartModeAsync", offline, second: true);
+        yield return ("devices: a mode that the Wi-Fi started leaves the Wi-Fi on", on == LaptopDevices.Wifi);
+        Run("SwitchByHandAsync", LaptopDevices.Camera, second: true);
+        Run("SwitchByHandAsync", LaptopDevices.Camera, second: false);
+        Run("StopModeAsync");
+        yield return ("devices: a click counts more than the mode", on == LaptopDevices.Wifi && service.Current.DevicesOff == LaptopDevices.Camera);
+        on |= LaptopDevices.Camera;
+        Run("KeepDevicesOffAsync");
+        yield return ("devices: after a restart of the PC it is turned off again", on == LaptopDevices.Wifi);
+        Run("SwitchByHandAsync", LaptopDevices.Wifi, second: false);
+        yield return ("devices: Windows remembers the Wi-Fi itself", on == LaptopDevices.None && service.Current.DevicesOff == LaptopDevices.Camera);
+        service.Current.FeaturesOff = [Feature.Devices];
+        Run("StartModeAsync", offline, second: false);
+        Run("StopModeAsync");
+        Run("TurnDevicesOnAsync");
+        yield return ("devices: without the switches the camera is on again", on == LaptopDevices.Camera && service.Current.DevicesOff == LaptopDevices.None);
+        service.Current.FeaturesOff = [];
+
+        // Features that are off.
+        service.Current.ShowCpuBoost = false;
+        Run("UpdatePowerSettingsAsync");
+        bool isBoostBack = boost[false] == 2 && service.Current.NoCpuBoostOnBattery;
+        service.Current.ShowCpuBoost = true;
+        Run("UpdatePowerSettingsAsync");
+        yield return ("features: without the CPU boost switch boost is as in Windows, and the choice is kept", isBoostBack && boost[false] == 0);
+        Run("StartModeAsync", travel, second: false);
+        service.Current.ShowModes = false;
+        service.Current.FeaturesOff = [Feature.StartupList, Feature.ServiceList, Feature.AppRuns];
+        viewModel.SystemViewIndex = (int)SystemView.Services;
+        typeof(MainViewModel).GetMethod("ApplyFeatures", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, null);
+        SpinWait.SpinUntil(() => { Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle); return !viewModel.HasMode; }, 2000);
+        yield return ("features: turning modes off ends the one that is on, and its keys", !viewModel.HasMode && viewModel.Shortcuts().Count() == 1);
+        yield return ("features: a list that is off gives way to the next one", viewModel.SystemViewIndex == (int)SystemView.Connections && viewModel.SystemLists.Count(isOn => isOn) == 8 && !viewModel.HasAppRuns);
+        service.Current.FeaturesOff = [.. Enum.GetValues<Feature>().Where(feature => feature < Feature.StartupCosts)];
+        yield return ("features: without any list there is no System tab", !viewModel.ShowSystemTab);
+        service.Current.FeaturesOff = [];
         viewModel.Stop();
+        yield return ("power: back when PowerTray closes, and the choice stays", inPlan[true] == 0 && service.Current is { PowerChoices.Count: 1 } && service.Current.HeldPower["screen"].Count == 0);
         yield return ("boost: back when PowerTray closes, and the choice stays for the next start", boost[false] == 2 && service.Current is { NoCpuBoostOnBattery: true, HeldCpuBoost.Count: 0 });
 
         void Plug(bool isIn)

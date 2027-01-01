@@ -20,7 +20,7 @@ public sealed partial class MainViewModel
     // For the marks on the graphs.
     private async Task ReadProblemsAsync(DateTimeOffset now)
     {
-        if (!_settingsService.Current.ShowGraphMarks || (now - _lastProblemRead).Duration() < TimeSpan.FromHours(1))
+        if (!_settingsService.Current.ShowGraphMarks || !IsOn(Feature.ProblemList) || (now - _lastProblemRead).Duration() < TimeSpan.FromHours(1))
         {
             return;
         }
@@ -129,11 +129,11 @@ public sealed partial class MainViewModel
                 FolderGrowth? grown = _folderSizes.Newest is { } newest && _folderSizes.Before is { } before
                     ? FolderSizes.Describe(newest.Sizes, before.Sizes).FirstOrDefault(folder => folder.Grew > 0 && folder.Path.StartsWith(low.Name, StringComparison.OrdinalIgnoreCase)) : null;
                 ShowAlert(new Alert("Drive almost full", $"{low.Name[..2]} has {SizeText(low.Free)} free of {SizeText(low.Total)}. Windows and its updates need some space to work well.{(grown is null ? "" : $" Grew most: {grown.Path}, by {SizeText(grown.Grew ?? 0)}.")}",
-                    TimeSpan.FromMinutes(1), [new("Show folders", "The System tab with the largest folders and what they grew", () => ShowSystemView(SystemView.Space), OpensDashboard: true)]));
+                    TimeSpan.FromMinutes(1), IsListOn(SystemView.Space) ? [new("Show folders", "The System tab with the largest folders and what they grew", () => ShowSystemView(SystemView.Space), OpensDashboard: true)] : []));
             }
 
             // Not right after the start, when everything else works too.
-            if (!isFirst && pluggedIn && (_folderSizes.Newest is not { } last || (now - last.At).Duration() > FolderInterval))
+            if (!isFirst && pluggedIn && IsOn(Feature.SpaceList) && (_folderSizes.Newest is not { } last || (now - last.At).Duration() > FolderInterval))
             {
                 await _folderSizes.MeasureAsync(inBackground: true);
             }

@@ -76,6 +76,8 @@ public sealed class AppUsageHistoryService
         _modelPath = Path.Combine(folder, "drain-model.json");
     }
 
+    public bool KeepsRuns { get; set; } = true;
+
     // With isGrouped also those of the scripts started in it.
     public IReadOnlyList<AppRun> GetRuns(string app, bool isGrouped = false)
     {
@@ -524,7 +526,11 @@ public sealed class AppUsageHistoryService
         UsageSlice minute = FoldSmallApps(open);
         _currentMinute = null;
         Learn(minute);
-        _runs.Add(minute, _drainModel);
+        if (KeepsRuns)
+        {
+            _runs.Add(minute, _drainModel);
+        }
+
         FinishQuarters(_minutes!, Quarter(minute.Start));
         _minutes!.Add(minute);
         _minutes.RemoveAll(old => old.Start < minute.Start - MinutesPeriod - TimeSpan.FromMinutes(10));

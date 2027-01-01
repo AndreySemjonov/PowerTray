@@ -74,6 +74,18 @@ public sealed class SettingsService
         settings.AppTestResults ??= [];
         settings.HeldCpuBoost ??= [];
         settings.HeldScreenSaving ??= [];
+        settings.PowerChoices = (settings.PowerChoices ?? []).Where(choice => choice is { Value: >= 0 } && Enum.IsDefined(choice.Control)).DistinctBy(choice => (choice.Control, choice.PluggedIn)).ToList();
+        settings.HeldPower = (settings.HeldPower ?? []).Where(held => held.Value is not null).ToDictionary();
+        settings.FeaturesOff = (settings.FeaturesOff ?? []).Where(Enum.IsDefined).Distinct().ToList();
+        if (settings.SettingsVersion < 1)
+        {
+            // Hidden tiles went on working by themselves before. Shown again they still do; hidden they would stop without a word.
+            settings.SettingsVersion = 1;
+            settings.ShowDellControls |= settings.DellThermalControlMode != DellThermalControlMode.Off;
+            settings.ShowModes |= settings.Modes.Exists(mode => mode.Wifi.Length > 0 || mode.Keys.Length > 0);
+            settings.ShowSaveBattery |= settings.SaveBatteryBelowPercent > 0;
+            settings.ShowCpuBoost |= settings.NoCpuBoostOnBattery || settings.NoCpuBoostOnCharger;
+        }
     }
 
     // The settings for another PC, without what belongs only to this one.
@@ -145,6 +157,8 @@ public sealed class SettingsService
         settings.FullDrives = own.FullDrives;
         settings.HeldCpuBoost = own.HeldCpuBoost;
         settings.HeldScreenSaving = own.HeldScreenSaving;
+        settings.HeldPower = own.HeldPower;
+        settings.DevicesOff = own.DevicesOff;
     }
 
     public void Save(AppSettings settings)

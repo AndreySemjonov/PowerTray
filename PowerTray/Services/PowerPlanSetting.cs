@@ -1,11 +1,15 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace PowerTray.Services;
 
 // One advanced setting of the power plan. Windows keeps a value for the charger and one for the battery.
 public sealed class PowerPlanSetting(string group, string setting)
 {
+    private const string PowerKey = @"SYSTEM\CurrentControlSet\Control\Power";
+    // "Power efficiency", "Balanced" and "Performance" of Windows lie over the plan. Where one has a value of its own, that one counts.
+    private static readonly Guid[] Modes = [new("961cc777-2547-4f9d-8174-7d86181b8a7a"), new("3af9b8d9-7c97-431d-ad78-34a8bfea439f"), new("ded574b5-45a0-4f42-8737-46345c09c238")];
     private readonly Guid _group = Guid.Parse(group);
     private readonly Guid _setting = Guid.Parse(setting);
 
@@ -27,6 +31,17 @@ public sealed class PowerPlanSetting(string group, string setting)
         }
     }
 
+    // The plan, and every power mode that would otherwise win over it.
+    public IReadOnlyList<Guid> Plans(bool pluggedIn) => [ActivePlan(), .. Modes.Where(mode => HasOwnValue(mode, pluggedIn))];
+
+    private bool HasOwnValue(Guid mode, bool pluggedIn)
+    {
+        string kind = pluggedIn ? "AcSettingIndex" : "DcSettingIndex";
+        using RegistryKey? chosen = Registry.LocalMachine.OpenSubKey($@"{PowerKey}\User\PowerSchemes\{mode}\{_group}\{_setting}");
+        using RegistryKey? given = Registry.LocalMachine.OpenSubKey($@"{PowerKey}\PowerSettings\{_group}\{_setting}\DefaultPowerSchemeValues\{mode}");
+        return chosen?.GetValue(kind) is not null || given?.GetValue(kind) is not null || given?.GetValue("Prov" + kind) is not null;
+    }
+
     // Null when the plan or the setting is not there.
     public int? Read(bool pluggedIn, Guid plan) =>
         (pluggedIn ? PowerReadACValueIndex(IntPtr.Zero, plan, _group, _setting, out uint value) : PowerReadDCValueIndex(IntPtr.Zero, plan, _group, _setting, out value)) == 0 ? (int)value : null;
@@ -34,9 +49,9 @@ public sealed class PowerPlanSetting(string group, string setting)
     public void Write(bool pluggedIn, Guid plan, int value)
     {
         uint problem = pluggedIn ? PowerWriteACValueIndex(IntPtr.Zero, plan, _group, _setting, (uint)value) : PowerWriteDCValueIndex(IntPtr.Zero, plan, _group, _setting, (uint)value);
-        if (problem == 0 && plan == ActivePlan())
+        if (problem == 0 && ActivePlan() is var active && (plan == active || Modes.Contains(plan)))
         {
-            problem = PowerSetActiveScheme(IntPtr.Zero, plan); // Windows looks at the plan again only when it is chosen again.
+            problem = PowerSetActiveScheme(IntPtr.Zero, active); // Windows looks at the plan again only when it is chosen again.
         }
 
         if (problem != 0)

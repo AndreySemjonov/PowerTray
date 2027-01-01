@@ -73,6 +73,7 @@ public sealed class TrayIconManager : IDisposable
         {
             prepareTimer.Stop();
             PrepareDashboard();
+            GiveMemoryBack(); // Reading the history leaves about 40 MB behind.
         };
         prepareTimer.Start();
         if (_viewModel.WasSmallWindowOpen)
@@ -137,6 +138,8 @@ public sealed class TrayIconManager : IDisposable
         content.UpdateLayout();
     }
 
+    private static void GiveMemoryBack() => GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
     private DashboardWindow CreateDashboardWindow()
     {
         var window = new DashboardWindow(_viewModel);
@@ -145,12 +148,16 @@ public sealed class TrayIconManager : IDisposable
         discardTimer.Tick += (_, _) =>
         {
             discardTimer.Stop();
-            if (!_viewModel.KeepsWindowReady) // Turned on meanwhile.
+            if (_viewModel.KeepsWindowReady)
+            {
+                GiveMemoryBack();
+            }
+            else
             {
                 window.Discard();
             }
         };
-        window.IsVisibleChanged += (_, _) => discardTimer.IsEnabled = !window.IsVisible && !_viewModel.KeepsWindowReady;
+        window.IsVisibleChanged += (_, _) => discardTimer.IsEnabled = !window.IsVisible;
         window.Closed += (_, _) =>
         {
             discardTimer.Stop();
@@ -159,7 +166,7 @@ public sealed class TrayIconManager : IDisposable
                 _dashboardWindow = null;
             }
 
-            window.Dispatcher.BeginInvoke(() => GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true), DispatcherPriority.ApplicationIdle);
+            window.Dispatcher.BeginInvoke(GiveMemoryBack, DispatcherPriority.ApplicationIdle);
         };
 
         return window;
@@ -277,8 +284,9 @@ public sealed class TrayIconManager : IDisposable
         ToolStripMenuItem AddPreset(string text, BatteryPreset preset) =>
             AddItem(contextMenu.Items, text, () => _viewModel.IsBatteryPresetActive(preset), () => RunAndReport(() => _viewModel.ApplyBatteryPresetAsync(preset), "Changing the battery mode..."));
 
-        AddItem(contextMenu.Items, "Background readings", () => _viewModel.IsBackgroundRecordingEnabled, ToggleBackgroundRecording);
+        ToolStripMenuItem readingsItem = AddItem(contextMenu.Items, "Background readings", () => _viewModel.IsBackgroundRecordingEnabled, ToggleBackgroundRecording);
         contextMenu.Items.Add(new ToolStripSeparator());
+        int firstCharging = contextMenu.Items.Count;
         ToolStripMenuItem healthItem = AddPreset(_viewModel.HealthBatteryPresetMenuText, BatteryPreset.Health);
         ToolStripMenuItem balancedItem = AddPreset(_viewModel.BalancedBatteryPresetMenuText, BatteryPreset.Balanced);
         AddPreset("Charge to Full: Standard", BatteryPreset.Standard);
@@ -291,6 +299,7 @@ public sealed class TrayIconManager : IDisposable
         AddPreset("Primarily AC Use", BatteryPreset.PrimarilyAcUse);
         AddPreset("Adaptive", BatteryPreset.Adaptive);
         contextMenu.Items.Add("Show Current Dell Charge Setting", null, (_, _) => RunAndReport(_viewModel.RefreshDellChargeAsync));
+        ToolStripItem[] chargingItems = contextMenu.Items.Cast<ToolStripItem>().Skip(firstCharging).ToArray();
         contextMenu.Items.Add(new ToolStripSeparator());
         var powerModeMenu = new ToolStripMenuItem("Windows Power Mode");
         foreach (WindowsPowerMode mode in new[] { WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.Balanced, WindowsPowerMode.BestPerformance })
@@ -303,6 +312,8 @@ public sealed class TrayIconManager : IDisposable
         ToolStripMenuItem boostItem = AddItem(contextMenu.Items, "CPU boost", () => !_viewModel.IsCpuBoostOff, () => _viewModel.ToggleCpuBoostCommand.Execute(null));
         var modesMenu = new ToolStripMenuItem("Modes");
         contextMenu.Items.Add(modesMenu);
+        var devicesMenu = new ToolStripMenuItem("Devices") { ToolTipText = "Wi-Fi, Bluetooth, touch screen and camera" };
+        contextMenu.Items.Add(devicesMenu);
         var thermalMenu = new ToolStripMenuItem();
         foreach (DellThermalProfile profile in Enum.GetValues<DellThermalProfile>())
         {
@@ -312,28 +323,42 @@ public sealed class TrayIconManager : IDisposable
         }
 
         contextMenu.Items.Add(thermalMenu);
+        contextMenu.Items.Add(new ToolStripSeparator());
+        ToolStripMenuItem smallWindowItem = AddItem(contextMenu.Items, "Small Window", () => _viewModel.IsSmallWindowOpen, ToggleSmallWindow);
+        ToolStripItem dimmerItem = contextMenu.Items.Add("Screen Dimmer", null, (_, _) => ShowDimmer());
+        ToolStripItem wifiItem = contextMenu.Items.Add("Wi-Fi Profiles", null, (_, _) => ShowWindowsThemeSettings());
+        contextMenu.Items.Add("Settings", null, (_, _) => ShowSettings());
+        contextMenu.Items.Add(new ToolStripSeparator());
+        contextMenu.Items.Add("Exit", null, (_, _) => ExitApplication());
         contextMenu.Opening += (_, _) =>
         {
             _viewModel.RefreshCurrentWindowsPowerMode();
             healthItem.Text = _viewModel.HealthBatteryPresetMenuText;
             balancedItem.Text = _viewModel.BalancedBatteryPresetMenuText;
-            (fullByItem.Text, fullByItem.Available) = (_viewModel.FullByMenuText.TrimStart('✓', ' '), _viewModel.CanSetFullBy);
-            saveBatteryItem.Available = _viewModel.IsSaveBatteryVisible;
-            boostItem.Available = _viewModel.IsCpuBoostVisible;
-            modesMenu.Available = _viewModel.ShowModes && _viewModel.Modes.Count > 0;
+            readingsItem.Available = _viewModel.IsOn(Feature.TrayReadings);
+            powerModeMenu.Available = _viewModel.IsOn(Feature.TrayPowerPlan);
+            smallWindowItem.Available = _viewModel.IsOn(Feature.TraySmallWindow);
+            dimmerItem.Available = _viewModel.IsScreenDimmerEnabled && _viewModel.IsOn(Feature.TrayDimmer);
+            wifiItem.Available = _viewModel.IsOn(Feature.TrayWifi);
+            bool isCharging = _viewModel.IsOn(Feature.TrayCharging) && _viewModel.WantsDellControls;
+            Array.ForEach(chargingItems, item => item.Available = isCharging);
+            (fullByItem.Text, fullByItem.Available) = (_viewModel.FullByMenuText.TrimStart('✓', ' '), isCharging && _viewModel.CanSetFullBy);
+            saveBatteryItem.Available = _viewModel.IsSaveBatteryVisible && _viewModel.IsOn(Feature.TraySaveBattery);
+            boostItem.Available = _viewModel.IsCpuBoostVisible && _viewModel.IsOn(Feature.TrayCpuBoost);
+            modesMenu.Available = _viewModel.ShowModes && _viewModel.IsOn(Feature.TrayModes) && _viewModel.Modes.Count > 0;
             modesMenu.DropDownItems.Clear(); // The user can change them at any time.
             modesMenu.DropDownItems.AddRange([.. _viewModel.Modes.Select(mode => new ToolStripMenuItem(mode.Name, null, (_, _) => _viewModel.ToggleModeCommand.Execute(mode)) { Checked = mode.Name == _viewModel.CurrentMode?.Name, ToolTipText = MainViewModel.TextOf(mode) })]);
-            thermalMenu.Available = _viewModel.IsDellThermalControlVisible;
+            devicesMenu.Available = _viewModel.HasDeviceSwitches && _viewModel.IsOn(Feature.TrayDevices);
+            if (devicesMenu.Available)
+            {
+                FillDevices(devicesMenu);
+            }
+
+            thermalMenu.Available = _viewModel.IsDellThermalControlVisible && _viewModel.IsOn(Feature.TrayThermal);
             thermalMenu.Text = _viewModel.IsDellThermalSyncVisible ? "Dell Thermal Profile (until next power change)" : "Dell Thermal Profile";
             ticks.ForEach(tick => tick.Item.Checked = tick.IsActive());
+            TidySeparators(contextMenu.Items);
         };
-        contextMenu.Items.Add(new ToolStripSeparator());
-        AddItem(contextMenu.Items, "Small Window", () => _viewModel.IsSmallWindowOpen, ToggleSmallWindow);
-        contextMenu.Items.Add("Screen Dimmer", null, (_, _) => ShowDimmer());
-        contextMenu.Items.Add("Wi-Fi Profiles", null, (_, _) => ShowWindowsThemeSettings());
-        contextMenu.Items.Add("Settings", null, (_, _) => ShowSettings());
-        contextMenu.Items.Add(new ToolStripSeparator());
-        contextMenu.Items.Add("Exit", null, (_, _) => ExitApplication());
 
         var icon = new NotifyIcon
         {
@@ -352,6 +377,36 @@ public sealed class TrayIconManager : IDisposable
         };
 
         return icon;
+    }
+
+    // Windows needs a moment to tell it: until then the menu shows what it was the last time.
+    private async void FillDevices(ToolStripMenuItem menu)
+    {
+        ToolStripItem[] items = (await _viewModel.ReadDevicesAsync())
+            .Select(device => new ToolStripMenuItem(device.Name, null, (_, _) => _viewModel.ToggleDeviceCommand.Execute(device)) { Checked = device.IsOn, ToolTipText = device.ToolTip }).ToArray();
+        if (!_disposed)
+        {
+            menu.DropDownItems.Clear();
+            menu.DropDownItems.AddRange(items);
+        }
+    }
+
+    // A line only between two items that are there.
+    public static void TidySeparators(ToolStripItemCollection items)
+    {
+        bool isNeeded = false;
+        foreach (ToolStripItem item in items)
+        {
+            if (item is ToolStripSeparator)
+            {
+                item.Available = isNeeded;
+                isNeeded = false;
+            }
+            else
+            {
+                isNeeded |= item.Available;
+            }
+        }
     }
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)

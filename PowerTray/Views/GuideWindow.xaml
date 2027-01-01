@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Welcome to PowerTray"
         Width="520"
-        Height="370"
+        Height="400"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         ResizeMode="NoResize"
@@ -61,7 +61,12 @@
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Text="What do you want to see?" Style="{StaticResource StepTitle}" />
-                    <TextBlock Text="Hiding only takes it out of view. You can change all of it later in Settings." Style="{StaticResource StepText}" />
+                    <TextBlock Text="What is off does no work either. You can change all of it later in Settings, on the page Features." Style="{StaticResource StepText}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <Button Content="Simple" Command="{Binding ChooseFeaturesCommand}" CommandParameter="Simple" ToolTip="Battery, CPU, temperature, memory and the app list. PowerTray does the least work." Width="96" Height="30" Margin="0,0,8,0" />
+                        <Button Content="Normal" Command="{Binding ChooseFeaturesCommand}" CommandParameter="Normal" Width="96" Height="30" Margin="0,0,8,0" />
+                        <Button Content="Everything" Command="{Binding ChooseFeaturesCommand}" CommandParameter="Everything" Width="96" Height="30" />
+                    </StackPanel>
                     <UniformGrid Columns="2">
                         <CheckBox Content="Apps tab" IsChecked="{Binding ShowAppsTab}" />
                         <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" />

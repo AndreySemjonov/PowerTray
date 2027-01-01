@@ -39,7 +39,8 @@ public partial class SettingsWindow : Window
         if (_names is null)
         {
             var window = new SettingsWindow();
-            _names = window.Tabs.Items.Cast<TabItem>().SelectMany(window.NamesOn).ToArray();
+            _names = window.Tabs.Items.Cast<TabItem>().SelectMany(window.NamesOn)
+                .Concat(Services.PowerControlInfo.All.Select(info => (info.Name, "Laptop"))).Concat(Models.FeatureInfo.All.Where(info => info.Text.Length > 0).Select(info => (info.Name, "Features"))).ToArray();
             window.Close();
         }
 
@@ -126,7 +127,7 @@ public partial class SettingsWindow : Window
     }
 
     private static bool Contains(DependencyObject element, string text) =>
-        new[] { (element as TextBlock)?.Text, (element as ContentControl)?.Content as string, (element as FrameworkElement)?.ToolTip as string }
+        new[] { (element as TextBlock)?.Text, (element as ContentControl)?.Content as string, (element as FrameworkElement)?.ToolTip as string, (element as FrameworkElement)?.Tag as string }
             .Concat((element as ItemsControl)?.Items.Cast<object>().Select(item => item.ToString()) ?? [])
             .Any(part => part?.Contains(text, StringComparison.CurrentCultureIgnoreCase) == true)
         || LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>().Any(child => Contains(child, text));

@@ -40,10 +40,18 @@ public sealed class DiskAndNetwork
     // Each with its name, the busiest first.
     public IReadOnlyList<NetworkSpeed> Adapters { get; private set; } = [];
 
-    public void Read()
+    public void Read(bool withDisk = true, bool withNetwork = true)
     {
-        ReadDisk();
-        IReadOnlyDictionary<ulong, AdapterBytes> now = ReadAdapters();
+        if (withDisk)
+        {
+            ReadDisk();
+        }
+        else
+        {
+            (_disk, Disk, Drives) = (null, null, []);
+        }
+
+        IReadOnlyDictionary<ulong, AdapterBytes> now = withNetwork ? ReadAdapters() : new Dictionary<ulong, AdapterBytes>();
         double seconds = Stopwatch.GetElapsedTime(_adaptersReadAt).TotalSeconds;
         Adapters = SpeedsOf(_adapters, now, seconds);
         Network = Together(Adapters);

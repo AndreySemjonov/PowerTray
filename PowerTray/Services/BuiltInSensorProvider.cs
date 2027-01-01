@@ -20,6 +20,7 @@ public sealed class BuiltInSensorProvider : IDisposable
 
     // Asking the helper costs more than all other readings together. While set, the last answer is good enough.
     public bool KeepsTemperature { get; set; }
+    public bool ReadsTemperature { get; set; } = true;
 
     public SensorReadings Read()
     {
@@ -54,12 +55,13 @@ public sealed class BuiltInSensorProvider : IDisposable
     public static double? Watts(long picowattHours, long milliseconds) =>
         picowattHours > 0 && milliseconds > 0 ? picowattHours / 1e12 * 3_600_000 / milliseconds : null;
 
-    private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? ReadTemperature() => _lastTemperature = KeepsTemperature && _lastTemperature is not null ? _lastTemperature : AskTemperature();
+    private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? ReadTemperature() => _lastTemperature = KeepsTemperature && ReadsTemperature && _lastTemperature is not null ? _lastTemperature : AskTemperature();
 
     private (double Degrees, bool? IsSlowed, CpuBrake? Brake)? AskTemperature()
     {
-        if (DateTimeOffset.Now < _nextTemperatureTry)
+        if (!ReadsTemperature || DateTimeOffset.Now < _nextTemperatureTry)
         {
+            _temperatureProblem = ReadsTemperature ? _temperatureProblem : "it is turned off in Settings";
             return null;
         }
 

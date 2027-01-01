@@ -17,6 +17,7 @@ public static class WindowsBatteryUsageIpc
     public const string EnergyCheckRequestType = "energyCheck";
     public const string ProgramStartsRequestType = "programStarts";
     public const string WakeTimersRequestType = "wakeTimers";
+    public const string DeviceSwitchRequestType = "deviceSwitch";
     public const string PrimaryBatteryChargeReadback = "PrimaryBattChargeCfg";
     public const string ThermalManagementReadback = "ThermalManagement";
     public const string ThermalOptimizedWrite = "ThermalOptimized";

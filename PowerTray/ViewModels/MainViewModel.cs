@@ -86,8 +86,9 @@ public sealed partial class MainViewModel : ObservableObject
         _screenDimmerService = screenDimmerService;
         _windowsThemeAutomationService = windowsThemeAutomationService;
         _appPowerPlan = new AppPowerPlan(settingsService, ReadWindowsPowerMode, SetPlanAsync);
-        _cpuBoost = new HeldSetting(BoostSetting.Read, BoostSetting.Write, PowerPlanSetting.ActivePlan, () => settingsService.Current.HeldCpuBoost, () => settingsService.Save(settingsService.Current));
-        _screenSaving = new HeldSetting((pluggedIn, _) => ScreenPowerSaving.Read(pluggedIn), (pluggedIn, _, level) => ScreenPowerSaving.Set(pluggedIn, level), () => Guid.Empty, () => settingsService.Current.HeldScreenSaving, () => settingsService.Save(settingsService.Current));
+        _cpuBoost = new HeldSetting(BoostSetting.Read, BoostSetting.Write, BoostSetting.Plans, () => settingsService.Current.HeldCpuBoost, () => settingsService.Save(settingsService.Current));
+        _screenSaving = new HeldSetting((pluggedIn, _) => ScreenPowerSaving.Read(pluggedIn), (pluggedIn, _, level) => ScreenPowerSaving.Set(pluggedIn, level), _ => [Guid.Empty], () => settingsService.Current.HeldScreenSaving, () => settingsService.Save(settingsService.Current));
+        _powerControls = PowerControlInfo.All.SelectMany(info => info.Settings.Select(id => (info.Control, HoldInPlan(info.Setting(id), id)))).ToArray();
         _readPluggedIn = () => _batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth, includeTelemetry: false).IsPluggedIn; // Battery can be a few seconds old.
         _isBackgroundRecordingEnabled = settingsService.Current.EnableBackgroundReadings;
         _screenDimmerService.StateChanged += (_, _) => NotifyScreenDimmerChanged();
@@ -542,7 +543,8 @@ public sealed partial class MainViewModel : ObservableObject
         DashboardWindowBehavior.StayOnTop => "Window behavior: stay on top",
         _ => "Window behavior"
     };
-    public bool IsDellChargeModeAvailable => _cctkService.IsConfigured;
+    // A charge to full that is under way has to go back to the limit, also with the tile turned off.
+    public bool IsDellChargeModeAvailable => _cctkService.IsConfigured && (_settingsService.Current.ShowDellControls || IsChargeTopUpActive || IsFullBySet);
     public bool IsDellThermalControlVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode != DellThermalControlMode.Off;
     // In a narrow window the slider of the dimmer needs its place; the tray menu still has it.
     public bool HasRoomForThermal => IsDellThermalControlVisible && (IsDashboardWide || !IsScreenDimmerEnabled);
@@ -677,6 +679,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         _started = true;
+        ApplyFeatures();
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         ScreenBrightness.TurnedOn += OnScreenTurnedOn;
@@ -686,6 +689,7 @@ public sealed partial class MainViewModel : ObservableObject
         PauseDimmerForApp();
         _ = RestoreBrightnessAfterLessonAsync();
         _ = PutBrightnessBackAsync();
+        _ = KeepDevicesOffAsync();
         RefreshPowerControls();
         if (IsDellChargeModeAvailable)
         {
@@ -851,6 +855,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsBackgroundRecordingEnabled = _settingsService.Current.EnableBackgroundReadings;
         ConfigureTimer();
         StatusMessage = "Settings saved.";
+        ApplyFeatures();
         UpdateRefreshRate(Battery.IsPluggedIn, force: true);
         _ = UpdatePowerSettingsAsync();
         UpdateEfficiencyMode(Battery.IsPluggedIn);
@@ -1044,7 +1049,7 @@ public sealed partial class MainViewModel : ObservableObject
                 IReadOnlyList<double> cores = _cpuCores.Read();
                 if (!isQuiet)
                 {
-                    _diskAndNetwork.Read();
+                    _diskAndNetwork.Read(_settingsService.Current.ShowDiskCard, _settingsService.Current.ShowNetworkCard);
                 }
 
                 SystemMemoryInfo memory = ProcessStatsService.GetMemoryInfo();

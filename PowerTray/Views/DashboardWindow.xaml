@@ -678,18 +678,23 @@
                                 <MenuItem Header="Only graphs" Command="{Binding ChangeViewCommand}" CommandParameter="OnlyGraphs" />
                                 <MenuItem Header="Cards and apps" Command="{Binding ChangeViewCommand}" CommandParameter="CardsAndApps" />
                                 <Separator />
-                                <MenuItem Header="In the top bar" IsEnabled="False" />
+                                <MenuItem Header="In the top bar (off also stops what it does)" IsEnabled="False" />
                                 <MenuItem Header="CPU boost" Command="{Binding ChangeViewCommand}" CommandParameter="CpuBoost" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding WantsCpuBoost, Mode=OneWay}" />
                                 <MenuItem Header="Save battery (only on battery)" Command="{Binding ChangeViewCommand}" CommandParameter="SaveBattery" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding WantsSaveBattery, Mode=OneWay}" />
                                 <MenuItem Header="Modes" Command="{Binding ChangeViewCommand}" CommandParameter="Modes" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding ShowModes, Mode=OneWay}" />
-                                <MenuItem Header="Dimmer (off also stops dimming)" Command="{Binding ChangeViewCommand}" CommandParameter="Dimmer" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding IsScreenDimmerEnabled, Mode=OneWay}" />
+                                <MenuItem Header="Dimmer" Command="{Binding ChangeViewCommand}" CommandParameter="Dimmer" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding IsScreenDimmerEnabled, Mode=OneWay}" />
                                 <MenuItem Header="Charging and cooling (Dell)" Command="{Binding ChangeViewCommand}" CommandParameter="Dell" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding WantsDellControls, Mode=OneWay}" Visibility="{Binding IsDellChargeModeAvailable, Converter={StaticResource Vis}}" />
                                 <Separator />
                                 <MenuItem Header="More in Settings..." Command="{Binding OpenSettingsCommand}" />
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <Button DockPanel.Dock="Right" Content="&#xE721;" Click="SearchButton_Click" Style="{StaticResource TopIconStyle}" ToolTip="Search apps, services, startup items and settings (Ctrl+K)" AutomationProperties.Name="Search" />
+                    <Button DockPanel.Dock="Right" Content="&#xE721;" Click="SearchButton_Click" Visibility="{Binding IsSearchOn, Converter={StaticResource Vis}}" Style="{StaticResource TopIconStyle}" ToolTip="Search apps, services, startup items and settings (Ctrl+K)" AutomationProperties.Name="Search" />
+                    <Button DockPanel.Dock="Right" Content="&#xE772;" Click="DevicesButton_Click" Visibility="{Binding HasDeviceSwitches, Converter={StaticResource Vis}}" Style="{StaticResource TopIconStyle}" ToolTip="Wi-Fi, Bluetooth, touch screen and camera on or off" AutomationProperties.Name="Devices">
+                        <Button.ContextMenu>
+                            <ContextMenu />
+                        </Button.ContextMenu>
+                    </Button>
                     <Button DockPanel.Dock="Right" Content="&#xE701;" Command="{Binding OpenWindowsThemeSettingsCommand}" ToolTip="Wi-Fi profiles" AutomationProperties.Name="Wi-Fi profiles" Visibility="{Binding ShowWifiProfilesButton, Converter={StaticResource Vis}}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
@@ -904,16 +909,16 @@
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Height="30" LastChildFill="False">
                         <ListBox Style="{StaticResource SegmentListStyle}" SelectedIndex="{Binding SystemViewIndex}" VerticalAlignment="Center" AutomationProperties.Name="List">
-                            <ListBoxItem Content="Startup apps" />
-                            <ListBoxItem Content="Services" />
-                            <ListBoxItem Content="Connections" />
-                            <ListBoxItem Content="This PC" />
-                            <ListBoxItem Content="Short-lived" ToolTip="Programs that start and end too fast for the other lists, and who starts them" />
-                            <ListBoxItem Content="May wake it" ToolTip="Devices, tasks and timers that may wake this PC from sleep" />
-                            <ListBoxItem Content="By PowerTray" ToolTip="Everything PowerTray slows, pauses, limits or changes now, and the way back" />
-                            <ListBoxItem Content="Problems" ToolTip="App crashes, blue screens and errors of drivers and drives in the last 14 days" />
-                            <ListBoxItem Content="Space" ToolTip="The largest folders, and which ones grew" />
-                            <ListBoxItem Content="Background" ToolTip="Store apps that may work while their window is closed" />
+                            <ListBoxItem Content="Startup apps" Visibility="{Binding SystemLists[0], Converter={StaticResource Vis}}" />
+                            <ListBoxItem Content="Services" Visibility="{Binding SystemLists[1], Converter={StaticResource Vis}}" />
+                            <ListBoxItem Content="Connections" Visibility="{Binding SystemLists[2], Converter={StaticResource Vis}}" />
+                            <ListBoxItem Content="This PC" Visibility="{Binding SystemLists[3], Converter={StaticResource Vis}}" />
+                            <ListBoxItem Content="Short-lived" Visibility="{Binding SystemLists[4], Converter={StaticResource Vis}}" ToolTip="Programs that start and end too fast for the other lists, and who starts them" />
+                            <ListBoxItem Content="May wake it" Visibility="{Binding SystemLists[5], Converter={StaticResource Vis}}" ToolTip="Devices, tasks and timers that may wake this PC from sleep" />
+                            <ListBoxItem Content="By PowerTray" Visibility="{Binding SystemLists[6], Converter={StaticResource Vis}}" ToolTip="Everything PowerTray slows, pauses, limits or changes now, and the way back" />
+                            <ListBoxItem Content="Problems" Visibility="{Binding SystemLists[7], Converter={StaticResource Vis}}" ToolTip="App crashes, blue screens and errors of drivers and drives in the last 14 days" />
+                            <ListBoxItem Content="Space" Visibility="{Binding SystemLists[8], Converter={StaticResource Vis}}" ToolTip="The largest folders, and which ones grew" />
+                            <ListBoxItem Content="Background" Visibility="{Binding SystemLists[9], Converter={StaticResource Vis}}" ToolTip="Store apps that may work while their window is closed" />
                         </ListBox>
                     </DockPanel>
                     <DockPanel DockPanel.Dock="Top" Height="30" Margin="0,6,0,0" LastChildFill="False" Visibility="{Binding IsSystemListVisible, Converter={StaticResource Vis}}">
@@ -2068,7 +2073,7 @@
                             </StackPanel>
                             <ListBox DockPanel.Dock="Top" SelectedIndex="{Binding AppPageView}" HorizontalAlignment="Left" Margin="0,10,0,0" AutomationProperties.Name="About this app" Style="{StaticResource SegmentListStyle}">
                                 <ListBoxItem Content="Running now" ToolTip="Every process of this app, and what started it" />
-                                <ListBoxItem Content="Runs" ToolTip="When it was busy, for how long, and what that cost" />
+                                <ListBoxItem Content="Runs" Visibility="{Binding HasAppRuns, Converter={StaticResource Vis}}" ToolTip="When it was busy, for how long, and what that cost" />
                                 <ListBoxItem Content="History" ToolTip="Battery use per day and CPU use by hour" />
                             </ListBox>
                             <StackPanel DockPanel.Dock="Top" Margin="0,8,0,0" Visibility="{Binding IsAppProcessesView, Converter={StaticResource Vis}}">

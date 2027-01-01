@@ -11,7 +11,7 @@ public sealed partial class MainViewModel
     private void ObserveChanges(bool pluggedIn, DateTimeOffset now)
     {
         // Tests and lessons change things themselves, or need the PC left alone. The dark screen of somebody who is away is no change by the user.
-        if (pluggedIn || IsMeasuring || _screenDimmerService.IsAway)
+        if (pluggedIn || !IsOn(Feature.ChangeMeasuring) || IsMeasuring || _screenDimmerService.IsAway)
         {
             _changeWatch.Reset();
             return;

@@ -32,7 +32,8 @@ public sealed class ModeRow : ObservableObject, IHasKeys
 
     public ModeRow(WorkMode mode, IReadOnlyList<Choice<string>> networks)
     {
-        (Name, Plan, Dimmer, RefreshRate, SlowApps, Wifi, _keys, Colors, CpuBoost) = mode;
+        (Name, Plan, Dimmer, RefreshRate, SlowApps, Wifi, _keys, Colors, CpuBoost, LaptopDevices off) = mode;
+        (WifiOff, BluetoothOff, TouchScreenOff, CameraOff) = (off.HasFlag(LaptopDevices.Wifi), off.HasFlag(LaptopDevices.Bluetooth), off.HasFlag(LaptopDevices.TouchScreen), off.HasFlag(LaptopDevices.Camera));
         Dimmers = Choices(new[] { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90 }, mode.Dimmer ?? 0).Select(level => new Choice<int?>(level, $"Dimmer {level}%")).Prepend(new(null, "Dimmer: no change")).ToArray();
         RefreshRates = Choices(ScreenRefreshRate.LowerRates(), mode.RefreshRate).Where(rate => rate > 0).Select(rate => new Choice<int>(rate, $"{rate} Hz")).Prepend(new(0, "Hz: no change")).ToArray();
         Networks = networks;
@@ -43,6 +44,10 @@ public sealed class ModeRow : ObservableObject, IHasKeys
     public int? Dimmer { get; set; }
     public DimmerColors? Colors { get; set; }
     public bool? CpuBoost { get; set; }
+    public bool WifiOff { get; set; }
+    public bool BluetoothOff { get; set; }
+    public bool TouchScreenOff { get; set; }
+    public bool CameraOff { get; set; }
     public int RefreshRate { get; set; }
     public string SlowApps { get; set; }
     public string Wifi { get; set; }
@@ -65,7 +70,8 @@ public sealed class ModeRow : ObservableObject, IHasKeys
     public IReadOnlyList<Choice<int>> RefreshRates { get; }
     public IReadOnlyList<Choice<string>> Networks { get; }
 
-    public WorkMode ToMode() => new(Name.Trim(), Plan, Dimmer, RefreshRate, SlowApps.Trim(), Wifi, Keys, Colors, CpuBoost);
+    public WorkMode ToMode() => new(Name.Trim(), Plan, Dimmer, RefreshRate, SlowApps.Trim(), Wifi, Keys, Colors, CpuBoost,
+        (WifiOff ? LaptopDevices.Wifi : 0) | (BluetoothOff ? LaptopDevices.Bluetooth : 0) | (TouchScreenOff ? LaptopDevices.TouchScreen : 0) | (CameraOff ? LaptopDevices.Camera : 0));
     public override string ToString() => $"Modes {Name}"; // The search looks here.
 
     public static string NameOf(DimmerColors colors) => colors switch

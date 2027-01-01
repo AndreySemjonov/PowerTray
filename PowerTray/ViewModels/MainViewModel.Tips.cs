@@ -53,7 +53,7 @@ public sealed partial class MainViewModel
                     .. fromUse,
                     sleep.Length == 0 ? null : new(SavingTipKind.Sleep, "Lose less battery in sleep", sleep),
                     rate == 0 ? null : new(SavingTipKind.RefreshRate, $"Use {rate} Hz on battery", "The screen draws fewer pictures per second, which needs less power. How much is different for every screen.", Value: rate),
-                    SavingTips.FromStartup(StartupCosts.Match(StartupApps.ReadAll(), StartupCosts.Read()?.Programs ?? []))
+                    !IsListOn(SystemView.Startup) ? null : SavingTips.FromStartup(StartupCosts.Match(StartupApps.ReadAll(), StartupCosts.Read()?.Programs ?? []))
                 ]), used, count);
             });
             Tips = tips.Select(tip => new TipRow(tip.Title, tip.Detail, tip.GainText, ButtonFor(tip, slowed))).ToArray();

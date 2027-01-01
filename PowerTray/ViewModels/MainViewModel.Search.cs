@@ -62,9 +62,13 @@ public sealed partial class MainViewModel
             IsSlowCheckOpen = true;
         }));
         var sources = new List<Func<IEnumerable<SearchItem>>> { FindApps };
-        if (ShowSystemTab)
+        if (IsListOn(SystemView.Services))
         {
             sources.Add(() => WindowsServices.ReadAll().Select(service => new SearchItem(service.Name, "Service", $"{service.StateText}, {service.Id}", () => ShowSystemRow(SystemView.Services, service.Name))));
+        }
+
+        if (IsListOn(SystemView.Startup))
+        {
             sources.Add(() => StartupApps.ReadAll().Select(app => new SearchItem(app.Name, "Startup", $"{(app.IsOn ? "On" : "Off")}, {app.Source}{(app.Path.Length > 0 ? $", {Path.GetFileName(app.Path)}" : "")}", () => ShowSystemRow(SystemView.Startup, app.Name))));
         }
 

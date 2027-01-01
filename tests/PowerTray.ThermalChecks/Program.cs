@@ -866,14 +866,14 @@ void CheckHeldSetting()
 {
     var values = new Dictionary<bool, int> { [false] = 2, [true] = 2 };
     var kept = new List<HeldValue>();
-    Guid plan = Guid.NewGuid();
+    Guid[] plans = [Guid.NewGuid()];
     bool isRefused = false, wasSavedFirst = true;
     int saves = 0;
     HeldSetting Create() => new((pluggedIn, _) => values[pluggedIn], (pluggedIn, _, value) =>
     {
         wasSavedFirst &= value == 2 || kept.Exists(held => held.PluggedIn == pluggedIn);
         values[pluggedIn] = isRefused ? throw new InvalidOperationException("refused") : value;
-    }, () => plan, () => kept, () => saves++);
+    }, _ => plans, () => kept, () => saves++);
     HeldSetting setting = Create();
     void Update(int? onBattery, int? onCharger = null) => setting.UpdateAsync(pluggedIn => pluggedIn ? onCharger : onBattery).GetAwaiter().GetResult();
 
@@ -899,9 +899,12 @@ void CheckHeldSetting()
     Expect("held setting: a refused change is told and not remembered", isTold && values[false] == 2 && kept.Count == 0);
     isRefused = false;
     Update(0, 0);
-    plan = Guid.NewGuid();
+    plans = [Guid.NewGuid()];
     Update(0, 0);
-    Expect("held setting: another power plan gets it too", kept.Count == 2 && kept.TrueForAll(held => held.Plan == plan && held.Before == 2));
+    Expect("held setting: another power plan gets it too", kept.Count == 2 && kept.TrueForAll(held => held.Plan == plans[0] && held.Before == 2));
+    plans = [plans[0], Guid.NewGuid()];
+    Update(0, 0);
+    Expect("held setting: a power mode with a value of its own gets it too", kept.Count == 2 && values[false] == 0);
     setting.Close();
     Update(0, 0);
     Expect("held setting: all back at the end, and nothing changes after it", values[false] == 2 && values[true] == 2 && kept.Count == 0);
@@ -910,6 +913,19 @@ void CheckHeldSetting()
     int? highest = ScreenPowerSaving.Highest(), now = ScreenPowerSaving.Read(pluggedIn: false);
     Expect($"screen power saving: the level of the driver ({now?.ToString() ?? "none"} of {highest?.ToString() ?? "none"})", (highest is null) == (now is null) && !(now > highest));
     Expect("screen power saving: levels have names", ScreenPowerSaving.NameOf(0, 3) == "Off" && ScreenPowerSaving.NameOf(2, 3) == "Medium" && ScreenPowerSaving.NameOf(5, 6) == "Level 5 of 6");
+    foreach (PowerControlInfo info in PowerControlInfo.All)
+    {
+        int? inWindows = info.Setting(info.Settings[0]).Read(pluggedIn: false, PowerPlanSetting.ActivePlan());
+        Console.WriteLine($"{info.Name}: {(inWindows is { } read ? info.NameOf(read) : "not on this PC")}, in {info.Setting(info.Settings[0]).Plans(pluggedIn: false).Count} plans");
+    }
+
+    (LaptopDevices there, LaptopDevices on) = LaptopSwitches.ReadAsync().GetAwaiter().GetResult();
+    Expect($"devices: this PC has {there}, on: {on}", (on & ~there) == LaptopDevices.None);
+    bool isRefusedDevice = false;
+    try { DeviceSwitch.Set(LaptopDevices.Wifi, isOn: true); } catch (ArgumentOutOfRangeException) { isRefusedDevice = true; }
+    Expect("devices: the helper service switches only touch screen and camera", isRefusedDevice);
+    Expect("power controls: every value has a name of its own", PowerControlInfo.All.All(info => info.Values.Select(info.NameOf).Distinct().Count() == info.Values.Length));
+    Expect("power controls: never, also as Windows writes it for hibernation", PowerControlInfo.Of(PowerControl.Hibernate) is var hibernate && hibernate.NameOf(0) == "Never" && hibernate.NameOf(int.MaxValue) == "Never" && hibernate.NameOf(5400) == "1.5 hours".Replace(".", System.Globalization.NumberFormatInfo.CurrentInfo.NumberDecimalSeparator));
 }
 
 // Which mode makes the battery last longest.

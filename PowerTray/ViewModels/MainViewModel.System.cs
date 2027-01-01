@@ -23,7 +23,7 @@ public sealed partial class MainViewModel
     private ICommand? _sortSystemCommand;
     private ICommand? _openInWindowsCommand;
 
-    public bool ShowSystemTab => _settingsService.Current.ShowSystemTab;
+    public bool ShowSystemTab => _settingsService.Current.ShowSystemTab && Enum.GetValues<SystemView>().Any(view => IsOn((Feature)view)); // Without a list there is nothing on it.
     public bool IsSystemPageVisible => _page == DashboardPage.System;
     public ObservableCollection<RowItem<SystemRow>> SystemItems { get; } = [];
     public IReadOnlyDictionary<string, string> SystemHeaders { get; private set; } = Enum.GetNames<SystemColumn>().ToDictionary(name => name, _ => string.Empty);

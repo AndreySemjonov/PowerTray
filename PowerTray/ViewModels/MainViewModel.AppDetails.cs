@@ -93,7 +93,7 @@ public sealed partial class MainViewModel
     {
         if (!IsAppTestRunning)
         {
-            if (pluggedIn || IsLessonRunning)
+            if (pluggedIn || IsLessonRunning || !IsOn(Feature.CloseMeasuring))
             {
                 _closeWatch.Reset();
             }

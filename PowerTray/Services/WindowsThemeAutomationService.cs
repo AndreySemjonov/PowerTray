@@ -35,7 +35,7 @@ public sealed class WindowsThemeAutomationService : IDisposable
     // The name of the network, empty without one.
     public event EventHandler<string>? WifiChanged;
 
-    private bool IsWanted => _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork || _settingsService.Current.Modes.Any(mode => mode.Wifi.Length > 0);
+    private bool IsWanted => _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork || (_settingsService.Current.ShowModes && _settingsService.Current.Modes.Any(mode => mode.Wifi.Length > 0));
 
     // Last known network; netsh is too slow to run on the UI thread.
     public string CurrentWifiSsid { get; private set; } = string.Empty;

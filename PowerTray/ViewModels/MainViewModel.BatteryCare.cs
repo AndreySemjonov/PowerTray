@@ -423,6 +423,8 @@ public sealed partial class MainViewModel
     }
 
     // Lowers the screen's refresh rate when unplugged. Only on a change, so a rate the user picks meanwhile stays.
+    private Task _refreshRateChange = Task.CompletedTask;
+
     private void UpdateRefreshRate(bool pluggedIn, bool force = false, bool wasLowered = false)
     {
         int rate = _settingsService.Current.BatteryRefreshRate;
@@ -435,11 +437,14 @@ public sealed partial class MainViewModel
         _refreshRatePluggedIn = pluggedIn;
         if (CurrentMode is { RefreshRate: > 0 } mode) // On the charger too. The lower one of both.
         {
-            _ = Task.Run(() => _applyRefreshRate(false, pluggedIn || rate <= 0 ? mode.RefreshRate : Math.Min(rate, mode.RefreshRate), wasLowered));
+            Apply(() => _applyRefreshRate(false, pluggedIn || rate <= 0 ? mode.RefreshRate : Math.Min(rate, mode.RefreshRate), wasLowered));
             return;
         }
 
-        _ = Task.Run(() => _applyRefreshRate(pluggedIn, lowerAnyway ? ScreenRefreshRate.LowerRates().FirstOrDefault(lower => lower >= SavingRefreshRate) : rate, wasLowered));
+        Apply(() => _applyRefreshRate(pluggedIn, lowerAnyway ? ScreenRefreshRate.LowerRates().FirstOrDefault(lower => lower >= SavingRefreshRate) : rate, wasLowered));
+
+        // One after the other: "off" right after "on" must not be overtaken by it.
+        void Apply(Action change) => _refreshRateChange = _refreshRateChange.ContinueWith(_ => change(), TaskScheduler.Default);
     }
 
     public string KeepsAwakeText

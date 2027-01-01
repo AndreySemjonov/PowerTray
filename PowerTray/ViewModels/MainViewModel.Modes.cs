@@ -22,7 +22,7 @@ public sealed partial class MainViewModel
     public string ModeButtonText => CurrentMode?.Name ?? "None";
     public string ModeButtonToolTip => CurrentMode is { } mode
         ? $"{mode.Name} is on: {TextOf(mode)}.{Environment.NewLine}Click to end it, which puts everything back, or to choose another one."
-        : "Power plan, CPU boost, dimmer, colors, refresh rate and slowed apps with one click.";
+        : "Power plan, CPU boost, dimmer, colors, refresh rate, slowed apps and Wi-Fi with one click.";
 
     public ICommand ToggleModeCommand => _toggleModeCommand ??= new RelayCommand(async parameter =>
     {
@@ -54,6 +54,7 @@ public sealed partial class MainViewModel
             mode.Dimmer is { } level ? $"dimmer {level}%" : null,
             mode.Colors is { } colors ? ModeRow.NameOf(colors).ToLowerInvariant() : null,
             mode.RefreshRate > 0 ? $"{mode.RefreshRate} Hz" : null,
+            mode.DevicesOff != LaptopDevices.None ? $"{string.Join(" and ", Each(mode.DevicesOff).Select(NameOf))} off" : null,
             mode.Slowed.Count > 0 ? $"slows {string.Join(", ", mode.Slowed)}" : null
         }.Where(part => part is not null));
         return text.Length > 0 ? text : "changes nothing yet";
@@ -69,9 +70,10 @@ public sealed partial class MainViewModel
             await _appPowerPlan.PutBackAsync();
             _fastInMode.Clear();
             // Saved before anything changes, so it can be put back after a restart too.
+            LaptopDevices devices = await DevicesToTurnOffAsync(mode, byWifi);
             SaveBeforeMode(new BeforeMode(mode, mode.Plan is null ? null : ReadWindowsPowerMode(true), mode.Plan is null ? null : ReadWindowsPowerMode(false),
                 mode.Dimmer is not null && _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.DimLevel : null, byWifi,
-                mode.Colors is not null && _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.Colors : null));
+                mode.Colors is not null && _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.Colors : null, devices));
             if (mode.Plan is { } plan)
             {
                 await SetPlanAsync(!Battery.IsPluggedIn, plan); // The charger can change while the mode is on.
@@ -91,6 +93,7 @@ public sealed partial class MainViewModel
             UpdateRefreshRate(Battery.IsPluggedIn, force: true);
             UpdateEfficiencyMode(Battery.IsPluggedIn);
             await UpdatePowerSettingsAsync();
+            await SwitchDevicesAsync(devices, isOn: false);
         }
         catch (Exception ex)
         {
@@ -127,6 +130,7 @@ public sealed partial class MainViewModel
             }
 
             SaveBeforeMode(null);
+            await SwitchDevicesAsync(before.DevicesOff, isOn: true);
             foreach ((bool pluggedIn, WindowsPowerMode? plan) in new[] { (!Battery.IsPluggedIn, Battery.IsPluggedIn ? before.BatteryPlan : before.PluggedInPlan), (Battery.IsPluggedIn, Battery.IsPluggedIn ? before.PluggedInPlan : before.BatteryPlan) })
             {
                 if (plan is { } old && ReadWindowsPowerMode(pluggedIn) == before.Mode.Plan)
@@ -164,6 +168,11 @@ public sealed partial class MainViewModel
     // Only on another network: a mode the user ended or chose here stays that way.
     private async void OnWifiChanged(object? sender, string wifi)
     {
+        if (!ShowModes)
+        {
+            return;
+        }
+
         WorkMode? wanted = wifi.Length == 0 ? null : Modes.FirstOrDefault(mode => mode.Wifi.Equals(wifi, StringComparison.OrdinalIgnoreCase));
         if (wanted is not null && wanted.Name != CurrentMode?.Name)
         {
@@ -196,9 +205,9 @@ public sealed partial class MainViewModel
     // Every shortcut the user gave keys. The tray icon asks Windows for them.
     public IEnumerable<(string Name, string Keys, bool Repeats, Action Run)> Shortcuts() =>
     [
-        .. _settingsService.Current.Shortcuts.Where(shortcut => shortcut.Keys.Length > 0)
+        .. _settingsService.Current.Shortcuts.Where(shortcut => shortcut.Keys.Length > 0 && (shortcut.Action != ShortcutAction.SaveBattery || WantsSaveBattery) && (shortcut.Action != ShortcutAction.CpuBoost || WantsCpuBoost))
             .Select(shortcut => (TextOf(shortcut.Action), shortcut.Keys, shortcut.Action is ShortcutAction.DimmerDarker or ShortcutAction.DimmerBrighter, (Action)(() => _ = RunShortcutAsync(shortcut.Action)))),
-        .. Modes.Where(mode => mode.Keys.Length > 0).Select(mode => (mode.Name, mode.Keys, false, (Action)(() => _ = RunModeKeyAsync(mode))))
+        .. Modes.Where(mode => ShowModes && mode.Keys.Length > 0).Select(mode => (mode.Name, mode.Keys, false, (Action)(() => _ = RunModeKeyAsync(mode))))
     ];
 
     public static string TextOf(ShortcutAction action) => action switch

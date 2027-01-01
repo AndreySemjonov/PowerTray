@@ -67,16 +67,21 @@ public sealed class WindowsBatteryUsagePipeClient
 
     public Task<CommandResult?> TryGetWakeTimersAsync() => TryGetAsync(WindowsBatteryUsageIpc.WakeTimersRequestType, WindowsBatteryUsageIpc.ResponseTimeout);
 
+    public Task<CommandResult?> TrySwitchDeviceAsync(LaptopDevices device, bool isOn) =>
+        TryGetAsync(new WindowsBatteryUsageRequest { RequestType = WindowsBatteryUsageIpc.DeviceSwitchRequestType, Device = device, DeviceOn = isOn }, TimeSpan.FromSeconds(20));
+
+    private static Task<CommandResult?> TryGetAsync(string requestType, TimeSpan timeout) => TryGetAsync(new WindowsBatteryUsageRequest { RequestType = requestType }, timeout);
+
     // Unsuccessful when the installed helper is older than this request.
-    private static async Task<CommandResult?> TryGetAsync(string requestType, TimeSpan timeout)
+    private static async Task<CommandResult?> TryGetAsync(WindowsBatteryUsageRequest request, TimeSpan timeout)
     {
         try
         {
-            return await SendRequestAsync<CommandResult>(new WindowsBatteryUsageRequest { RequestType = requestType }, timeout).ConfigureAwait(false);
+            return await SendRequestAsync<CommandResult>(request, timeout).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            LogService.Info($"PowerTray helper {requestType} unavailable: {ex.Message}");
+            LogService.Info($"PowerTray helper {request.RequestType} unavailable: {ex.Message}");
             return null;
         }
     }

@@ -260,7 +260,7 @@ public partial class DashboardWindow : Window
             page.Execute(null);
             e.Handled = true;
         }
-        else if (e.Key == Key.K)
+        else if (e.Key == Key.K && _viewModel.IsSearchOn)
         {
             OpenSearch();
             e.Handled = true;
@@ -440,13 +440,31 @@ public partial class DashboardWindow : Window
             button.ContextMenu.Items.Add(new MenuItem
             {
                 Header = new TextBlock { Text = $"{mode.Name}: {MainViewModel.TextOf(mode)}" }, // As text: an underscore in a name would become an access key.
-                InputGestureText = mode.Keys, IsChecked = isOn, Command = _viewModel.ToggleModeCommand, CommandParameter = mode
+                InputGestureText = mode.Keys, IsCheckable = true, IsChecked = isOn, Command = _viewModel.ToggleModeCommand, CommandParameter = mode
             });
         }
 
         button.ContextMenu.Items.Add(new Separator());
         button.ContextMenu.Items.Add(new MenuItem { Header = "Save how it is now as a mode...", Command = _viewModel.SaveModeCommand });
         button.ContextMenu.Items.Add(new MenuItem { Header = "Change modes and shortcuts...", Command = _viewModel.OpenModeSettingsCommand });
+        OpenContextMenu(button);
+    }
+
+    private async void DevicesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var button = (FrameworkElement)sender;
+        IReadOnlyList<DeviceState> devices = await _viewModel.ReadDevicesAsync();
+        button.ContextMenu.Items.Clear();
+        foreach (DeviceState device in devices)
+        {
+            button.ContextMenu.Items.Add(new MenuItem { Header = device.Name, ToolTip = device.ToolTip, IsCheckable = true, IsChecked = device.IsOn, Command = _viewModel.ToggleDeviceCommand, CommandParameter = device });
+        }
+
+        if (devices.Count == 0)
+        {
+            button.ContextMenu.Items.Add(new MenuItem { Header = "Nothing here that can be switched", IsEnabled = false });
+        }
+
         OpenContextMenu(button);
     }
 

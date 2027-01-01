@@ -4,7 +4,7 @@ using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
 
-// CPU boost and the power saving of the screen: settings of Windows and the graphics driver that PowerTray changes while it runs.
+// CPU boost, the power saving of the screen, and when screen and PC turn off: settings of Windows and the graphics driver that PowerTray changes while it runs.
 public sealed partial class MainViewModel
 {
     private const int BoostOff = 0;
@@ -12,6 +12,7 @@ public sealed partial class MainViewModel
     // Not read-only, so that the checks leave the real ones alone.
     private HeldSetting _cpuBoost;
     private HeldSetting _screenSaving;
+    private IReadOnlyList<(PowerControl Control, HeldSetting Setting)> _powerControls;
     private ICommand? _toggleCpuBoostCommand;
 
     // Not where Windows itself has it off: there is nothing to switch then.
@@ -48,11 +49,16 @@ public sealed partial class MainViewModel
     private int? WantedBoost(bool pluggedIn)
     {
         AppSettings settings = _settingsService.Current;
-        return (CurrentMode?.CpuBoost ?? !(pluggedIn ? settings.NoCpuBoostOnCharger : settings.NoCpuBoostOnBattery)) ? null : BoostOff;
+        return !settings.ShowCpuBoost || (CurrentMode?.CpuBoost ?? !(pluggedIn ? settings.NoCpuBoostOnCharger : settings.NoCpuBoostOnBattery)) ? null : BoostOff;
     }
 
     private int? WantedScreenSaving(bool pluggedIn) =>
         (pluggedIn ? _settingsService.Current.ScreenSavingOnCharger : _settingsService.Current.ScreenSavingOnBattery) is >= ScreenPowerSaving.Off and var level ? level : null;
+
+    private HeldSetting HoldInPlan(PowerPlanSetting setting, string id) => new(setting.Read, setting.Write, setting.Plans,
+        () => _settingsService.Current.HeldPower.TryGetValue(id, out List<HeldValue>? held) ? held : _settingsService.Current.HeldPower[id] = [], () => _settingsService.Save(_settingsService.Current));
+
+    private int? WantedPower(PowerControl control, bool pluggedIn) => _settingsService.Current.PowerChoices.Find(choice => choice.Control == control && choice.PluggedIn == pluggedIn)?.Value;
 
     // After every change of the settings, the mode or the charger. Costs nothing when both are left alone.
     private async Task UpdatePowerSettingsAsync()
@@ -66,6 +72,10 @@ public sealed partial class MainViewModel
 
         NotifyCpuBoostChanged();
         await Apply(_screenSaving, WantedScreenSaving, "The power saving of the screen");
+        foreach ((PowerControl control, HeldSetting setting) in _powerControls)
+        {
+            await Apply(setting, pluggedIn => WantedPower(control, pluggedIn), $"\"{PowerControlInfo.Of(control).Name}\"");
+        }
 
         async Task Apply(HeldSetting setting, Func<bool, int?> wanted, string name)
         {
@@ -83,7 +93,7 @@ public sealed partial class MainViewModel
 
     private void PutPowerSettingsBack()
     {
-        foreach (HeldSetting setting in new[] { _cpuBoost, _screenSaving })
+        foreach (HeldSetting setting in _powerControls.Select(control => control.Setting).Append(_cpuBoost).Append(_screenSaving))
         {
             try
             {
@@ -91,7 +101,7 @@ public sealed partial class MainViewModel
             }
             catch (Exception ex)
             {
-                LogService.Error(ex, "Could not put CPU boost or the power saving of the screen back. The next start tries again.");
+                LogService.Error(ex, "Could not put a power setting of Windows or the graphics driver back. The next start tries again.");
             }
         }
     }

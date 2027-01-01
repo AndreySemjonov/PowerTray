@@ -30,6 +30,29 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <!-- Tag: one line about it, under the name. -->
+        <Style x:Key="Feature" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <StackPanel>
+                            <TextBlock Text="{Binding}" />
+                            <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=CheckBox}}" Style="{StaticResource Note}" Margin="0" />
+                        </StackPanel>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="FeatureLine">
+            <CheckBox Style="{StaticResource Feature}" Content="{Binding Name}" Tag="{Binding Text}" IsChecked="{Binding IsOn}" />
+        </DataTemplate>
+        <DataTemplate x:Key="PowerLine">
+            <DockPanel Margin="0,0,0,8" ToolTip="{Binding ToolTip}">
+                <ComboBox DockPanel.Dock="Right" Width="168" Margin="6,0,0,0" ItemsSource="{Binding ChargerValues}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Charger}" AutomationProperties.Name="{Binding ChargerName}" />
+                <ComboBox DockPanel.Dock="Right" Width="168" ItemsSource="{Binding BatteryValues}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Battery}" AutomationProperties.Name="{Binding BatteryName}" />
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+        </DataTemplate>
         <Style TargetType="TabControl">
             <Setter Property="Template">
                 <Setter.Value>
@@ -126,29 +149,51 @@
 
                 <TextBlock x:Name="NothingFoundText" Text="No setting with these words." Foreground="{DynamicResource MutedTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                 <TabControl x:Name="Tabs">
-                    <TabItem Header="What to show">
+                    <TabItem Header="Features">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,8,0">
-                                <TextBlock Text="Hiding only takes it out of view: everything is still recorded." Style="{StaticResource Note}" />
-                                <TextBlock Text="Quick bar" Style="{StaticResource GroupTitle}" Margin="0,8,0,8" />
-                                <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" ToolTip="It is only there on battery." />
-                                <CheckBox Content="Modes button" IsChecked="{Binding ShowModes}" ToolTip="Also in the menu of the tray icon." />
-                                <CheckBox Content="CPU boost switch" IsChecked="{Binding ShowCpuBoost}" ToolTip="Beside the power plans, and in the menu of the tray icon." />
-                                <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" ToolTip="Off also stops the dimming and the brightness keys below the minimum." />
-                                <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" ToolTip="Needs Dell Command | Configure." />
-                                <TextBlock Text="Readings (Live, Apps and History tabs)" Style="{StaticResource GroupTitle}" />
-                                <CheckBox Content="CPU" IsChecked="{Binding ShowCpuGpuUsageTile}" />
-                                <CheckBox Content="Temperature" IsChecked="{Binding ShowTemperatureLane}" ToolTip="Only there when a sensor gives the CPU temperature." />
-                                <CheckBox Content="Battery" IsChecked="{Binding ShowBatteryWattsTile}" ToolTip="On battery and while charging: the battery. Otherwise: the CPU." />
-                                <CheckBox Content="Memory" IsChecked="{Binding ShowMemoryCard}" />
-                                <CheckBox Content="GPU" IsChecked="{Binding ShowGpuLane}" />
-                                <CheckBox Content="NPU" IsChecked="{Binding ShowNpuCard}" ToolTip="The processor for AI. The card is there only when the PC has one." />
-                                <CheckBox Content="Disk" IsChecked="{Binding ShowDiskCard}" />
-                                <CheckBox Content="Network" IsChecked="{Binding ShowNetworkCard}" />
-                                <CheckBox Content="Internet check (Live tab)" IsChecked="{Binding ShowInternetCard}" ToolTip="How fast your router and the internet answer, and how strong the Wi-Fi is: shows whether the PC, the Wi-Fi or the provider is slow. While the Live tab is open, it asks your router and the public server 1.1.1.1 (Cloudflare) every few seconds whether they are there. Nothing about you or your PC is sent." />
-                                <CheckBox Content="Battery forecast on today's History graph" IsChecked="{Binding ShowBatteryForecast}" ToolTip="A dashed line: where the battery goes if you use the PC as on the last days. Only on battery." />
-                                <CheckBox Content="Marks for alerts, updates and power plan changes" IsChecked="{Binding ShowGraphMarks}" ToolTip="Small marks at the top of the graphs on the Apps and History tabs. Point at one to see what happened then." />
-                                <TextBlock Text="Live tab" Style="{StaticResource GroupTitle}" />
+                                <TextBlock Text="Off means off: it is not shown, does no work and writes nothing down. CPU, battery and memory are always read, because the rest builds on them." Style="{StaticResource Note}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <Button Content="Simple" Command="{Binding ChooseFeaturesCommand}" CommandParameter="Simple" ToolTip="Battery, CPU, temperature, memory and the app list. PowerTray does the least work." Width="96" Height="32" Margin="0,0,8,0" />
+                                    <Button Content="Normal" Command="{Binding ChooseFeaturesCommand}" CommandParameter="Normal" ToolTip="As after the installation" Width="96" Height="32" Margin="0,0,8,0" />
+                                    <Button Content="Everything" Command="{Binding ChooseFeaturesCommand}" CommandParameter="Everything" ToolTip="All of it. Only the sites of browser tabs stay as they are, because they need an extension." Width="96" Height="32" />
+                                </StackPanel>
+                                <TextBlock Text="A click sets the switches on this page and on Window. The dimmer and the Dell controls stay as they are. Nothing changes before you save." Style="{StaticResource Note}" />
+                                <TextBlock Text="Top bar" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="CPU boost" Tag="A switch for the extra speed of the CPU, with more power and heat" IsChecked="{Binding ShowCpuBoost}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Save battery" Tag="Everything that saves battery with one click, also by itself when the battery is low" IsChecked="{Binding ShowSaveBattery}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Modes" Tag="Several settings with one click, with keys, or by the Wi-Fi network" IsChecked="{Binding ShowModes}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Screen dimmer" Tag="Makes the screen darker than Windows can, in the evening also by itself" IsChecked="{Binding EnableScreenDimmer}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Charging and cooling (Dell)" Tag="Charge limits and thermal profiles, also by the power plan. Needs Dell Command | Configure" IsChecked="{Binding ShowDellControls}" />
+                                <ItemsControl ItemsSource="{Binding ButtonFeatures}" ItemTemplate="{StaticResource FeatureLine}" Focusable="False" />
+                                <TextBlock Text="Readings" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="CPU" Tag="Only the card: it is always read" IsChecked="{Binding ShowCpuGpuUsageTile}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Temperature" Tag="Only there when a sensor tells it. The alert for a hot CPU also needs it, and then it is still read" IsChecked="{Binding ShowTemperatureLane}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Battery" Tag="Only the card: it is always read. Without the battery in use it shows the CPU" IsChecked="{Binding ShowBatteryWattsTile}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Memory" Tag="Only the card: it is always read" IsChecked="{Binding ShowMemoryCard}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="GPU" Tag="The graphics chip. Without it, its work is missing in the estimated watts of the apps" IsChecked="{Binding ShowGpuLane}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="NPU" Tag="The processor for AI, if the PC has one" IsChecked="{Binding ShowNpuCard}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Disk" Tag="What the drives read and write" IsChecked="{Binding ShowDiskCard}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Network" Tag="What comes in and goes out" IsChecked="{Binding ShowNetworkCard}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Internet check" Tag="How fast router and internet answer, and how strong the Wi-Fi is. Only while the Live tab is open" IsChecked="{Binding ShowInternetCard}" />
+                                <TextBlock Text="Pages" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="Apps" Tag="What each app used in the last minutes, hours and days" IsChecked="{Binding ShowAppsTab}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="History" Tag="Battery, sleep and comparisons of days, weeks and months" IsChecked="{Binding ShowBatteryUsageSection}" />
+                                <CheckBox Style="{StaticResource Feature}" Content="System" Tag="The lists below" IsChecked="{Binding ShowSystemTab}" />
+                                <TextBlock Text="Lists on the System page" Style="{StaticResource GroupTitle}" />
+                                <ItemsControl ItemsSource="{Binding SystemFeatures}" ItemTemplate="{StaticResource FeatureLine}" Focusable="False" />
+                                <TextBlock Text="Work in the background" Style="{StaticResource GroupTitle}" />
+                                <ItemsControl ItemsSource="{Binding WorkFeatures}" ItemTemplate="{StaticResource FeatureLine}" Focusable="False" />
+                                <TextBlock Text="Menu of the tray icon" Style="{StaticResource GroupTitle}" />
+                                <ItemsControl ItemsSource="{Binding TrayFeatures}" ItemTemplate="{StaticResource FeatureLine}" Focusable="False" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Window">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="Hiding only takes these out of view. What PowerTray does at all is on the page Features." Style="{StaticResource Note}" />
+                                <TextBlock Text="Live page" Style="{StaticResource GroupTitle}" Margin="0,8,0,8" />
                                 <CheckBox Content="Cards of the readings" IsChecked="{Binding ShowLiveCards}" ToolTip="Also under the View button of the window. Without the graph they are one row above the list." />
                                 <CheckBox Content="Large graph" IsChecked="{Binding ShowLiveGraph}" ToolTip="Also under the View button of the window." />
                                 <CheckBox Content="Process list" IsChecked="{Binding ShowTopDrain}" />
@@ -166,16 +211,38 @@
                                     <CheckBox Content="Sites of browser tabs" IsChecked="{Binding ShowBrowserSites}" ToolTip="Shows which site a process of Chrome, Edge, Brave, Vivaldi or Opera belongs to, and which sites use the most. Only the browser knows that, so it needs the small extension of PowerTray. Names of sites stay on this PC, in memory only." />
                                 </DockPanel>
                                 <TextBlock Text="For the sites, the browser needs our extension once: open its page Extensions, turn on Developer mode, click Load unpacked and choose the folder that opens here." Style="{StaticResource Note}" />
-                                <TextBlock Text="Tabs" Style="{StaticResource GroupTitle}" />
-                                <CheckBox Content="Apps" IsChecked="{Binding ShowAppsTab}" />
-                                <CheckBox Content="History" IsChecked="{Binding ShowBatteryUsageSection}" />
-                                <CheckBox Content="System" IsChecked="{Binding ShowSystemTab}" />
+                                <TextBlock Text="Graphs" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Content="Battery forecast on today's History graph" IsChecked="{Binding ShowBatteryForecast}" ToolTip="A dashed line: where the battery goes if you use the PC as on the last days. Only on battery." />
+                                <CheckBox Content="Marks for alerts, updates and power plan changes" IsChecked="{Binding ShowGraphMarks}" ToolTip="Small marks at the top of the graphs on the Apps and History tabs. Point at one to see what happened then." />
                                 <TextBlock Text="Top buttons" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Small window" IsChecked="{Binding ShowSmallWindowButton}" ToolTip="It is in the menu of the tray icon too." />
                                 <CheckBox Content="Graphs in the small window" IsChecked="{Binding ShowSmallWindowGraphs}" />
                                 <CheckBox Content="Window behavior" IsChecked="{Binding ShowWindowBehaviorButton}" />
                                 <CheckBox Content="Dark or light Windows" IsChecked="{Binding ShowWindowsThemeToggle}" />
                                 <CheckBox Content="Wi-Fi profiles" IsChecked="{Binding ShowWifiProfilesButton}" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Laptop">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="PowerTray sets these in Windows while it runs. When it closes, they are as before, except what you changed in Windows meanwhile." Style="{StaticResource Note}" />
+                                <TextBlock Text="Screen and sleep" Style="{StaticResource GroupTitle}" Margin="0,4,0,8" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right" Text="With the charger" Width="168" Margin="6,0,0,0" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                    <TextBlock DockPanel.Dock="Right" Text="On battery" Width="168" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                    <TextBlock />
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding SleepRows}" ItemTemplate="{StaticResource PowerLine}" Focusable="False" />
+                                <TextBlock Text="CPU" Style="{StaticResource GroupTitle}" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right" Text="With the charger" Width="168" Margin="6,0,0,0" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                    <TextBlock DockPanel.Dock="Right" Text="On battery" Width="168" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                                    <TextBlock />
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding CpuRows}" ItemTemplate="{StaticResource PowerLine}" Focusable="False" />
+                                <CheckBox Content="No CPU boost on battery" IsEnabled="{Binding ShowCpuBoost}" IsChecked="{Binding NoCpuBoostOnBattery}" ToolTip="The CPU stays at its basic speed: heavy work takes longer, with less power and heat. The same as the switch beside the power plans. A mode can have its own choice." />
+                                <CheckBox Content="No CPU boost with the charger" IsEnabled="{Binding ShowCpuBoost}" IsChecked="{Binding NoCpuBoostOnCharger}" ToolTip="For a cooler and quieter PC." />
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>
@@ -200,8 +267,6 @@
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding BatteryRefreshRates}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding BatteryRefreshRate}" AutomationProperties.Name="Screen refresh rate" />
                                     <TextBlock Text="Screen refresh rate" VerticalAlignment="Center" />
                                 </DockPanel>
-                                <CheckBox Content="No CPU boost on battery" IsChecked="{Binding NoCpuBoostOnBattery}" ToolTip="The CPU stays at its basic speed: heavy work takes longer, with less power and heat. The same as the switch beside the power plans. A mode can have its own choice." />
-                                <CheckBox Content="No CPU boost with the charger" IsChecked="{Binding NoCpuBoostOnCharger}" ToolTip="For a cooler and quieter PC." />
                                 <DockPanel Margin="0,0,0,8" ToolTip="Intel's graphics driver lets the built-in screen use less power by changing the picture a little: the higher, the more, and the more you may see it. Off shows the picture as it is. When PowerTray closes, the driver has its own level again." Visibility="{Binding HasScreenSavingOnBattery, Converter={StaticResource Vis}}">
                                     <ComboBox DockPanel.Dock="Right" Width="190" ItemsSource="{Binding ScreenSavingsOnBattery}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding ScreenSavingOnBattery}" AutomationProperties.Name="Screen power saving on battery" />
                                     <TextBlock Text="Screen power saving on battery" VerticalAlignment="Center" />
@@ -296,10 +361,17 @@
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Plans}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Plan}" AutomationProperties.Name="Power plan" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding CpuBoosts}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding CpuBoost}" AutomationProperties.Name="CPU boost" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Dimmers}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Dimmer}" AutomationProperties.Name="Dimmer level" />
-                                                        <ComboBox Margin="0,0,6,6" ItemsSource="{Binding ColorChoices}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Colors}" ToolTip="Needs the screen dimmer (see What to show)." AutomationProperties.Name="Colors" />
+                                                        <ComboBox Margin="0,0,6,6" ItemsSource="{Binding ColorChoices}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Colors}" ToolTip="Needs the screen dimmer (see Features)." AutomationProperties.Name="Colors" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding RefreshRates}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding RefreshRate}" AutomationProperties.Name="Refresh rate" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Networks}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Wifi}" ToolTip="Starts by itself when the PC joins this Wi-Fi network, and ends when it leaves. The network now and the ones from the Wi-Fi profiles are in the list." AutomationProperties.Name="Start with a Wi-Fi network" />
                                                     </UniformGrid>
+                                                    <StackPanel Orientation="Horizontal" ToolTip="Off while this mode is on. When it ends, what was on before comes back.">
+                                                        <TextBlock Text="Turns off" Margin="0,0,12,8" />
+                                                        <CheckBox Content="Wi-Fi" Margin="0,0,14,8" IsChecked="{Binding WifiOff}" ToolTip="Not when the Wi-Fi started this mode" />
+                                                        <CheckBox Content="Bluetooth" Margin="0,0,14,8" IsChecked="{Binding BluetoothOff}" ToolTip="A mouse, keyboard or headset with Bluetooth stops too" />
+                                                        <CheckBox Content="Touch screen" Margin="0,0,14,8" IsChecked="{Binding TouchScreenOff}" />
+                                                        <CheckBox Content="Camera" IsChecked="{Binding CameraOff}" ToolTip="Windows Hello does not see your face then" />
+                                                    </StackPanel>
                                                     <DockPanel>
                                                         <TextBlock Text="Slows these apps" VerticalAlignment="Center" Margin="0,0,8,0" />
                                                         <TextBox Text="{Binding SlowApps}" ToolTip="Names as in the app lists, with a comma between them. They run in Efficiency mode while this mode is on." AutomationProperties.Name="Apps to slow down" />
@@ -441,8 +513,8 @@
                                     <TextBlock Text="Theme" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <TextBlock Text="Screen dimmer" Style="{StaticResource GroupTitle}" />
-                                <CheckBox Content="Brightness keys also dim below the minimum" IsChecked="{Binding ExtendBrightnessKeysWithDimmer}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show)." />
-                                <CheckBox Content="Dim by itself in the evening" IsChecked="{Binding EnableDimmerSchedule}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show). What you change by hand in between stays." />
+                                <CheckBox Content="Brightness keys also dim below the minimum" IsChecked="{Binding ExtendBrightnessKeysWithDimmer}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see Features)." />
+                                <CheckBox Content="Dim by itself in the evening" IsChecked="{Binding EnableDimmerSchedule}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see Features). What you change by hand in between stays." />
                                 <DockPanel Margin="22,0,0,8" IsEnabled="{Binding EnableDimmerSchedule}">
                                     <ComboBox DockPanel.Dock="Right" Width="90" ItemsSource="{Binding TimesOfDay}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding DimmerEveningEnd}" AutomationProperties.Name="Dimmer until" />
                                     <TextBlock DockPanel.Dock="Right" Text="-" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Margin="7,0" />
@@ -461,12 +533,12 @@
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding EveningColors}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding DimmerEveningColors}" AutomationProperties.Name="Colors in the evening" />
                                     <TextBlock Text="Colors in the evening" VerticalAlignment="Center" />
                                 </DockPanel>
-                                <DockPanel Margin="0,0,0,8" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show). On battery the screen gets very dark when nobody touches the mouse or keyboard, and comes back at the first touch. Not during a film, a call or a presentation.">
+                                <DockPanel Margin="0,0,0,8" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see Features). On battery the screen gets very dark when nobody touches the mouse or keyboard, and comes back at the first touch. Not during a film, a call or a presentation.">
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding AwayMinutes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding DimmerAwayMinutes}" AutomationProperties.Name="Dark when you are away" />
                                     <TextBlock Text="Dark when you are away" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <CheckBox Content="Dimmer lowers the screen brightness first" IsChecked="{Binding DimmerLowersScreenFirst}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Up to the mark on the slider the screen itself gets darker, which saves battery. Only behind it the picture is made darker too. Off: the dimmer only makes the picture darker, as on screens whose brightness Windows cannot set." />
-                                <CheckBox Content="Own dimmer level for battery and charger" IsChecked="{Binding EnableDimmerPerPower}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show). The last level you used on battery comes back when you unplug the charger, and the other one when you plug it in." />
+                                <CheckBox Content="Own dimmer level for battery and charger" IsChecked="{Binding EnableDimmerPerPower}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see Features). The last level you used on battery comes back when you unplug the charger, and the other one when you plug it in." />
                                 <TextBlock Text="To keep the dimmer off for photos or films, right-click the app in a list." Style="{StaticResource Note}" />
                                 <TextBlock Text="New PC or fresh start" Style="{StaticResource GroupTitle}" />
                                 <TextBlock Text="A file with all settings except the BIOS password. It holds the names of your Wi-Fi networks if you made Wi-Fi profiles." Style="{StaticResource Note}" />

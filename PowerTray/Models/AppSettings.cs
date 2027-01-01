@@ -183,6 +183,16 @@ public sealed class AppSettings
     // What both were before, while PowerTray changes them.
     public List<HeldValue> HeldCpuBoost { get; set; } = [];
     public List<HeldValue> HeldScreenSaving { get; set; } = [];
+    // From the Features page: only what is off, so that something new starts on.
+    public List<Feature> FeaturesOff { get; set; } = [];
+    // 1: a hidden tile of the top bar also stopped what it did by itself.
+    public int SettingsVersion { get; set; }
+    public bool IsOn(Feature feature) => !FeaturesOff.Contains(feature);
+    // By hand, without Wi-Fi and Bluetooth: Windows remembers those.
+    public LaptopDevices DevicesOff { get; set; }
+    // Screen, sleep, lid and CPU of the power plan: what the user chose, and by the name of the setting in Windows what was there before.
+    public List<PowerChoice> PowerChoices { get; set; } = [];
+    public Dictionary<string, List<HeldValue>> HeldPower { get; set; } = [];
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
     // Set while a charge to full waits for its time.
     public DateTimeOffset? FullChargeBy { get; set; }

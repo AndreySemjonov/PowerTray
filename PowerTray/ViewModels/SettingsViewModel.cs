@@ -180,6 +180,9 @@ public sealed class SettingsViewModel : ObservableObject
         _screenSavingOnCharger = settings.ScreenSavingOnCharger;
         ScreenSavingsOnBattery = ScreenSavings(pluggedIn: false, _screenSavingOnBattery);
         ScreenSavingsOnCharger = ScreenSavings(pluggedIn: true, _screenSavingOnCharger);
+        Features = FeatureInfo.All.Select(info => new FeatureRow(info, settings.IsOn(info.Feature))).ToArray();
+        ChooseFeaturesCommand = new RelayCommand(choice => ChooseFeatures(choice as string));
+        PowerRows = PowerControlInfo.All.Select(info => new PowerRow(info, settings)).Where(row => row.IsThere).ToArray();
         _showDellControls = settings.ShowDellControls;
         _showWindowBehaviorButton = settings.ShowWindowBehaviorButton;
         _showSmallWindowButton = settings.ShowSmallWindowButton;
@@ -291,6 +294,16 @@ public sealed class SettingsViewModel : ObservableObject
             values.Append(now).Distinct().Order().Select(value => new TimeOption(value, value == 0 ? zero : value == 1 ? "1 minute" : $"{value} minutes")).ToArray();
     }
 
+    public IReadOnlyList<FeatureRow> Features { get; }
+    public IEnumerable<FeatureRow> SystemFeatures => Features.Where(row => row.Feature < Feature.StartupCosts);
+    public IEnumerable<FeatureRow> WorkFeatures => Features.Where(row => row.Feature is >= Feature.StartupCosts and < Feature.Devices);
+    public IEnumerable<FeatureRow> ButtonFeatures => Features.Where(row => row.Feature is Feature.Devices or Feature.Search);
+    public IEnumerable<FeatureRow> TrayFeatures => Features.Where(row => row.Feature >= Feature.TrayReadings);
+    public ICommand ChooseFeaturesCommand { get; }
+    // Screen, sleep and lid first, then the CPU.
+    public IReadOnlyList<PowerRow> PowerRows { get; }
+    public IEnumerable<PowerRow> SleepRows => PowerRows.Where(row => row.Control < PowerControl.CpuPreference);
+    public IEnumerable<PowerRow> CpuRows => PowerRows.Where(row => row.Control >= PowerControl.CpuPreference);
     public IReadOnlyList<TimeOption> EveningMinutes { get; }
     public IReadOnlyList<TimeOption> AwayMinutes { get; }
     public IReadOnlyList<ModeRow.Choice<DimmerColors>> EveningColors { get; } = Enum.GetValues<DimmerColors>().Select(colors => new ModeRow.Choice<DimmerColors>(colors, ModeRow.NameOf(colors))).ToArray();
@@ -1086,6 +1099,42 @@ public sealed class SettingsViewModel : ObservableObject
         Status = "Saved BIOS setup password will be removed when you save settings.";
     }
 
+    // What the three buttons on the Features page set. Not the dimmer and the Dell controls: those belong to the PC, not to taste.
+    private static readonly string[] Switches =
+    [
+        nameof(ShowCpuBoost), nameof(ShowSaveBattery), nameof(ShowModes), nameof(ShowCpuGpuUsageTile), nameof(ShowTemperatureLane), nameof(ShowBatteryWattsTile), nameof(ShowMemoryCard), nameof(ShowGpuLane),
+        nameof(ShowNpuCard), nameof(ShowDiskCard), nameof(ShowNetworkCard), nameof(ShowInternetCard), nameof(ShowAppsTab), nameof(ShowBatteryUsageSection), nameof(ShowSystemTab), nameof(ShowTopDrain),
+        nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn), nameof(ShowNetworkColumn), nameof(ShowWakesColumn), nameof(ShowTrendColumn), nameof(ShowBatteryForecast),
+        nameof(ShowGraphMarks), nameof(ShowLiveCards), nameof(ShowLiveGraph), nameof(ShowSmallWindowButton), nameof(ShowWindowBehaviorButton), nameof(ShowWindowsThemeToggle), nameof(ShowWifiProfilesButton)
+    ];
+    private static readonly string[] SimpleSwitches =
+    [
+        nameof(ShowSaveBattery), nameof(ShowCpuGpuUsageTile), nameof(ShowTemperatureLane), nameof(ShowBatteryWattsTile), nameof(ShowMemoryCard), nameof(ShowAppsTab), nameof(ShowBatteryUsageSection),
+        nameof(ShowTopDrain), nameof(ShowWattsColumn), nameof(ShowMemoryColumn), nameof(ShowLiveCards), nameof(ShowLiveGraph)
+    ];
+    private static readonly Feature[] SimpleFeatures = [Feature.TrayReadings, Feature.TrayCharging, Feature.TrayPowerPlan, Feature.TraySaveBattery, Feature.TrayThermal, Feature.TrayDimmer];
+
+    private void ChooseFeatures(string? choice)
+    {
+        var usual = new AppSettings();
+        foreach (string name in Switches)
+        {
+            typeof(SettingsViewModel).GetProperty(name)!.SetValue(this, choice switch
+            {
+                "Simple" => SimpleSwitches.Contains(name),
+                "Normal" => typeof(AppSettings).GetProperty(name)!.GetValue(usual),
+                _ => true
+            });
+        }
+
+        foreach (FeatureRow row in Features)
+        {
+            row.IsOn = choice != "Simple" || SimpleFeatures.Contains(row.Feature);
+        }
+
+        Status = $"{choice}: look through the list, then save.";
+    }
+
     private void Save()
     {
         if (!CctkCommand.IsValidCustomRange(HealthStart, HealthStop) || !CctkCommand.IsValidCustomRange(BalancedStart, BalancedStop))
@@ -1256,6 +1305,10 @@ public sealed class SettingsViewModel : ObservableObject
             NoCpuBoostOnCharger = NoCpuBoostOnCharger,
             ScreenSavingOnBattery = ScreenSavingOnBattery,
             ScreenSavingOnCharger = ScreenSavingOnCharger,
+            FeaturesOff = Features.Where(row => !row.IsOn).Select(row => row.Feature).ToList(),
+            SettingsVersion = _settingsService.Current.SettingsVersion,
+            // The ones this PC does not have can come from a file of another one.
+            PowerChoices = PowerRows.SelectMany(row => row.Choices()).Concat(_settingsService.Current.PowerChoices.Where(choice => !PowerRows.Any(row => row.Control == choice.Control))).ToList(),
             Modes = Modes.Select(row => row.ToMode()).ToList(),
             Shortcuts = Shortcuts.Where(row => row.Keys.Length > 0).Select(row => new AppShortcut(row.Action, row.Keys)).ToList(),
             ShowDellControls = ShowDellControls,
