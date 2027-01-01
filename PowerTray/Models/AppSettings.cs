@@ -225,6 +225,7 @@ public sealed record DashboardView
     public double LiveGraphShare { get; init; } = 0.5;
     public double AppsGraphShare { get; init; } = 0.5;
     public double HistoryGraphShare { get; init; } = 0.5;
+    public bool KeepsControlsOpen { get; init; }
     public string? LiveCard { get; init; }
     public string? LiveCardPart { get; init; }
     // The graph below the first one, null without a second one.

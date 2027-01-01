@@ -84,11 +84,5 @@ public sealed partial class MainViewModel
         ShowAlert(new Alert("The best CPU setting on battery", result.Text, TimeSpan.FromHours(1), buttons, result.Rows.OrderBy(row => row.Watts).Select(row => new AlertApp(CpuTestResult.NameOf(row), result.Detail(row))).ToArray()));
     }
 
-    private Task UseCpuPreferenceAsync(int value)
-    {
-        _settingsService.Current.PowerChoices.RemoveAll(choice => choice is { Control: PowerControl.CpuPreference, PluggedIn: false });
-        _settingsService.Current.PowerChoices.Add(new PowerChoice(PowerControl.CpuPreference, false, value));
-        _settingsService.Save(_settingsService.Current);
-        return UpdatePowerSettingsAsync();
-    }
+    private Task UseCpuPreferenceAsync(int value) => ChoosePowerAsync(PowerControl.CpuPreference, pluggedIn: false, value);
 }

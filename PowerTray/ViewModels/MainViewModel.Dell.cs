@@ -472,7 +472,7 @@ public sealed partial class MainViewModel
 
     private void NotifyDellThermalSettingsChanged()
     {
-        OnPropertyChanged(nameof(HasRoomForThermal));
+        OnPropertyChanged(nameof(IsDellThermalControlVisible));
         OnPropertyChanged(nameof(IsDellThermalManualVisible));
         OnPropertyChanged(nameof(IsDellThermalSyncVisible));
         OnPropertyChanged(nameof(DellThermalProfileText));

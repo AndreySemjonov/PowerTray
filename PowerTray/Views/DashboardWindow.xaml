@@ -151,6 +151,95 @@
                 <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
                 <Setter Property="Height" Value="45" />
             </Style>
+            <!-- Icon (Tag) and name; a narrow window only has room for the icon. -->
+            <Style x:Key="TopNameStyle" TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="ContentTemplate">
+                    <Setter.Value>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Margin="12,0">
+                                <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                <TextBlock Text="{Binding}" FontFamily="Segoe UI" FontSize="13" Margin="7,0,0,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Visibility="{Binding DataContext.IsDashboardWide, RelativeSource={RelativeSource AncestorType=Button}, Converter={StaticResource Vis}}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <!-- A line of the Controls panel: the name, below it a note (Tag), and the switch. -->
+            <Style x:Key="SwitchStyle" TargetType="CheckBox">
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="MinHeight" Value="34" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+                <Setter Property="AutomationProperties.HelpText" Value="{Binding Tag, RelativeSource={RelativeSource Self}, TargetNullValue=''}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="CheckBox">
+                            <DockPanel Background="Transparent">
+                                <Border x:Name="Track" DockPanel.Dock="Right" Width="38" Height="20" CornerRadius="10" BorderThickness="1.5" BorderBrush="{DynamicResource MutedTextBrush}" Background="Transparent" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <Ellipse x:Name="Knob" Width="11" Height="11" Margin="3,0" HorizontalAlignment="Left" Fill="{DynamicResource MutedTextBrush}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <ContentPresenter />
+                                    <TextBlock Text="{TemplateBinding Tag}" Style="{StaticResource HiddenWhenEmpty}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                                </StackPanel>
+                            </DockPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                    <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource WindowBg}" />
+                                    <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource TextBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource TextBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.5" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <!-- A line of the Controls panel: the name (Tag), and how it is now in a box that opens a menu or a window. -->
+            <Style x:Key="PanelMenuStyle" TargetType="Button" BasedOn="{StaticResource TileStyle}">
+                <Setter Property="FontWeight" Value="Normal" />
+                <Setter Property="Margin" Value="0,2" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <DockPanel Background="Transparent">
+                                <Border x:Name="Box" DockPanel.Dock="Right" Width="152" Height="30" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10,0">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Margin="6,2,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                                        <ContentPresenter VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Border>
+                                <TextBlock Text="{TemplateBinding Tag}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="PanelTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Margin" Value="0,10,0,2" />
+            </Style>
             <Style x:Key="SegmentListStyle" TargetType="ListBox">
                 <Setter Property="Background" Value="{DynamicResource InsetPanelBg}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}" />
@@ -606,13 +695,17 @@
             </DataTemplate>
         </Border.Resources>
         <Grid x:Name="DashboardContent" Background="Transparent">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="46" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" Background="{DynamicResource TopBarBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1">
+            <Border Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource TopBarBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1">
                 <DockPanel LastChildFill="False">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,14,0">
                         <Border Background="{DynamicResource AccentBrush}" CornerRadius="6" Width="26" Height="26" Margin="0,0,9,0" ToolTip="{Binding AboutToolTip}" WindowChrome.IsHitTestVisibleInChrome="True">
@@ -644,21 +737,10 @@
                         </Button.Style>
                     </Button>
                     <Button DockPanel.Dock="Right" Content="&#xE921;" Style="{StaticResource TopIconStyle}" FontSize="11" Click="MinimizeButton_Click" ToolTip="Minimize" AutomationProperties.Name="Minimize" Visibility="{Binding IsDashboardInTaskbar, Converter={StaticResource Vis}}" />
-                    <Button DockPanel.Dock="Right" Content="&#xE713;" Command="{Binding OpenSettingsCommand}" Style="{StaticResource TopIconStyle}" ToolTip="Settings" AutomationProperties.Name="Settings" />
-                    <Button DockPanel.Dock="Right" Click="ContextMenuButton_Click" ToolTip="{Binding ViewToolTip}" AutomationProperties.Name="View">
+                    <Button DockPanel.Dock="Right" Tag="&#xE713;" Content="Settings" Command="{Binding OpenSettingsCommand}" Style="{StaticResource TopNameStyle}" ToolTip="Settings" AutomationProperties.Name="Settings" />
+                    <Button DockPanel.Dock="Right" Tag="&#xF246;" Content="View" Click="ContextMenuButton_Click" ToolTip="{Binding ViewToolTip}" AutomationProperties.Name="View">
                         <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
-                                <Setter Property="Width" Value="74" />
-                                <Setter Property="ContentTemplate">
-                                    <Setter.Value>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="&#xF246;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                                <TextBlock Text="View" FontFamily="Segoe UI" FontSize="13" Margin="7,0,0,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </Setter.Value>
-                                </Setter>
+                            <Style TargetType="Button" BasedOn="{StaticResource TopNameStyle}">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsLivePartHidden}" Value="True">
                                         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
@@ -678,89 +760,47 @@
                                 <MenuItem Header="Only graphs" Command="{Binding ChangeViewCommand}" CommandParameter="OnlyGraphs" />
                                 <MenuItem Header="Cards and apps" Command="{Binding ChangeViewCommand}" CommandParameter="CardsAndApps" />
                                 <Separator />
-                                <MenuItem Header="In the top bar (off also stops what it does)" IsEnabled="False" />
+                                <MenuItem Header="On top and in Controls (off also stops what it does)" IsEnabled="False" />
                                 <MenuItem Header="CPU boost" Command="{Binding ChangeViewCommand}" CommandParameter="CpuBoost" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding WantsCpuBoost, Mode=OneWay}" />
                                 <MenuItem Header="Save battery (only on battery)" Command="{Binding ChangeViewCommand}" CommandParameter="SaveBattery" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding WantsSaveBattery, Mode=OneWay}" />
                                 <MenuItem Header="Modes" Command="{Binding ChangeViewCommand}" CommandParameter="Modes" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding ShowModes, Mode=OneWay}" />
                                 <MenuItem Header="Dimmer" Command="{Binding ChangeViewCommand}" CommandParameter="Dimmer" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding IsScreenDimmerEnabled, Mode=OneWay}" />
                                 <MenuItem Header="Charging and cooling (Dell)" Command="{Binding ChangeViewCommand}" CommandParameter="Dell" StaysOpenOnClick="True" IsCheckable="True" IsChecked="{Binding WantsDellControls, Mode=OneWay}" Visibility="{Binding IsDellChargeModeAvailable, Converter={StaticResource Vis}}" />
                                 <Separator />
+                                <MenuItem Header="Small window" Command="{Binding ToggleSmallWindowCommand}" ToolTip="A small window that stays on top" IsCheckable="True" IsChecked="{Binding IsSmallWindowOpen, Mode=OneWay}" Visibility="{Binding ShowSmallWindowButton, Converter={StaticResource Vis}}" />
+                                <MenuItem Header="This window" Visibility="{Binding ShowWindowBehaviorButton, Converter={StaticResource Vis}}">
+                                    <MenuItem Header="Hides by itself when you click elsewhere" Command="{Binding SetDashboardWindowBehaviorCommand}" CommandParameter="AutoHide" IsCheckable="True" IsChecked="{Binding IsDashboardAutoHideSelected, Mode=OneWay}" />
+                                    <MenuItem Header="Stays until you close it" Command="{Binding SetDashboardWindowBehaviorCommand}" CommandParameter="ManualClose" IsCheckable="True" IsChecked="{Binding IsDashboardManualCloseSelected, Mode=OneWay}" />
+                                    <MenuItem Header="Stays on top of other windows" Command="{Binding SetDashboardWindowBehaviorCommand}" CommandParameter="StayOnTop" IsCheckable="True" IsChecked="{Binding IsDashboardStayOnTopSelected, Mode=OneWay}" />
+                                </MenuItem>
                                 <MenuItem Header="More in Settings..." Command="{Binding OpenSettingsCommand}" />
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <Button DockPanel.Dock="Right" Content="&#xE721;" Click="SearchButton_Click" Visibility="{Binding IsSearchOn, Converter={StaticResource Vis}}" Style="{StaticResource TopIconStyle}" ToolTip="Search apps, services, startup items and settings (Ctrl+K)" AutomationProperties.Name="Search" />
-                    <Button DockPanel.Dock="Right" Click="AwakeButton_Click" ToolTip="{Binding KeepAwakeToolTip}" AutomationProperties.Name="Keep awake" Visibility="{Binding HasKeepAwake, Converter={StaticResource Vis}}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
-                                <Setter Property="Content" Value="&#xEC32;" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsKeptAwake}" Value="True">
-                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                        <Button.ContextMenu>
-                            <ContextMenu />
-                        </Button.ContextMenu>
-                    </Button>
-                    <Button DockPanel.Dock="Right" Content="&#xE772;" Click="DevicesButton_Click" Visibility="{Binding HasDeviceSwitches, Converter={StaticResource Vis}}" Style="{StaticResource TopIconStyle}" ToolTip="Wi-Fi, Bluetooth, touch screen and camera on or off" AutomationProperties.Name="Devices">
-                        <Button.ContextMenu>
-                            <ContextMenu />
-                        </Button.ContextMenu>
-                    </Button>
-                    <Button DockPanel.Dock="Right" Content="&#xE701;" Command="{Binding OpenWindowsThemeSettingsCommand}" ToolTip="Wi-Fi profiles" AutomationProperties.Name="Wi-Fi profiles" Visibility="{Binding ShowWifiProfilesButton, Converter={StaticResource Vis}}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding AreWifiProfilesOn}" Value="True">
-                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <Button DockPanel.Dock="Right" Content="&#xE708;" Command="{Binding ToggleWindowsThemeCommand}" Style="{StaticResource TopIconStyle}" ToolTip="{Binding WindowsThemeToggleToolTip}" AutomationProperties.Name="Dark or light Windows" Visibility="{Binding ShowWindowsThemeToggle, Converter={StaticResource Vis}}" />
-                    <Button DockPanel.Dock="Right" Content="&#xE73F;" Command="{Binding ToggleSmallWindowCommand}" ToolTip="Small window that stays on top" AutomationProperties.Name="Small window" Visibility="{Binding ShowSmallWindowButton, Converter={StaticResource Vis}}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsSmallWindowOpen}" Value="True">
-                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <Button DockPanel.Dock="Right" Click="ContextMenuButton_Click" ToolTip="{Binding DashboardBehaviorButtonToolTip}" AutomationProperties.Name="Window behavior" Visibility="{Binding ShowWindowBehaviorButton, Converter={StaticResource Vis}}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
-                                <Setter Property="Content" Value="&#xE840;" />
-                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ShouldAutoHideDashboard}" Value="True">
-                                        <Setter Property="Content" Value="&#xE718;" />
-                                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                            <Button.ContextMenu>
-                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                    <MenuItem Header="Auto hide on focus loss" Command="{Binding SetDashboardWindowBehaviorCommand}" CommandParameter="AutoHide" IsCheckable="True" IsChecked="{Binding IsDashboardAutoHideSelected, Mode=OneWay}" />
-                                    <MenuItem Header="Close manually" Command="{Binding SetDashboardWindowBehaviorCommand}" CommandParameter="ManualClose" IsCheckable="True" IsChecked="{Binding IsDashboardManualCloseSelected, Mode=OneWay}" />
-                                    <MenuItem Header="Stay on top" Command="{Binding SetDashboardWindowBehaviorCommand}" CommandParameter="StayOnTop" IsCheckable="True" IsChecked="{Binding IsDashboardStayOnTopSelected, Mode=OneWay}" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                    </Button>
+                    <Button DockPanel.Dock="Right" Tag="&#xE721;" Content="Search" Click="SearchButton_Click" Visibility="{Binding IsSearchOn, Converter={StaticResource Vis}}" Style="{StaticResource TopNameStyle}" ToolTip="Search apps, services, startup items and settings (Ctrl+K)" AutomationProperties.Name="Search" />
+                    <Grid DockPanel.Dock="Right">
+                        <Button x:Name="ControlsButton" Tag="&#xE9E9;" Content="Controls" Click="ControlsButton_Click" ToolTip="{Binding ControlsToolTip}" AutomationProperties.Name="Controls" AutomationProperties.HelpText="{Binding ControlsToolTip}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource TopNameStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsControlsOpen}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <!-- Something is not as usual: the tooltip says what. -->
+                        <Ellipse Width="7" Height="7" Margin="26,10,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{DynamicResource AccentBrush}" IsHitTestVisible="False" Visibility="{Binding HasControlsNote, Converter={StaticResource Vis}}" />
+                    </Grid>
                 </DockPanel>
             </Border>
 
             <!-- Quick bar: on every page -->
-            <Border x:Name="QuickBar" Grid.Row="1" Background="{DynamicResource TopBarBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1" Padding="10,6">
+            <Border x:Name="QuickBar" Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource TopBarBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1" Padding="10,6">
                 <DockPanel Height="44" LastChildFill="{Binding IsScreenDimmerEnabled}">
-                    <DockPanel DockPanel.Dock="Left" Width="268" Margin="0,0,8,0" ToolTip="{Binding PowerModeButtonToolTip}">
+                    <DockPanel DockPanel.Dock="Left" Width="280" Margin="0,0,14,0" ToolTip="{Binding PowerModeButtonToolTip}">
                         <TextBlock DockPanel.Dock="Top" Text="Power plan" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" Margin="2,0,0,2" />
                         <Border Background="{DynamicResource ButtonPanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="7">
                             <UniformGrid Columns="3">
@@ -806,31 +846,7 @@
                             </UniformGrid>
                         </Border>
                     </DockPanel>
-                    <Button Tag="CPU boost" Content="{Binding CpuBoostText}" MinWidth="76" Command="{Binding ToggleCpuBoostCommand}" ToolTip="{Binding CpuBoostToolTip}" Visibility="{Binding IsCpuBoostVisible, Converter={StaticResource Vis}}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource TileStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsCpuBoostOff}" Value="True">
-                                        <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <Button Tag="Save battery" Content="{Binding SaveBatteryText}" MinWidth="88" Command="{Binding ToggleSaveBatteryCommand}" ToolTip="{Binding SaveBatteryToolTip}" Visibility="{Binding IsSaveBatteryVisible, Converter={StaticResource Vis}}">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource TileStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsSavingBattery}" Value="True">
-                                        <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource GoodAccentBrush}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <Button Tag="Mode" Content="{Binding ModeButtonText}" MinWidth="72" MaxWidth="130" Click="ModesButton_Click" ToolTip="{Binding ModeButtonToolTip}" Visibility="{Binding ShowModes, Converter={StaticResource Vis}}">
+                    <Button Tag="Mode" Content="{Binding ModeButtonText}" DockPanel.Dock="Right" Margin="14,0,0,0" MinWidth="120" MaxWidth="190" Click="ModesButton_Click" ToolTip="{Binding ModeButtonToolTip}" Visibility="{Binding ShowModes, Converter={StaticResource Vis}}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource TileStyle}">
                                 <Style.Triggers>
@@ -845,34 +861,6 @@
                             <ContextMenu />
                         </Button.ContextMenu>
                     </Button>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsDellRowVisible, Converter={StaticResource Vis}}">
-                        <Button Style="{StaticResource TileStyle}" Tag="Charging" Margin="8,0,0,0" MaxWidth="150" Content="{Binding ChargeButtonText}" ToolTip="{Binding ChargeButtonToolTip}" Click="ContextMenuButton_Click">
-                            <Button.ContextMenu>
-                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                    <MenuItem Header="{Binding HealthBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Health" />
-                                    <MenuItem Header="{Binding BalancedBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Balanced" />
-                                    <MenuItem Header="Charge to Full: Standard" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Standard" />
-                                    <MenuItem Header="{Binding ChargeToFullOnceMenuText}" Command="{Binding ChargeToFullOnceCommand}" ToolTip="Charge to 100% once, then switch back to the current mode when full or unplugged." />
-                                    <MenuItem Header="{Binding FullByMenuText}" Command="{Binding ShowFullByCommand}" ToolTip="The battery stays at its limit and reaches 100% just before a time you pick." Visibility="{Binding CanSetFullBy, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="Primarily AC Use" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="PrimarilyAcUse" />
-                                    <MenuItem Header="Adaptive" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Adaptive" />
-                                    <Separator />
-                                    <MenuItem Header="Show Current Setting" Command="{Binding RefreshDellChargeCommand}" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
-                        <Button Style="{StaticResource TileStyle}" Tag="Cooling" Margin="8,0,0,0" MaxWidth="150" Content="{Binding DellThermalProfileText}" ToolTip="{Binding DellThermalButtonToolTip}" Click="ContextMenuButton_Click" Visibility="{Binding HasRoomForThermal, Converter={StaticResource Vis}}">
-                            <Button.ContextMenu>
-                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                    <MenuItem Header="Follows the power plan (change this in Settings)" IsEnabled="False" Visibility="{Binding IsDellThermalSyncVisible, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="{Binding OptimizedThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Optimized" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="{Binding CoolThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Cool" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="{Binding QuietThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Quiet" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
-                                    <MenuItem Header="{Binding UltraPerformanceThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="UltraPerformance" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
-                    </StackPanel>
                     <DockPanel Visibility="{Binding IsScreenDimmerEnabled, Converter={StaticResource Vis}}">
                         <Button Content="&#xE706;" Command="{Binding Dimmer.ToggleCommand}" ContextMenuOpening="ContextMenu_Opening" ToolTip="{Binding Dimmer.ToggleToolTip}" AutomationProperties.Name="Screen dimmer on or off">
                             <Button.Style>
@@ -902,7 +890,7 @@
                         </Button>
                         <DockPanel DockPanel.Dock="Top" Margin="8,2,8,0">
                             <TextBlock DockPanel.Dock="Right" Text="{Binding Dimmer.DimLevelText}" FontSize="12" FontWeight="SemiBold" />
-                            <TextBlock Text="Dimmer" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="Screen dimmer" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                         </DockPanel>
                         <Grid ToolTip="{Binding Dimmer.LevelToolTip}">
                             <!-- Where the screen is at its lowest: at 50 of 90, counted between the middles of the round handle at both ends. -->
@@ -2263,8 +2251,109 @@
                 </Border>
             </Grid>
 
+            <!-- Controls: over the page, so nothing moves. In a very wide window the pin puts it beside the page (ArrangeControls). -->
+            <Border x:Name="ControlsPanel" Grid.Row="2" Width="300" Margin="0,8,10,8" HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource CardStyle}" Background="{DynamicResource PopupBg}" Padding="0" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Controls" Visibility="{Binding IsControlsOpen, Converter={StaticResource Vis}}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel Margin="16,10,16,12">
+                        <DockPanel LastChildFill="False">
+                            <TextBlock Text="Controls" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <CheckBox DockPanel.Dock="Right" Content="Keep open" Margin="0" VerticalAlignment="Center" IsChecked="{Binding KeepsControlsOpen}" ToolTip="A click elsewhere leaves it open, and it is there again when the window opens." />
+                        </DockPanel>
+
+                        <TextBlock Text="{Binding PowerControlsTitle}" Style="{StaticResource PanelTitleStyle}" />
+                        <controls:Switch Style="{StaticResource SwitchStyle}" Content="Save battery" Tag="{Binding SaveBatteryNote}" IsChecked="{Binding IsSavingBattery, Mode=OneWay}" IsEnabled="{Binding CanSaveBattery}" Command="{Binding ToggleSaveBatteryCommand}" ToolTip="{Binding SaveBatteryToolTip}" Visibility="{Binding WantsSaveBattery, Converter={StaticResource Vis}}" />
+                        <controls:Switch Style="{StaticResource SwitchStyle}" Content="CPU boost" IsChecked="{Binding IsCpuBoostOn, Mode=OneWay}" Command="{Binding ToggleCpuBoostCommand}" ToolTip="{Binding CpuBoostToolTip}" Visibility="{Binding IsCpuBoostVisible, Converter={StaticResource Vis}}" />
+                        <StackPanel Margin="0,5,0,4" ToolTip="{Binding CpuSliderToolTip}" Background="Transparent" Visibility="{Binding HasCpuSlider, Converter={StaticResource Vis}}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding CpuSliderText}" FontWeight="SemiBold" />
+                                <TextBlock Text="CPU" />
+                            </DockPanel>
+                            <Grid>
+                                <TickBar Minimum="0" Maximum="100" TickFrequency="25" ReservedSpace="16" Height="12" Placement="Top" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                <Slider Minimum="0" Maximum="100" SmallChange="25" LargeChange="25" TickFrequency="25" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Value="{Binding CpuSlider, Mode=TwoWay}" AutomationProperties.Name="CPU, from saving to speed" />
+                            </Grid>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="Saving" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock DockPanel.Dock="Right" Text="Speed" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource MutedTextBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                    <Run Text="{Binding CpuSliderNote, Mode=OneWay}" />
+                                    <Hyperlink Command="{Binding UseWindowsCpuPreferenceCommand}" ToolTip="Leave it to the power plan of Windows again" TextDecorations="None">
+                                        <Hyperlink.Style>
+                                            <Style TargetType="Hyperlink">
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            </Style>
+                                        </Hyperlink.Style>
+                                        <Run Text="{Binding CpuSliderBackText, Mode=OneWay}" />
+                                    </Hyperlink>
+                                </TextBlock>
+                            </DockPanel>
+                        </StackPanel>
+                        <Button Style="{StaticResource PanelMenuStyle}" Tag="Highest speed" Content="{Binding CpuSpeedText}" ToolTip="{Binding CpuSpeedToolTip}" Click="CpuSpeedButton_Click" Visibility="{Binding HasCpuSpeed, Converter={StaticResource Vis}}">
+                            <Button.ContextMenu>
+                                <ContextMenu />
+                            </Button.ContextMenu>
+                        </Button>
+                        <DockPanel Visibility="{Binding HasKeepAwake, Converter={StaticResource Vis}}">
+                            <controls:Switch DockPanel.Dock="Top" Style="{StaticResource SwitchStyle}" Content="Keep awake" IsChecked="{Binding IsKeptAwake, Mode=OneWay}" Command="{Binding SwitchKeepAwakeCommand}" ToolTip="{Binding KeepAwakeToolTip}" />
+                            <Button Style="{StaticResource PanelMenuStyle}" Tag="How long" Content="{Binding KeepAwakeNote}" Click="AwakeButton_Click" Visibility="{Binding IsKeptAwake, Converter={StaticResource Vis}}">
+                                <Button.ContextMenu>
+                                    <ContextMenu />
+                                </Button.ContextMenu>
+                            </Button>
+                        </DockPanel>
+
+                        <StackPanel Visibility="{Binding HasDeviceControls, Converter={StaticResource Vis}}">
+                            <TextBlock Text="Devices" Style="{StaticResource PanelTitleStyle}" />
+                            <ItemsControl ItemsSource="{Binding Devices}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <controls:Switch Style="{StaticResource SwitchStyle}" Content="{Binding Name}" IsChecked="{Binding IsOn, Mode=OneWay}" Command="{Binding DataContext.ToggleDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" ToolTip="{Binding ToolTip}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Style="{StaticResource PanelMenuStyle}" Tag="Wi-Fi profiles" Content="{Binding WifiProfilesText}" Command="{Binding OpenWindowsThemeSettingsCommand}" ToolTip="Theme, power plan and more by the Wi-Fi network. Opens a window." Visibility="{Binding ShowWifiProfilesButton, Converter={StaticResource Vis}}" />
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding ShowWindowsThemeToggle, Converter={StaticResource Vis}}">
+                            <TextBlock Text="Windows" Style="{StaticResource PanelTitleStyle}" />
+                            <controls:Switch Style="{StaticResource SwitchStyle}" Content="Dark theme" IsChecked="{Binding IsWindowsDark, Mode=OneWay}" Command="{Binding ToggleWindowsThemeCommand}" ToolTip="For Windows and all its apps" />
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding IsDellRowVisible, Converter={StaticResource Vis}}">
+                            <TextBlock Text="Dell" Style="{StaticResource PanelTitleStyle}" />
+                            <Button Style="{StaticResource PanelMenuStyle}" Tag="Charging" Content="{Binding ChargeButtonText}" ToolTip="{Binding ChargeButtonToolTip}" Click="ContextMenuButton_Click">
+                                <Button.ContextMenu>
+                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="{Binding HealthBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Health" />
+                                        <MenuItem Header="{Binding BalancedBatteryPresetMenuText}" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Balanced" />
+                                        <MenuItem Header="Charge to Full: Standard" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Standard" />
+                                        <MenuItem Header="{Binding ChargeToFullOnceMenuText}" Command="{Binding ChargeToFullOnceCommand}" ToolTip="Charge to 100% once, then switch back to the current mode when full or unplugged." />
+                                        <MenuItem Header="{Binding FullByMenuText}" Command="{Binding ShowFullByCommand}" ToolTip="The battery stays at its limit and reaches 100% just before a time you pick." Visibility="{Binding CanSetFullBy, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="Primarily AC Use" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="PrimarilyAcUse" />
+                                        <MenuItem Header="Adaptive" Command="{Binding ApplyBatteryPresetCommand}" CommandParameter="Adaptive" />
+                                        <Separator />
+                                        <MenuItem Header="Show Current Setting" Command="{Binding RefreshDellChargeCommand}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <Button Style="{StaticResource PanelMenuStyle}" Tag="Cooling" Content="{Binding DellThermalProfileText}" ToolTip="{Binding DellThermalButtonToolTip}" Click="ContextMenuButton_Click" Visibility="{Binding IsDellThermalControlVisible, Converter={StaticResource Vis}}">
+                                <Button.ContextMenu>
+                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="Follows the power plan (change this in Settings)" IsEnabled="False" Visibility="{Binding IsDellThermalSyncVisible, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="{Binding OptimizedThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Optimized" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="{Binding CoolThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Cool" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="{Binding QuietThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="Quiet" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
+                                        <MenuItem Header="{Binding UltraPerformanceThermalProfileMenuText}" Command="{Binding ApplyDellThermalProfileCommand}" CommandParameter="UltraPerformance" Visibility="{Binding IsDellThermalManualVisible, Converter={StaticResource Vis}}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
             <!-- Search everything: above every page -->
-            <Grid Grid.Row="1" Grid.RowSpan="2" Visibility="{Binding IsSearchOpen, Converter={StaticResource Vis}}">
+            <Grid Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="{Binding IsSearchOpen, Converter={StaticResource Vis}}">
                 <Rectangle Fill="{DynamicResource WindowBg}" Opacity="0.6" MouseLeftButtonDown="SearchShade_MouseLeftButtonDown" />
                 <Border Style="{StaticResource CardStyle}" Background="{DynamicResource WindowBg}" Width="560" MaxHeight="480" Margin="0,12,0,12" Padding="10" HorizontalAlignment="Center" VerticalAlignment="Top">
                     <DockPanel>

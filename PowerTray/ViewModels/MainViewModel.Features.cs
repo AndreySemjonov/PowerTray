@@ -55,5 +55,7 @@ public sealed partial class MainViewModel
         {
             OnPropertyChanged(property);
         }
+
+        NotifyControlsChanged();
     }
 }

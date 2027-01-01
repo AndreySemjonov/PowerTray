@@ -297,8 +297,8 @@ public sealed class SettingsViewModel : ObservableObject
     public IReadOnlyList<FeatureRow> Features { get; }
     public IEnumerable<FeatureRow> SystemFeatures => Features.Where(row => row.Feature < Feature.StartupCosts);
     public IEnumerable<FeatureRow> WorkFeatures => Features.Where(row => row.Feature is >= Feature.StartupCosts and < Feature.Devices);
-    public IEnumerable<FeatureRow> ButtonFeatures => Features.Where(row => row.Feature is Feature.Devices or Feature.KeepAwake or Feature.Search);
-    public IEnumerable<FeatureRow> TrayFeatures => Features.Where(row => row.Feature >= Feature.TrayReadings && row.Feature != Feature.KeepAwake);
+    public IEnumerable<FeatureRow> ButtonFeatures => Features.Where(row => row.Feature is Feature.CpuControls or Feature.Devices or Feature.KeepAwake or Feature.Search);
+    public IEnumerable<FeatureRow> TrayFeatures => Features.Where(row => row.Feature >= Feature.TrayReadings && row.Feature is not (Feature.KeepAwake or Feature.CpuControls));
     public ICommand ChooseFeaturesCommand { get; }
     // Screen, sleep and lid first, then the CPU.
     public IReadOnlyList<PowerRow> PowerRows { get; }

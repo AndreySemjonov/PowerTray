@@ -56,12 +56,13 @@ public sealed partial class MainViewModel
             }
         }
 
+        NotifyControlsChanged();
         string text = string.Join(" ", problems);
         if (problems.Count > 0 && _toldPowerProblems.Add(text))
         {
             Warn("Windows does not follow your choice", $"{text} It was changed in Windows, by another program or by a rule of your company, or this PC does not support it.");
         }
-        else if (problems.Count == 0 && chosen.Length > 0 && isNewChoice)
+        else if (problems.Count == 0 && chosen.Length > 0 && isNewChoice && !IsControlsOpen) // The panel shows it beside the choice.
         {
             Notify($"Checked: Windows uses what you chose {PowerText(pluggedIn)}.{speed}");
         }

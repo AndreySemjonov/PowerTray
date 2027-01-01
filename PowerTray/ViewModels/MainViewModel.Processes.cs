@@ -45,7 +45,6 @@ public sealed partial class MainViewModel
             if (SetProperty(ref _isDashboardWide, value))
             {
                 OnPropertyChanged(nameof(ShowWakesColumn));
-                OnPropertyChanged(nameof(HasRoomForThermal));
                 OnPropertyChanged(nameof(CardColumns));
             }
         }

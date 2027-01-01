@@ -681,6 +681,20 @@ internal static class Program
         yield return ("CPU test: sets its values on battery only, and the old one comes back", isTesting && !viewModel.IsMeasuring && inPlan[false] == 50);
         Run("UseCpuPreferenceAsync", 75);
         yield return ("CPU test: the one it found is kept", inPlan[false] == 75 && service.Current.PowerChoices is [{ Control: PowerControl.CpuPreference, PluggedIn: false, Value: 75 }]);
+
+        // The Controls panel: its slider goes from saving to speed, Windows counts the other way.
+        bool startsThere = viewModel is { CpuSlider: 25, HasCpuSlider: true, CpuSliderBackText: "Undo", HasCpuSpeed: false };
+        viewModel.CpuSlider = 100;
+        RunTask(Task.Delay(300));
+        bool isMoved = inPlan[false] == 0 && inPlan[true] == 50 && viewModel.CpuSliderText == "Most speed";
+        viewModel.UseWindowsCpuPreferenceCommand.Execute(null);
+        RunTask(Task.Delay(300));
+        yield return ("controls: the CPU slider changes the battery only, and can be undone", startsThere && isMoved && inPlan[false] == 50 && viewModel is { CpuSlider: 50, CpuSliderNote: "As in Windows", CpuSliderBackText: "" });
+        service.Current.PowerChoices = [new PowerChoice(PowerControl.CpuSpeed, false, 2000)];
+        service.Current.DevicesOff = LaptopDevices.Camera;
+        yield return ("controls: the button tells what is not as usual", viewModel.HasControlsNote && viewModel.ControlsToolTip.Contains("at most at 2 GHz") && viewModel.ControlsToolTip.Contains("Camera is off"));
+        service.Current.PowerChoices = [];
+        service.Current.DevicesOff = LaptopDevices.None;
         RunTask(viewModel.PutEverythingBackAsync());
         viewModel.NotificationRequested -= Hear;
         viewModel.AlertRequested -= HearAlert;

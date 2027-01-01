@@ -546,8 +546,6 @@ public sealed partial class MainViewModel : ObservableObject
     // A charge to full that is under way has to go back to the limit, also with the tile turned off.
     public bool IsDellChargeModeAvailable => _cctkService.IsConfigured && (_settingsService.Current.ShowDellControls || IsChargeTopUpActive || IsFullBySet);
     public bool IsDellThermalControlVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode != DellThermalControlMode.Off;
-    // In a narrow window the slider of the dimmer needs its place; the tray menu still has it.
-    public bool HasRoomForThermal => IsDellThermalControlVisible && (IsDashboardWide || !IsScreenDimmerEnabled);
     public bool IsDellThermalManualVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode == DellThermalControlMode.Manual;
     public bool IsDellThermalSyncVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode == DellThermalControlMode.SyncWithWindowsPowerPlan;
     public bool ShowHistoryTab => _settingsService.Current.ShowBatteryUsageSection;
@@ -558,7 +556,6 @@ public sealed partial class MainViewModel : ObservableObject
     public bool AreWifiProfilesOn => _settingsService.Current.WindowsThemeAutomationMode == WindowsThemeAutomationMode.WifiNetwork;
     public bool IsScreenDimmerEnabled => _settingsService.Current.EnableScreenDimmer;
     public bool IsDellRowVisible => IsDellChargeModeAvailable && _settingsService.Current.ShowDellControls;
-    public string WindowsThemeToggleToolTip => WindowsThemeService.IsLightMode() ? "Switch Windows to dark mode" : "Switch Windows to light mode";
     public string CctkStatusText => _cctkService.IsConfigured ? "OK" : "missing";
     public string SampleIntervalText => $"Sample {_settingsService.Current.SensorSampleIntervalSeconds}s";
     public string PowerModeText => CurrentWindowsPowerMode is { } mode
@@ -1478,7 +1475,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ShowWindowsThemeToggle));
         OnPropertyChanged(nameof(AreWifiProfilesOn));
-        OnPropertyChanged(nameof(WindowsThemeToggleToolTip));
+        NotifyControlsChanged();
     }
 
     private void NotifyBatteryWattsDetailMetricsChanged()

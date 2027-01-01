@@ -34,7 +34,11 @@ public partial class DashboardWindow : Window
         StateChanged += (_, _) => UpdateDashboardVisible();
         _viewModel.AppTestStarted += ViewModel_AppTestStarted;
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
-        SizeChanged += (_, e) => _viewModel.IsDashboardWide = e.NewSize.Width >= WideWidth;
+        SizeChanged += (_, e) =>
+        {
+            _viewModel.IsDashboardWide = e.NewSize.Width >= WideWidth;
+            ArrangeControls();
+        };
         UpdateDashboardVisible();
     }
 
@@ -76,6 +80,7 @@ public partial class DashboardWindow : Window
 
             Hide(); // Not possible before the closing is over.
             _viewModel.CloseSearch();
+            _viewModel.IsControlsOpen = _viewModel.KeepsControlsOpen;
             _viewModel.ShowLiveCommand.Execute(null); // The next time it opens there.
         });
     }
@@ -103,6 +108,10 @@ public partial class DashboardWindow : Window
         {
             KeepLiveShare();
             ArrangeLive();
+        }
+        else if (e.PropertyName == nameof(MainViewModel.KeepsControlsOpen))
+        {
+            ArrangeControls();
         }
     }
 
@@ -241,6 +250,14 @@ public partial class DashboardWindow : Window
     protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        if (e.Key == Key.Escape && _viewModel is { IsControlsOpen: true, KeepsControlsOpen: false, IsSearchOpen: false })
+        {
+            _viewModel.IsControlsOpen = false;
+            ControlsButton.Focus();
+            e.Handled = true;
+            return;
+        }
+
         if (e.KeyboardDevice.Modifiers != ModifierKeys.Control)
         {
             return;
@@ -468,22 +485,57 @@ public partial class DashboardWindow : Window
         OpenContextMenu(button);
     }
 
-    private async void DevicesButton_Click(object sender, RoutedEventArgs e)
+    private void CpuSpeedButton_Click(object sender, RoutedEventArgs e)
     {
         var button = (FrameworkElement)sender;
-        IReadOnlyList<DeviceState> devices = await _viewModel.ReadDevicesAsync();
+        var info = Services.PowerControlInfo.Of(Models.PowerControl.CpuSpeed);
         button.ContextMenu.Items.Clear();
-        foreach (DeviceState device in devices)
+        foreach (int speed in info.Values)
         {
-            button.ContextMenu.Items.Add(new MenuItem { Header = device.Name, ToolTip = device.ToolTip, IsCheckable = true, IsChecked = device.IsOn, Command = _viewModel.ToggleDeviceCommand, CommandParameter = device });
+            button.ContextMenu.Items.Add(new MenuItem { Header = info.NameOf(speed), IsCheckable = true, IsChecked = _viewModel.IsCpuSpeed(speed), Command = _viewModel.ChooseCpuSpeedCommand, CommandParameter = speed });
         }
 
-        if (devices.Count == 0)
-        {
-            button.ContextMenu.Items.Add(new MenuItem { Header = "Nothing here that can be switched", IsEnabled = false });
-        }
-
+        button.ContextMenu.Items.Add(new Separator());
+        button.ContextMenu.Items.Add(new MenuItem { Header = "As in Windows", IsCheckable = true, IsChecked = _viewModel.IsCpuSpeed(null), Command = _viewModel.ChooseCpuSpeedCommand });
         OpenContextMenu(button);
+    }
+
+    private void ControlsButton_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.IsControlsOpen = !_viewModel.IsControlsOpen;
+        if (_viewModel.IsControlsOpen)
+        {
+            ControlsPanel.UpdateLayout();
+            ControlsPanel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }
+    }
+
+    // A click beside the panel closes it, and does what it would do without the panel too.
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        if (!_viewModel.KeepsControlsOpen && !ControlsPanel.IsMouseOver && !ControlsButton.IsMouseOver)
+        {
+            _viewModel.IsControlsOpen = false;
+        }
+    }
+
+    // Wi-Fi and the others may have been switched elsewhere meanwhile.
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (_viewModel.IsControlsOpen)
+        {
+            _ = _viewModel.RefreshDevicesAsync();
+        }
+    }
+
+    // With the pin it stands beside the page where there is room for both, so that it hides nothing.
+    private void ArrangeControls()
+    {
+        bool isBeside = _viewModel.KeepsControlsOpen && ActualWidth >= WideWidth + ControlsPanel.Width;
+        Grid.SetColumn(ControlsPanel, isBeside ? 1 : 0);
+        Grid.SetColumnSpan(ControlsPanel, isBeside ? 1 : 2);
     }
 
     // Keeps an auto-hiding window open while the right-click menu is.

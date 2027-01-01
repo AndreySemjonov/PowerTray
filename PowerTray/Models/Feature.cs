@@ -32,7 +32,8 @@ public enum Feature
     TrayDimmer,
     TrayWifi,
     KeepAwake,
-    TrayKeepAwake
+    TrayKeepAwake,
+    CpuControls
 }
 
 public sealed record FeatureInfo(Feature Feature, string Name, string Text)
@@ -53,7 +54,7 @@ public sealed record FeatureInfo(Feature Feature, string Name, string Text)
         new(Feature.AppRuns, "Runs of each app", "Writes down when an app was busy, for how long, and what that cost"),
         new(Feature.CloseMeasuring, "Measure apps when they close", "On battery: compares the watts before and after you close an app"),
         new(Feature.ChangeMeasuring, "Did it help?", "On battery: compares the watts before and after you change something, and tells you"),
-        new(Feature.Devices, "Device switches", "Wi-Fi, Bluetooth, touch screen and camera: off with a click in the top bar, or by a mode"),
+        new(Feature.Devices, "Device switches", "Wi-Fi, Bluetooth, touch screen and camera: off with a click in the Controls panel, or by a mode"),
         new(Feature.Search, "Search", "The button in the top bar and Ctrl+K"),
         new(Feature.TrayReadings, "Background readings", ""),
         new(Feature.TrayCharging, "Charging (Dell)", ""),
@@ -66,7 +67,8 @@ public sealed record FeatureInfo(Feature Feature, string Name, string Text)
         new(Feature.TraySmallWindow, "Small window", ""),
         new(Feature.TrayDimmer, "Screen dimmer", ""),
         new(Feature.TrayWifi, "Wi-Fi profiles", ""),
-        new(Feature.KeepAwake, "Keep awake", "The PC does not fall asleep by itself for some hours, with a click in the top bar"),
-        new(Feature.TrayKeepAwake, "Keep awake", "")
+        new(Feature.KeepAwake, "Keep awake", "The PC does not fall asleep by itself until you want it again"),
+        new(Feature.TrayKeepAwake, "Keep awake", ""),
+        new(Feature.CpuControls, "CPU slider", "Saving or speed, and the highest speed, in the Controls panel. What you chose on the page Laptop stays")
     ];
 }

@@ -30,7 +30,6 @@ public sealed partial class MainViewModel
     public bool IsSavingBattery => _settingsService.Current.BeforeSavingBattery is not null;
     // On the charger it would do nothing.
     public bool IsSaveBatteryVisible => _settingsService.Current.ShowSaveBattery && (IsSavingBattery || !Battery.IsPluggedIn);
-    public string SaveBatteryText => IsSavingBattery ? "On" : "Off";
     public string SaveBatteryToolTip => (IsSavingBattery ? "On. Click to put everything back; plugging in the charger does that too." : "For use on battery. One more click puts everything back.") +
         string.Concat(new[]
         {
@@ -222,9 +221,11 @@ public sealed partial class MainViewModel
         MarkOnGraphs(before is null ? "Save battery off" : "Save battery on");
         _settingsService.Current.BeforeSavingBattery = before;
         _settingsService.Save(_settingsService.Current);
-        foreach (string property in new[] { nameof(IsSavingBattery), nameof(IsSaveBatteryVisible), nameof(SaveBatteryText), nameof(SaveBatteryToolTip), nameof(TrayText) })
+        foreach (string property in new[] { nameof(IsSavingBattery), nameof(IsSaveBatteryVisible), nameof(SaveBatteryToolTip), nameof(TrayText) })
         {
             OnPropertyChanged(property);
         }
+
+        NotifyControlsChanged();
     }
 }

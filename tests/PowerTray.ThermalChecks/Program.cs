@@ -686,7 +686,7 @@ var learnedParts = new LearnedDrain(4, 0.2, 0.03, 0);
 IReadOnlyList<LiveFact> wattParts = WattParts.Of(learnedParts, 10, 50, 5, 8, 3);
 Expect("watts: the parts are all of it, and what is not known is left out", wattParts.Select(part => part.Name).SequenceEqual(["Screen", "CPU", "Everything else"]) && Math.Abs(wattParts.Sum(part => part.Share) - 1) < 1e-9 && wattParts[1].Text == $"{2.0:N1} W, 25%" && wattParts[2].Text == $"{4.5:N1} W, 56%");
 Expect("watts: more than the battery gives is not possible", WattParts.Of(learnedParts, 100, 100, null, 6, null) is [_, _, { Share: 0 }] tight && Math.Abs(tight.Sum(part => part.Share) - 1) < 1e-9);
-Expect("watts: on the charger what it would be, without a learned PC only the chip, otherwise nothing", WattParts.Of(learnedParts, 10, 50, 5, null, 3)[1].Text == $"about {2.0:N1} W, 27%" && WattParts.Of(null, 10, 50, 5, 8, 2).Select(part => part.Text).SequenceEqual([$"{2.0:N1} W, 25%", $"{6.0:N1} W, 75%"])
+Expect("watts: nothing on the charger, without a learned PC only the chip", WattParts.Of(learnedParts, 10, 50, 5, null, 3).Count == 0 && WattParts.Of(null, 10, 50, 5, 8, 2).Select(part => part.Text).SequenceEqual([$"{2.0:N1} W, 25%", $"{6.0:N1} W, 75%"])
     && WattParts.Of(null, 10, 50, 5, null, 3).Count == 0 && WattParts.Of(null, 10, 50, 5, 8, null).Count == 0 && WattParts.Of(learnedParts, 0, 0, 0, 0, null).Count == 0);
 
 // The battery check-up, with a report like the one of Windows.

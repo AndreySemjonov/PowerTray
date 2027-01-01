@@ -15,6 +15,7 @@ public sealed partial class MainViewModel
         LiveGraphShare = LiveGraphShare,
         AppsGraphShare = AppsGraphShare,
         HistoryGraphShare = HistoryGraphShare,
+        KeepsControlsOpen = KeepsControlsOpen,
         LiveCard = _selectedCardKind,
         LiveCardPart = _selectedCardPart,
         SecondCard = _secondCard?.Kind,
@@ -45,6 +46,7 @@ public sealed partial class MainViewModel
         LiveGraphShare = Share(view.LiveGraphShare);
         AppsGraphShare = Share(view.AppsGraphShare);
         HistoryGraphShare = Share(view.HistoryGraphShare);
+        _isControlsOpen = _keepsControlsOpen = view.KeepsControlsOpen;
         (_selectedCardKind, _selectedCardPart) = (view.LiveCard ?? CpuCard, view.LiveCardPart ?? string.Empty);
         _secondCard = view.SecondCard is { } second ? (second, view.SecondCardPart ?? string.Empty) : null;
         _isOverallCpu = view.IsOverallCpu;

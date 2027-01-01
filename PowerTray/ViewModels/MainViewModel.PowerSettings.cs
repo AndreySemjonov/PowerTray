@@ -19,7 +19,6 @@ public sealed partial class MainViewModel
     public bool HasCpuBoost => _cpuBoost.Own(Battery.IsPluggedIn) > BoostOff;
     public bool IsCpuBoostVisible => _settingsService.Current.ShowCpuBoost && HasCpuBoost;
     public bool IsCpuBoostOff => _settingsService.Current.HeldCpuBoost.Exists(held => held.PluggedIn == Battery.IsPluggedIn);
-    public string CpuBoostText => IsCpuBoostOff ? "Off" : "On";
     public string CpuBoostToolTip => (IsCpuBoostOff
         ? $"CPU boost is off {BoostTarget}{(CurrentMode is { CpuBoost: false } mode ? $", because of {mode.Name}" : "")}: heavy work takes longer, with less power, heat and noise.{Environment.NewLine}Click to turn it on again."
         : $"CPU boost is on {BoostTarget}: for heavy work the CPU runs faster than its basic speed, with more power and heat.{Environment.NewLine}Click to turn it off.") +
@@ -113,10 +112,12 @@ public sealed partial class MainViewModel
 
     private void NotifyCpuBoostChanged()
     {
-        foreach (string property in new[] { nameof(IsCpuBoostVisible), nameof(IsCpuBoostOff), nameof(CpuBoostText), nameof(CpuBoostToolTip) })
+        foreach (string property in new[] { nameof(IsCpuBoostVisible), nameof(IsCpuBoostOff), nameof(CpuBoostToolTip) })
         {
             OnPropertyChanged(property);
         }
+
+        NotifyControlsChanged();
     }
 
     // What the history writes down, to tell later which one makes the battery last longest.

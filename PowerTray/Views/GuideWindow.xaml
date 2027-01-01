@@ -69,13 +69,13 @@
                     </StackPanel>
                     <UniformGrid Columns="2">
                         <CheckBox Content="Apps tab" IsChecked="{Binding ShowAppsTab}" />
-                        <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" />
+                        <CheckBox Content="Save battery" IsChecked="{Binding ShowSaveBattery}" />
                         <CheckBox Content="History tab" IsChecked="{Binding ShowBatteryUsageSection}" />
                         <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" />
                         <CheckBox Content="System tab" IsChecked="{Binding ShowSystemTab}" />
                         <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" />
                         <CheckBox Content="Process list" IsChecked="{Binding ShowTopDrain}" />
-                        <CheckBox Content="Small window button" IsChecked="{Binding ShowSmallWindowButton}" />
+                        <CheckBox Content="Small window" IsChecked="{Binding ShowSmallWindowButton}" />
                     </UniformGrid>
                     <DockPanel Margin="0,8,0,0">
                         <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding Themes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Theme}" AutomationProperties.Name="Theme" />

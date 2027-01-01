@@ -159,7 +159,7 @@
                                     <Button Content="Everything" Command="{Binding ChooseFeaturesCommand}" CommandParameter="Everything" ToolTip="All of it. Only the sites of browser tabs stay as they are, because they need an extension." Width="96" Height="32" />
                                 </StackPanel>
                                 <TextBlock Text="A click sets the switches on this page and on Window. The dimmer and the Dell controls stay as they are. Nothing changes before you save." Style="{StaticResource Note}" />
-                                <TextBlock Text="Top bar" Style="{StaticResource GroupTitle}" />
+                                <TextBlock Text="Top bar and Controls" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Style="{StaticResource Feature}" Content="CPU boost" Tag="A switch for the extra speed of the CPU, with more power and heat" IsChecked="{Binding ShowCpuBoost}" />
                                 <CheckBox Style="{StaticResource Feature}" Content="Save battery" Tag="Everything that saves battery with one click, also by itself when the battery is low" IsChecked="{Binding ShowSaveBattery}" />
                                 <CheckBox Style="{StaticResource Feature}" Content="Modes" Tag="Several settings with one click, with keys, or by the Wi-Fi network" IsChecked="{Binding ShowModes}" />
@@ -214,12 +214,12 @@
                                 <TextBlock Text="Graphs" Style="{StaticResource GroupTitle}" />
                                 <CheckBox Content="Battery forecast on today's History graph" IsChecked="{Binding ShowBatteryForecast}" ToolTip="A dashed line: where the battery goes if you use the PC as on the last days. Only on battery." />
                                 <CheckBox Content="Marks for alerts, updates and power plan changes" IsChecked="{Binding ShowGraphMarks}" ToolTip="Small marks at the top of the graphs on the Apps and History tabs. Point at one to see what happened then." />
-                                <TextBlock Text="Top buttons" Style="{StaticResource GroupTitle}" />
-                                <CheckBox Content="Small window" IsChecked="{Binding ShowSmallWindowButton}" ToolTip="It is in the menu of the tray icon too." />
+                                <TextBlock Text="View menu and Controls" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Content="Small window" IsChecked="{Binding ShowSmallWindowButton}" ToolTip="Under View. It is in the menu of the tray icon too." />
                                 <CheckBox Content="Graphs in the small window" IsChecked="{Binding ShowSmallWindowGraphs}" />
-                                <CheckBox Content="Window behavior" IsChecked="{Binding ShowWindowBehaviorButton}" />
-                                <CheckBox Content="Dark or light Windows" IsChecked="{Binding ShowWindowsThemeToggle}" />
-                                <CheckBox Content="Wi-Fi profiles" IsChecked="{Binding ShowWifiProfilesButton}" />
+                                <CheckBox Content="This window: hide by itself or stay" IsChecked="{Binding ShowWindowBehaviorButton}" ToolTip="Under View." />
+                                <CheckBox Content="Dark theme of Windows" IsChecked="{Binding ShowWindowsThemeToggle}" ToolTip="In Controls." />
+                                <CheckBox Content="Wi-Fi profiles" IsChecked="{Binding ShowWifiProfilesButton}" ToolTip="In Controls." />
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>

@@ -46,6 +46,8 @@ public sealed partial class MainViewModel
         if (parameter is DeviceState device)
         {
             await SwitchByHandAsync(device.Device, !device.IsOn);
+            await RefreshDevicesAsync(); // Also when it did not work: the switch goes back.
+            NotifyControlsChanged();
         }
     });
 
