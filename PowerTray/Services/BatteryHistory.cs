@@ -4,6 +4,17 @@ namespace PowerTray.Services;
 
 public sealed record BatteryUse(TimeSpan OnBattery, TimeSpan Charging, TimeSpan Held, TimeSpan Asleep, double UsedPercent, double SleepPercent);
 
+// What the PC used on battery with one mode or power plan. Lasts: a full battery, null when nobody knows what it holds.
+public sealed record ModeUse(string Name, TimeSpan Measured, double Watts, double CpuPercent, double? Brightness, TimeSpan? Lasts, double BarPercent)
+{
+    public string LastsText => Lasts is { } time ? AppUsageRow.FormatMinutes(time) : string.Empty;
+    public string WattsText => $"{Watts:N1} W";
+    public string CpuText => $"{CpuPercent:N0}%";
+    public string ScreenText => Brightness is { } percent ? $"{percent:N0}%" : string.Empty;
+    public string MeasuredText => AppUsageRow.FormatMinutes(Measured);
+    public string Label => $"{Name}: {LastsText}, {WattsText}, CPU {CpuText}, screen {ScreenText}, measured for {MeasuredText}";
+}
+
 // What the battery did in a part of the history, going by its blocks of 15 minutes.
 public static class BatteryHistory
 {
@@ -59,6 +70,22 @@ public static class BatteryHistory
             .Where(week => week.Percent >= leastPercent && week.Minutes > 0)
             .OrderByDescending(week => week.Key).Take(weeks)
             .Select(week => (week.Key, TimeSpan.FromMinutes(week.Minutes / week.Percent * 100))).ToArray();
+    }
+
+    // The one that lasts longest first. Only while somebody used the PC, and only with enough time to say so.
+    public static IReadOnlyList<ModeUse> PerMode(IEnumerable<UsageSlice> slices, double? fullWattHours)
+    {
+        const double leastSeconds = 30 * 60;
+        var modes = slices.Where(slice => slice is { OnBattery: true, Away: false, DrainWattHours: > 0, Mode: not null }).GroupBy(slice => slice.Mode!)
+            .Select(mode => (mode.Key, Slices: mode.ToArray(), Seconds: mode.Sum(slice => slice.Seconds))).Where(mode => mode.Seconds >= leastSeconds)
+            .Select(mode => (mode.Key, mode.Slices, mode.Seconds, Watts: mode.Slices.Sum(slice => slice.DrainWattHours) * 3600 / mode.Seconds)).OrderBy(mode => mode.Watts).ToArray();
+        return modes.Select(mode =>
+        {
+            UsageSlice[] lit = mode.Slices.Where(slice => slice.Brightness is not null).ToArray();
+            return new ModeUse(mode.Key, TimeSpan.FromSeconds(mode.Seconds), mode.Watts, mode.Slices.Sum(slice => slice.CpuPercent * slice.Seconds) / mode.Seconds,
+                lit.Length == 0 ? null : lit.Sum(slice => slice.Brightness!.Value * slice.Seconds) / lit.Sum(slice => slice.Seconds),
+                fullWattHours is > 0 and { } full ? TimeSpan.FromHours(full / mode.Watts) : null, modes[0].Watts / mode.Watts * 100);
+        }).ToArray();
     }
 
     public static IReadOnlyList<GraphBand> Bands(IReadOnlyList<BatteryUsageBucket> buckets)

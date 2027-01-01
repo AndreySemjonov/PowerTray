@@ -86,6 +86,8 @@ public sealed partial class MainViewModel : ObservableObject
         _screenDimmerService = screenDimmerService;
         _windowsThemeAutomationService = windowsThemeAutomationService;
         _appPowerPlan = new AppPowerPlan(settingsService, ReadWindowsPowerMode, SetPlanAsync);
+        _cpuBoost = new HeldSetting(BoostSetting.Read, BoostSetting.Write, PowerPlanSetting.ActivePlan, () => settingsService.Current.HeldCpuBoost, () => settingsService.Save(settingsService.Current));
+        _screenSaving = new HeldSetting((pluggedIn, _) => ScreenPowerSaving.Read(pluggedIn), (pluggedIn, _, level) => ScreenPowerSaving.Set(pluggedIn, level), () => Guid.Empty, () => settingsService.Current.HeldScreenSaving, () => settingsService.Save(settingsService.Current));
         _readPluggedIn = () => _batteryService.GetStatus(cachedBatteryHealth: Battery.BatteryHealth, includeTelemetry: false).IsPluggedIn; // Battery can be a few seconds old.
         _isBackgroundRecordingEnabled = settingsService.Current.EnableBackgroundReadings;
         _screenDimmerService.StateChanged += (_, _) => NotifyScreenDimmerChanged();
@@ -308,6 +310,7 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     ConfigureTimer();
                     RefreshLive();
+                    NotifyCpuBoostChanged();
                 }
 
                 OnPropertyChanged(nameof(BatteryPercentText));
@@ -547,7 +550,6 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsDellThermalSyncVisible => IsDellChargeModeAvailable && _settingsService.Current.DellThermalControlMode == DellThermalControlMode.SyncWithWindowsPowerPlan;
     public bool ShowHistoryTab => _settingsService.Current.ShowBatteryUsageSection;
     public bool ShowAppsTab => _settingsService.Current.ShowAppsTab;
-    public bool ShowTopDrain => _settingsService.Current.ShowTopDrain;
     public bool ShowWindowBehaviorButton => _settingsService.Current.ShowWindowBehaviorButton;
     public bool ShowWifiProfilesButton => _settingsService.Current.ShowWifiProfilesButton;
     public bool ShowWindowsThemeToggle => _settingsService.Current.ShowWindowsThemeToggle;
@@ -555,7 +557,6 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsScreenDimmerEnabled => _settingsService.Current.EnableScreenDimmer;
     public bool IsDellRowVisible => IsDellChargeModeAvailable && _settingsService.Current.ShowDellControls;
     public string WindowsThemeToggleToolTip => WindowsThemeService.IsLightMode() ? "Switch Windows to dark mode" : "Switch Windows to light mode";
-    public bool IsDashboardGraphRowVisible => _settingsService.Current is { ShowBatteryWattsTile: true } or { ShowCpuGpuUsageTile: true } or { ShowTemperatureLane: true } or { ShowMemoryCard: true } or { ShowGpuLane: true } or { ShowNpuCard: true } or { ShowDiskCard: true } or { ShowNetworkCard: true } or { ShowInternetCard: true };
     public string CctkStatusText => _cctkService.IsConfigured ? "OK" : "missing";
     public string SampleIntervalText => $"Sample {_settingsService.Current.SensorSampleIntervalSeconds}s";
     public string PowerModeText => CurrentWindowsPowerMode is { } mode
@@ -711,6 +712,7 @@ public sealed partial class MainViewModel : ObservableObject
         ScreenBrightness.Changed -= OnBrightnessChanged;
         _foreground?.Dispose();
         _applyRefreshRate(true, 0, false);
+        PutPowerSettingsBack();
         _chargeTopUpTimer.Stop();
         _keepAwake.Dispose();
         _awakeUntilDone.Dispose();
@@ -778,6 +780,7 @@ public sealed partial class MainViewModel : ObservableObject
         SyncDellThermalForPowerSourceChangeIfNeeded(status.IsPluggedIn, mode);
         RunChargeTopUpCheck(status);
         UpdateRefreshRate(status.IsPluggedIn);
+        _ = UpdatePowerSettingsAsync();
         _screenDimmerService.FollowPower(status.IsPluggedIn);
         if (status.IsPluggedIn)
         {
@@ -849,6 +852,7 @@ public sealed partial class MainViewModel : ObservableObject
         ConfigureTimer();
         StatusMessage = "Settings saved.";
         UpdateRefreshRate(Battery.IsPluggedIn, force: true);
+        _ = UpdatePowerSettingsAsync();
         UpdateEfficiencyMode(Battery.IsPluggedIn);
         UpdateProcessorLimits();
         UpdateAppPriorities();
@@ -1031,6 +1035,7 @@ public sealed partial class MainViewModel : ObservableObject
             // With the window closed only the history needs them, and that is written with the processes. The counters miss nothing in between.
             bool isQuiet = !dashboardVisible && !KeepsReading && !shouldRefreshProcesses;
             string chosenCard = dashboardVisible && IsLivePageVisible ? _selectedCardKind : string.Empty;
+            _processStatsService.Mode = UsageMode;
             RefreshSnapshot snapshot = await Task.Run(() =>
             {
                 Stopwatch totalWatch = Stopwatch.StartNew();
@@ -1415,14 +1420,15 @@ public sealed partial class MainViewModel : ObservableObject
     {
         foreach (string property in new[]
         {
-            nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowSystemTab), nameof(ShowTopDrain), nameof(IsSaveBatteryVisible), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
-            nameof(ShowSmallWindowButton), nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn), nameof(IsDellRowVisible), nameof(IsDashboardGraphRowVisible),
+            nameof(ShowHistoryTab), nameof(ShowAppsTab), nameof(ShowSystemTab), nameof(ShowWindowBehaviorButton), nameof(ShowWifiProfilesButton),
+            nameof(ShowSmallWindowButton), nameof(ShowWindowsThemeToggle), nameof(AreWifiProfilesOn),
             nameof(ShowWattsColumn), nameof(ShowGpuColumn), nameof(ShowMemoryColumn), nameof(ShowDiskColumn), nameof(ShowWakesColumn), nameof(ShowTrendColumn)
         })
         {
             OnPropertyChanged(property);
         }
 
+        NotifyLayoutChanged();
         RefreshProcesses();
         RefreshLive();
         RefreshSmallWindow();

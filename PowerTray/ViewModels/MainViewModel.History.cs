@@ -127,6 +127,9 @@ public sealed partial class MainViewModel
     public IReadOnlyList<LiveFact> FullBatteryWeeks => BatteryHistory.FullBatteryPerWeek(BatteryDays, ShownWeeks).Reverse().Select(week => new LiveFact(
         week.Monday.AddDays(DaysInWeek) > DateOnly.FromDateTime(DateTime.Today) ? "This week" : $"{week.Monday:d MMM} - {week.Monday.AddDays(DaysInWeek - 1):d MMM}", AppUsageRow.FormatMinutes(week.Lasts))).ToArray();
     public bool HasFullBatteryWeeks => FullBatteryWeeks.Count > 0;
+    public IReadOnlyList<ModeUse> ModeUses { get; private set; } = [];
+    public bool HasModeUses => ModeUses.Count > 0;
+    public string ModeUsesText => HasModeUses ? "The last 14 days, while you used the PC. CPU and screen show whether you did alike things." : "Here comes which mode or power plan makes the battery last longest, after 30 minutes on battery with it.";
     public ObservableCollection<RowItem<LiveCard>> HistoryCards { get; } = [];
     public TimeGraph? HistoryGraph { get; private set; }
     public IReadOnlyList<LiveFact> HistoryFacts { get; private set; } = [];
@@ -346,6 +349,7 @@ public sealed partial class MainViewModel
                     levelNow is not { } level ? [] : BatteryHistory.Forecast(_batteryUsageService.GetSnapshot(start.DateTime.AddDays(-BatteryUsageService.RetentionDays), BatteryUsageService.RetentionDays).Buckets, start, slot, count, now, level),
                     otherStart is not { } before ? [] : Slots(history.GetSlices(before).Where(slice => slice.Start < before + slot * count).ToArray(), _batteryUsageService.GetSnapshot(before.DateTime, days), before));
             });
+            IReadOnlyList<ModeUse> modes = IsHistoryMonths ? await Task.Run(() => BatteryHistory.PerMode(history.GetSlices(now - BatteryChange.Period), battery.FullWattHours)) : [];
             if (request != _historyRequest) // Something else was chosen meanwhile.
             {
                 return;
@@ -355,6 +359,15 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(BatteryDays));
             OnPropertyChanged(nameof(FullBatteryWeeks));
             OnPropertyChanged(nameof(HasFullBatteryWeeks));
+            if (IsHistoryMonths)
+            {
+                ModeUses = modes;
+                foreach (string property in new[] { nameof(ModeUses), nameof(HasModeUses), nameof(ModeUsesText) })
+                {
+                    OnPropertyChanged(property);
+                }
+            }
+
             if (report is not null)
             {
                 ShowHistoryRange(slices, slots, report, start, slot, from, to, forecast, other);

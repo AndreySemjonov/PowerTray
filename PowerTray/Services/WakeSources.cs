@@ -14,8 +14,7 @@ public sealed record WakeDevice(string Name, bool MayWake);
 // What Windows lets wake this PC from sleep: devices, and timers of programs and scheduled tasks.
 public static class WakeSources
 {
-    private static readonly Guid SleepGroup = Guid.Parse("238c9fa8-0aad-41ed-83f4-97be242c8f20");
-    private static readonly Guid WakeTimersSetting = Guid.Parse("bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d");
+    private static readonly PowerPlanSetting TimerSetting = new("238c9fa8-0aad-41ed-83f4-97be242c8f20", "bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d");
     private static readonly Regex TimerLine = new(@"^\S.*?\[\w+\]\s+(?<source>.+?\.(?:exe|sys)(?:\s+\([^)]*\))?|\S+)(?<rest>.*)$", RegexOptions.IgnoreCase);
     private static readonly Regex Clock = new(@"\d{1,2}[:.]\d{2}[:.]\d{2}(?:\s?[AP]M)?", RegexOptions.IgnoreCase);
 
@@ -82,58 +81,7 @@ public static class WakeSources
     }
 
     // The setting of the power plan: 0 none, 1 all, 2 only important ones. Null when Windows does not tell.
-    public static uint? ReadTimerSetting(bool pluggedIn) => WithPlan(plan =>
-        (pluggedIn ? PowerReadACValueIndex(IntPtr.Zero, plan, SleepGroup, WakeTimersSetting, out uint value) : PowerReadDCValueIndex(IntPtr.Zero, plan, SleepGroup, WakeTimersSetting, out value)) == 0 ? value : (uint?)null);
+    public static int? ReadTimerSetting(bool pluggedIn) => TimerSetting.Read(pluggedIn, PowerPlanSetting.ActivePlan());
 
-    public static void SetTimerSetting(bool pluggedIn, bool isOn)
-    {
-        uint value = isOn ? 1u : 0, problem = WithPlan(plan =>
-        {
-            uint result = pluggedIn ? PowerWriteACValueIndex(IntPtr.Zero, plan, SleepGroup, WakeTimersSetting, value) : PowerWriteDCValueIndex(IntPtr.Zero, plan, SleepGroup, WakeTimersSetting, value);
-            // Windows looks at the plan again only when it is chosen again.
-            return result != 0 ? result : PowerSetActiveScheme(IntPtr.Zero, plan);
-        });
-        if (problem != 0)
-        {
-            throw new Win32Exception((int)problem);
-        }
-    }
-
-    private static T? WithPlan<T>(Func<Guid, T> use)
-    {
-        if (PowerGetActiveScheme(IntPtr.Zero, out IntPtr plan) != 0)
-        {
-            return default;
-        }
-
-        try
-        {
-            return use(Marshal.PtrToStructure<Guid>(plan));
-        }
-        finally
-        {
-            LocalFree(plan);
-        }
-    }
-
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
-
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerSetActiveScheme(IntPtr root, in Guid scheme);
-
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerReadACValueIndex(IntPtr root, in Guid scheme, in Guid group, in Guid setting, out uint value);
-
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerReadDCValueIndex(IntPtr root, in Guid scheme, in Guid group, in Guid setting, out uint value);
-
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerWriteACValueIndex(IntPtr root, in Guid scheme, in Guid group, in Guid setting, uint value);
-
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerWriteDCValueIndex(IntPtr root, in Guid scheme, in Guid group, in Guid setting, uint value);
-
-    [DllImport("kernel32.dll")]
-    private static extern IntPtr LocalFree(IntPtr memory);
+    public static void SetTimerSetting(bool pluggedIn, bool isOn) => TimerSetting.Write(pluggedIn, PowerPlanSetting.ActivePlan(), isOn ? 1 : 0);
 }

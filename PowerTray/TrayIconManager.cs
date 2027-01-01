@@ -300,6 +300,7 @@ public sealed class TrayIconManager : IDisposable
 
         contextMenu.Items.Add(powerModeMenu);
         ToolStripMenuItem saveBatteryItem = AddItem(contextMenu.Items, "Save battery", () => _viewModel.IsSavingBattery, () => _viewModel.ToggleSaveBatteryCommand.Execute(null));
+        ToolStripMenuItem boostItem = AddItem(contextMenu.Items, "CPU boost", () => !_viewModel.IsCpuBoostOff, () => _viewModel.ToggleCpuBoostCommand.Execute(null));
         var modesMenu = new ToolStripMenuItem("Modes");
         contextMenu.Items.Add(modesMenu);
         var thermalMenu = new ToolStripMenuItem();
@@ -318,6 +319,7 @@ public sealed class TrayIconManager : IDisposable
             balancedItem.Text = _viewModel.BalancedBatteryPresetMenuText;
             (fullByItem.Text, fullByItem.Available) = (_viewModel.FullByMenuText.TrimStart('✓', ' '), _viewModel.CanSetFullBy);
             saveBatteryItem.Available = _viewModel.IsSaveBatteryVisible;
+            boostItem.Available = _viewModel.IsCpuBoostVisible;
             modesMenu.Available = _viewModel.ShowModes && _viewModel.Modes.Count > 0;
             modesMenu.DropDownItems.Clear(); // The user can change them at any time.
             modesMenu.DropDownItems.AddRange([.. _viewModel.Modes.Select(mode => new ToolStripMenuItem(mode.Name, null, (_, _) => _viewModel.ToggleModeCommand.Execute(mode)) { Checked = mode.Name == _viewModel.CurrentMode?.Name, ToolTipText = MainViewModel.TextOf(mode) })]);

@@ -46,6 +46,7 @@ public sealed partial class MainViewModel
             {
                 OnPropertyChanged(nameof(ShowWakesColumn));
                 OnPropertyChanged(nameof(HasRoomForThermal));
+                OnPropertyChanged(nameof(CardColumns));
             }
         }
     }

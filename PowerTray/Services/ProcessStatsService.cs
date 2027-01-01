@@ -115,6 +115,7 @@ public sealed class ProcessStatsService
 
     // Set by the owner: only a program with a window hears from Windows about locking.
     public bool IsLocked { get; set; }
+    public string? Mode { get; set; }
 
     public void Suspend()
     {
@@ -255,7 +256,7 @@ public sealed class ProcessStatsService
         _previousSample = now;
         if (hasBaseline)
         {
-            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent) with { Away = IsLocked || ScreenBrightness.IsOff, DiskSpeed = system.DiskSpeed, NetworkSpeed = system.NetworkSpeed, Temperature = system.Temperature, SlowedSeconds = system.SlowedShare * elapsedSeconds, MemoryPercent = system.MemoryPercent });
+            UsageHistory.Record(BuildUsageSlice(usage, start, elapsedSeconds, overallCpu, Math.Max(0, overallCpu - processCpu), battery, gpuPercent) with { Mode = Mode, Away = IsLocked || ScreenBrightness.IsOff, DiskSpeed = system.DiskSpeed, NetworkSpeed = system.NetworkSpeed, Temperature = system.Temperature, SlowedSeconds = system.SlowedShare * elapsedSeconds, MemoryPercent = system.MemoryPercent });
             lock (_energySync)
             {
                 UpdateEnergyHistory(usage, elapsedSeconds, now, battery, overallCpu, gpuPercent);

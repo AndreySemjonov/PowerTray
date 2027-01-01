@@ -7,7 +7,7 @@ public static class CpuLimits
     private const double FullPercent = 90;
 
     // Everything as of the last seconds. Performance limit: how fast Windows and the BIOS let it run, 100 = no limit. Null is what nobody could tell.
-    public static string Describe(double? cpuPercent, IReadOnlyList<double> corePercents, bool? isSlowedByHeat, CpuBrake? brake, double? watts, double? performanceLimit, bool isEfficiencyPlan)
+    public static string Describe(double? cpuPercent, IReadOnlyList<double> corePercents, bool? isSlowedByHeat, CpuBrake? brake, double? watts, double? performanceLimit, bool isEfficiencyPlan, bool isBoostOff = false)
     {
         if (cpuPercent is not { } used)
         {
@@ -27,6 +27,7 @@ public static class CpuLimits
 
         return brake == CpuBrake.Power ? $"The power limit{(watts is { } now ? $", at {now:N0} W" : "")}"
             : brake == CpuBrake.Signal ? "The charger or another part of the PC"
+            : isBoostOff ? "CPU boost is off"
             : performanceLimit is > 0 and < 99.5 ? $"Windows or the BIOS: {performanceLimit:N0}% speed at most"
             : isEfficiencyPlan ? "The power plan: Efficiency"
             : brake is null ? "Unknown" : "Nothing";

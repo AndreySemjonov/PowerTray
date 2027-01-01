@@ -26,7 +26,8 @@ public sealed record UsageSlice(
     double? MemoryPercent = null,
     Dictionary<string, double>? AppMemory = null, // Megabytes x seconds, only of apps with LeastMemory or more.
     Dictionary<string, double>? PartCpuSeconds = null, // Of browsers, see BrowserParts.
-    Dictionary<string, double>? PartGpuSeconds = null);
+    Dictionary<string, double>? PartGpuSeconds = null,
+    string? Mode = null); // The mode or power plan that was on. Null when it changed meanwhile.
 
 public sealed class AppUsageHistoryService
 {
@@ -495,7 +496,8 @@ public sealed class AppUsageHistoryService
             Average(a.MemoryPercent, b.MemoryPercent),
             a.AppMemory is null ? b.AppMemory : b.AppMemory is null ? a.AppMemory : Add(a.AppMemory, b.AppMemory),
             a.PartCpuSeconds is null ? b.PartCpuSeconds : b.PartCpuSeconds is null ? a.PartCpuSeconds : Add(a.PartCpuSeconds, b.PartCpuSeconds),
-            a.PartGpuSeconds is null ? b.PartGpuSeconds : b.PartGpuSeconds is null ? a.PartGpuSeconds : Add(a.PartGpuSeconds, b.PartGpuSeconds));
+            a.PartGpuSeconds is null ? b.PartGpuSeconds : b.PartGpuSeconds is null ? a.PartGpuSeconds : Add(a.PartGpuSeconds, b.PartGpuSeconds),
+            a.Mode == b.Mode ? a.Mode : null);
 
         double? Average(double? first, double? second) =>
             first is { } x && second is { } y ? (x * a.Seconds + y * b.Seconds) / seconds : first ?? second;

@@ -12,6 +12,7 @@
         Background="Transparent"
         Foreground="{DynamicResource TextBrush}">
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Vis" />
         <Style TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource ThemedScrollBarStyle}" />
         <Style x:Key="GroupTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
@@ -132,6 +133,7 @@
                                 <TextBlock Text="Quick bar" Style="{StaticResource GroupTitle}" Margin="0,8,0,8" />
                                 <CheckBox Content="Save battery button" IsChecked="{Binding ShowSaveBattery}" ToolTip="It is only there on battery." />
                                 <CheckBox Content="Modes button" IsChecked="{Binding ShowModes}" ToolTip="Also in the menu of the tray icon." />
+                                <CheckBox Content="CPU boost switch" IsChecked="{Binding ShowCpuBoost}" ToolTip="Beside the power plans, and in the menu of the tray icon." />
                                 <CheckBox Content="Screen dimmer" IsChecked="{Binding EnableScreenDimmer}" ToolTip="Off also stops the dimming and the brightness keys below the minimum." />
                                 <CheckBox Content="Dell charging and thermal" IsChecked="{Binding ShowDellControls}" ToolTip="Needs Dell Command | Configure." />
                                 <TextBlock Text="Readings (Live, Apps and History tabs)" Style="{StaticResource GroupTitle}" />
@@ -146,7 +148,9 @@
                                 <CheckBox Content="Internet check (Live tab)" IsChecked="{Binding ShowInternetCard}" ToolTip="How fast your router and the internet answer, and how strong the Wi-Fi is: shows whether the PC, the Wi-Fi or the provider is slow. While the Live tab is open, it asks your router and the public server 1.1.1.1 (Cloudflare) every few seconds whether they are there. Nothing about you or your PC is sent." />
                                 <CheckBox Content="Battery forecast on today's History graph" IsChecked="{Binding ShowBatteryForecast}" ToolTip="A dashed line: where the battery goes if you use the PC as on the last days. Only on battery." />
                                 <CheckBox Content="Marks for alerts, updates and power plan changes" IsChecked="{Binding ShowGraphMarks}" ToolTip="Small marks at the top of the graphs on the Apps and History tabs. Point at one to see what happened then." />
-                                <TextBlock Text="Live tab: processes" Style="{StaticResource GroupTitle}" />
+                                <TextBlock Text="Live tab" Style="{StaticResource GroupTitle}" />
+                                <CheckBox Content="Cards of the readings" IsChecked="{Binding ShowLiveCards}" ToolTip="Also under the View button of the window. Without the graph they are one row above the list." />
+                                <CheckBox Content="Large graph" IsChecked="{Binding ShowLiveGraph}" ToolTip="Also under the View button of the window." />
                                 <CheckBox Content="Process list" IsChecked="{Binding ShowTopDrain}" />
                                 <CheckBox Content="Battery column" IsChecked="{Binding ShowWattsColumn}" IsEnabled="{Binding ShowTopDrain}" />
                                 <CheckBox Content="GPU column" IsChecked="{Binding ShowGpuColumn}" IsEnabled="{Binding ShowTopDrain}" />
@@ -195,6 +199,16 @@
                                 <DockPanel Margin="0,0,0,8" ToolTip="Lowers the built-in screen's refresh rate while unplugged and goes back to your own rate when the charger is back. The screen can go dark for a moment.">
                                     <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding BatteryRefreshRates}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding BatteryRefreshRate}" AutomationProperties.Name="Screen refresh rate" />
                                     <TextBlock Text="Screen refresh rate" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <CheckBox Content="No CPU boost on battery" IsChecked="{Binding NoCpuBoostOnBattery}" ToolTip="The CPU stays at its basic speed: heavy work takes longer, with less power and heat. The same as the switch beside the power plans. A mode can have its own choice." />
+                                <CheckBox Content="No CPU boost with the charger" IsChecked="{Binding NoCpuBoostOnCharger}" ToolTip="For a cooler and quieter PC." />
+                                <DockPanel Margin="0,0,0,8" ToolTip="Intel's graphics driver lets the built-in screen use less power by changing the picture a little: the higher, the more, and the more you may see it. Off shows the picture as it is. When PowerTray closes, the driver has its own level again." Visibility="{Binding HasScreenSavingOnBattery, Converter={StaticResource Vis}}">
+                                    <ComboBox DockPanel.Dock="Right" Width="190" ItemsSource="{Binding ScreenSavingsOnBattery}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding ScreenSavingOnBattery}" AutomationProperties.Name="Screen power saving on battery" />
+                                    <TextBlock Text="Screen power saving on battery" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="0,0,0,8" ToolTip="Intel's graphics driver lets the built-in screen use less power by changing the picture a little: the higher, the more, and the more you may see it. Off shows the picture as it is. When PowerTray closes, the driver has its own level again." Visibility="{Binding HasScreenSavingOnCharger, Converter={StaticResource Vis}}">
+                                    <ComboBox DockPanel.Dock="Right" Width="190" ItemsSource="{Binding ScreenSavingsOnCharger}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding ScreenSavingOnCharger}" AutomationProperties.Name="Screen power saving with the charger" />
+                                    <TextBlock Text="Screen power saving with the charger" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <DockPanel Margin="0,0,0,8" ToolTip="On battery below this level, apps that use 5% CPU or more while you are not using them run in Efficiency mode. Apps that play sound are left alone. They are restored when you use them or plug in. 0 turns it off. Needs background readings while the dashboard is closed.">
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding SlowBackgroundAppsBelowPercent}" AutomationProperties.Name="Slow background apps below battery % (0 = off)" />
@@ -280,6 +294,7 @@
                                                     </DockPanel>
                                                     <UniformGrid Columns="2" Margin="0,0,-6,0">
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Plans}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Plan}" AutomationProperties.Name="Power plan" />
+                                                        <ComboBox Margin="0,0,6,6" ItemsSource="{Binding CpuBoosts}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding CpuBoost}" AutomationProperties.Name="CPU boost" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Dimmers}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Dimmer}" AutomationProperties.Name="Dimmer level" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding ColorChoices}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Colors}" ToolTip="Needs the screen dimmer (see What to show)." AutomationProperties.Name="Colors" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding RefreshRates}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding RefreshRate}" AutomationProperties.Name="Refresh rate" />

@@ -20,18 +20,20 @@ public partial class DashboardWindow : Window
     private bool _isDiscarded;
     // Below this the name of a process would have no room beside all columns.
     private const double WideWidth = 1000;
+    private const double LiveGraphMinHeight = 250;
 
     public DashboardWindow(MainViewModel viewModel)
     {
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
-        Share(LiveGraphRow, LiveListRow, viewModel.LiveGraphShare);
+        ArrangeLive();
         Share(AppsGraphRow, AppsListRow, viewModel.AppsGraphShare);
         Share(HistoryGraphRow, HistoryListRow, viewModel.HistoryGraphShare);
         IsVisibleChanged += (_, _) => UpdateDashboardVisible();
         StateChanged += (_, _) => UpdateDashboardVisible();
         _viewModel.AppTestStarted += ViewModel_AppTestStarted;
+        _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         SizeChanged += (_, e) => _viewModel.IsDashboardWide = e.NewSize.Width >= WideWidth;
         UpdateDashboardVisible();
     }
@@ -46,6 +48,7 @@ public partial class DashboardWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _viewModel.AppTestStarted -= ViewModel_AppTestStarted;
+        _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
         base.OnClosed(e);
     }
 
@@ -82,7 +85,7 @@ public partial class DashboardWindow : Window
         Rect bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
         if (!bounds.IsEmpty)
         {
-            _viewModel.LiveGraphShare = ShareOf(LiveGraphRow, LiveListRow);
+            KeepLiveShare();
             _viewModel.AppsGraphShare = ShareOf(AppsGraphRow, AppsListRow);
             _viewModel.HistoryGraphShare = ShareOf(HistoryGraphRow, HistoryListRow);
             _viewModel.RememberDashboard(new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized));
@@ -93,6 +96,37 @@ public partial class DashboardWindow : Window
     private static void Share(RowDefinition graph, RowDefinition list, double share) => (graph.Height, list.Height) = (new GridLength(share, GridUnitType.Star), new GridLength(1 - share, GridUnitType.Star));
 
     private static double ShareOf(RowDefinition graph, RowDefinition list) => graph.Height.Value / (graph.Height.Value + list.Height.Value);
+
+    private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsLiveGraphVisible))
+        {
+            KeepLiveShare();
+            ArrangeLive();
+        }
+    }
+
+    // Without the graph, the cards take only the height they need, and the list has the rest.
+    private void ArrangeLive()
+    {
+        LiveGraphRow.MinHeight = _viewModel.IsLiveGraphVisible ? LiveGraphMinHeight : 0;
+        if (_viewModel.IsLiveGraphVisible)
+        {
+            Share(LiveGraphRow, LiveListRow, _viewModel.LiveGraphShare);
+        }
+        else
+        {
+            LiveGraphRow.Height = GridLength.Auto;
+        }
+    }
+
+    private void KeepLiveShare()
+    {
+        if (LiveGraphRow.Height.IsStar)
+        {
+            _viewModel.LiveGraphShare = ShareOf(LiveGraphRow, LiveListRow);
+        }
+    }
 
     // A window that stays open for days would lose it in a power cut.
     private void Splitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) => Remember();
@@ -310,7 +344,8 @@ public partial class DashboardWindow : Window
             return;
         }
 
-        if (Math.Abs(e.GetPosition(this).Y - card.From.Y) < SystemParameters.MinimumVerticalDragDistance)
+        System.Windows.Vector moved = e.GetPosition(this) - card.From;
+        if (Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance && Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance)
         {
             return;
         }

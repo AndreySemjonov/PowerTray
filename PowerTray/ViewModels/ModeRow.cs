@@ -32,7 +32,7 @@ public sealed class ModeRow : ObservableObject, IHasKeys
 
     public ModeRow(WorkMode mode, IReadOnlyList<Choice<string>> networks)
     {
-        (Name, Plan, Dimmer, RefreshRate, SlowApps, Wifi, _keys, Colors) = mode;
+        (Name, Plan, Dimmer, RefreshRate, SlowApps, Wifi, _keys, Colors, CpuBoost) = mode;
         Dimmers = Choices(new[] { 0, 10, 20, 30, 40, 50, 60, 70, 80, 90 }, mode.Dimmer ?? 0).Select(level => new Choice<int?>(level, $"Dimmer {level}%")).Prepend(new(null, "Dimmer: no change")).ToArray();
         RefreshRates = Choices(ScreenRefreshRate.LowerRates(), mode.RefreshRate).Where(rate => rate > 0).Select(rate => new Choice<int>(rate, $"{rate} Hz")).Prepend(new(0, "Hz: no change")).ToArray();
         Networks = networks;
@@ -42,6 +42,7 @@ public sealed class ModeRow : ObservableObject, IHasKeys
     public WindowsPowerMode? Plan { get; set; }
     public int? Dimmer { get; set; }
     public DimmerColors? Colors { get; set; }
+    public bool? CpuBoost { get; set; }
     public int RefreshRate { get; set; }
     public string SlowApps { get; set; }
     public string Wifi { get; set; }
@@ -58,12 +59,13 @@ public sealed class ModeRow : ObservableObject, IHasKeys
         .. Enum.GetValues<WindowsPowerMode>().Select(plan => new Choice<WindowsPowerMode?>(plan, WindowsPowerModeService.ToDisplayName(plan)))
     ];
     public IReadOnlyList<Choice<int?>> Dimmers { get; }
+    public IReadOnlyList<Choice<bool?>> CpuBoosts { get; } = [new(null, "CPU boost: no change"), new(true, "CPU boost on"), new(false, "CPU boost off")];
     public IReadOnlyList<Choice<DimmerColors?>> ColorChoices { get; } =
         [new(null, "Colors: no change"), .. Enum.GetValues<DimmerColors>().Select(colors => new Choice<DimmerColors?>(colors, NameOf(colors)))];
     public IReadOnlyList<Choice<int>> RefreshRates { get; }
     public IReadOnlyList<Choice<string>> Networks { get; }
 
-    public WorkMode ToMode() => new(Name.Trim(), Plan, Dimmer, RefreshRate, SlowApps.Trim(), Wifi, Keys, Colors);
+    public WorkMode ToMode() => new(Name.Trim(), Plan, Dimmer, RefreshRate, SlowApps.Trim(), Wifi, Keys, Colors, CpuBoost);
     public override string ToString() => $"Modes {Name}"; // The search looks here.
 
     public static string NameOf(DimmerColors colors) => colors switch

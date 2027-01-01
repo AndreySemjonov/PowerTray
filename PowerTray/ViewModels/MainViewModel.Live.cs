@@ -75,8 +75,8 @@ public sealed partial class MainViewModel
         : BatteryPowerWatts > DellChargeRules.ChargingWatts ? $"{NowDetailText}, stops at {limits.Stop}%"
         : $"{NowDetailText}, limits {limits.Start}-{limits.Stop}%";
 
-    // The button is small, so the limits stand for the name of the mode.
-    public string ChargeButtonText => ChargeLimits is { } limits ? $"Charge {limits.Start}-{limits.Stop}%" : $"Charging: {ModeChipText}";
+    // The tile is small, so the limits stand for the name of the mode.
+    public string ChargeButtonText => ChargeLimits is { } limits ? $"{limits.Start}-{limits.Stop}%" : ModeChipText;
 
     public string ChargeButtonToolTip => $"Dell charge mode: {ModeChipText}";
 
@@ -217,6 +217,7 @@ public sealed partial class MainViewModel
         // On battery the watts it uses point up, on the charger the watts it gets.
         Func<SensorSample, double?> watts = !IsWattsCardOfBattery ? sample => sample.CpuPackagePowerWatts
             : Battery.IsPluggedIn ? sample => sample.BatteryPowerWatts : sample => 0 - sample.BatteryPowerWatts;
+        int count = LiveCards.Count;
         UpdateItems(LiveCards, InOrder(new[]
         {
             Card(WattsCard, NowTitleText.Contains('%') ? NowTitleText : $"{BatteryPercentText}, {NowTitleText}", watts, !IsWattsCardOfBattery ? "CPU power" : Battery.IsPluggedIn ? "Charging" : "Battery"),
@@ -232,6 +233,11 @@ public sealed partial class MainViewModel
             ? _diskAndNetwork.Adapters.OrderBy(adapter => adapter.Adapter, StringComparer.Ordinal).Select(adapter => PartCard(NetworkCard, adapter.Adapter, adapter.Adapter, DescribeSpeed(adapter)))
             : [Card(NetworkCard, _diskAndNetwork.Network is { } network ? DescribeSpeed(network) : string.Empty)])
             .Append(Card(InternetCard, _internetCheck.Latest is not { } internet ? string.Empty : internet.InternetMs is null ? "No answer now" : internet.SignalPercent is { } signal ? $"Wi-Fi signal {signal}%" : internet.Adapter)).OfType<LiveCard>()));
+        if (LiveCards.Count != count)
+        {
+            OnPropertyChanged(nameof(CardColumns));
+        }
+
         RefreshCores(shown);
         RefreshSelectedCard();
 
@@ -417,7 +423,7 @@ public sealed partial class MainViewModel
     {
         SensorSample[] last = _samples.Where(sample => DateTimeOffset.Now - sample.Timestamp < LimitWindow).ToArray();
         return last.Length == 0 ? string.Empty : CpuLimits.Describe(last.Average(sample => sample.CpuUsagePercent), last[^1].CorePercents, last.Any(sample => sample.IsCpuSlowedByHeat == true),
-            last.Max(sample => sample.CpuBrake), CpuPackagePowerWatts, _cpuCores.LimitPercent, CurrentWindowsPowerMode == WindowsPowerMode.BestPowerEfficiency);
+            last.Max(sample => sample.CpuBrake), CpuPackagePowerWatts, _cpuCores.LimitPercent, CurrentWindowsPowerMode == WindowsPowerMode.BestPowerEfficiency, IsCpuBoostOff);
     }
 
     // The CPU work of the last 10 minutes, which is what warms the CPU.

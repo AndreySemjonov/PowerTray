@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using PowerTray.Services;
 
 namespace PowerTray.Models;
 
@@ -66,10 +67,13 @@ public sealed class AppSettings
     public bool ShowBatteryUsageSection { get; set; } = true;
     public bool ShowAppsTab { get; set; } = true;
     public bool ShowSystemTab { get; set; } = true;
+    public bool ShowLiveCards { get; set; } = true;
+    public bool ShowLiveGraph { get; set; } = true;
     // The process list on the Live tab; the name is from when it held the five busiest apps.
     public bool ShowTopDrain { get; set; } = true;
     public bool ShowSaveBattery { get; set; } = true;
     public bool ShowModes { get; set; } = true;
+    public bool ShowCpuBoost { get; set; } = true;
     public bool ShowDellControls { get; set; } = true;
     public bool ShowWindowBehaviorButton { get; set; } = true;
     public bool ShowWifiProfilesButton { get; set; } = true;
@@ -171,6 +175,14 @@ public sealed class AppSettings
     public int SaveBatteryBelowPercent { get; set; }
     public int SlowBackgroundAppsBelowPercent { get; set; }
     public int BatteryRefreshRate { get; set; }
+    public bool NoCpuBoostOnBattery { get; set; }
+    public bool NoCpuBoostOnCharger { get; set; }
+    // Levels of Intel's graphics driver: 0 = off, -1 = as the driver has it.
+    public int ScreenSavingOnBattery { get; set; } = -1;
+    public int ScreenSavingOnCharger { get; set; } = -1;
+    // What both were before, while PowerTray changes them.
+    public List<HeldValue> HeldCpuBoost { get; set; } = [];
+    public List<HeldValue> HeldScreenSaving { get; set; } = [];
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
     // Set while a charge to full waits for its time.
     public DateTimeOffset? FullChargeBy { get; set; }

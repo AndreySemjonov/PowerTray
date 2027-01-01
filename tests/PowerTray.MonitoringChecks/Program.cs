@@ -133,6 +133,7 @@ internal static class Program
 
             Check("saving from Settings keeps every setting", SettingsSurviveSave());
             Check("Settings saves what was changed in it, and only that", OnlyChangesAreSaved());
+            Check("the Settings window can be opened", SettingsWindowOpens());
             foreach ((string name, bool passed) in SaveBatteryChecks().Concat(DimmerByItselfChecks()))
             {
                 Check(name, passed);
@@ -242,7 +243,7 @@ internal static class Program
         service.Current.DimmerLevelBeforeEvening = 10;
         service.Current.CardOrder = ["CPU", "Battery"];
         service.Current.BeforeSavingBattery = new BeforeSavingBattery(WindowsPowerMode.Balanced, 80, 40);
-        service.Current.Modes = [new WorkMode("Desk", WindowsPowerMode.BestPerformance, 30, 60, "App, Other", "Some network", "Ctrl+Alt+T"), new WorkMode("Nothing")];
+        service.Current.Modes = [new WorkMode("Desk", WindowsPowerMode.BestPerformance, 30, 60, "App, Other", "Some network", "Ctrl+Alt+T", CpuBoost: false), new WorkMode("Nothing")];
         service.Current.BeforeMode = new BeforeMode(service.Current.Modes[0], WindowsPowerMode.Balanced, null, 10, true);
         service.Current.Shortcuts = [new AppShortcut(ShortcutAction.NextPowerPlan, "Ctrl+Shift+F5")];
         service.Current.AppTestResults = [new AppTestResult("App", new DateTime(2026, 12, 30), "Without App: 3 W less.", 3)];
@@ -255,6 +256,23 @@ internal static class Program
             .Select(property => property.Name).ToArray();
         Console.WriteLine(lost.Length == 0 ? "All settings kept." : "Lost: " + string.Join(", ", lost));
         return lost.Length == 0;
+    }
+
+    // A wrong name in its XAML builds without an error, and is only found when it is opened.
+    private static bool SettingsWindowOpens()
+    {
+        try
+        {
+            var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary { Source = new Uri("pack://application:,,,/PowerTray;component/Styles.xaml") });
+            new PowerTray.Views.SettingsWindow(new SettingsViewModel(new SettingsService(Path.Combine(LogService.AppDataRoot, "window-settings.json")), new StartupService())).Close();
+            return true;
+        }
+        catch (System.Windows.Markup.XamlParseException ex)
+        {
+            Console.WriteLine(ex.InnerException?.Message ?? ex.Message);
+            return false;
+        }
     }
 
     // Changes every setting of the window, with another one changed elsewhere while it was open.
@@ -501,6 +519,45 @@ internal static class Program
         yield return ("mode: and a mode ends Save battery", viewModel.HasMode && !viewModel.IsSavingBattery && service.Current.BeforeMode?.BatteryPlan == WindowsPowerMode.BestPerformance);
         Run("StopModeAsync");
         yield return ("shortcut: the power plans follow each other", MainViewModel.NextPlan(WindowsPowerMode.BestPerformance) == WindowsPowerMode.BestPowerEfficiency && MainViewModel.NextPlan(WindowsPowerMode.Balanced) == WindowsPowerMode.BestPerformance);
+
+        // What the window shows.
+        void View(string part) => viewModel.ChangeViewCommand.Execute(part);
+        (bool Cards, bool Graph, bool List) Shown() => (viewModel.AreLiveCardsVisible, viewModel.IsLiveGraphVisible, viewModel.ShowTopDrain);
+        View("Graph");
+        bool isGraphHidden = Shown() == (true, false, true) && viewModel is { IsLivePartHidden: true, CanHideLivePart: true, IsLiveSplitterVisible: false };
+        AppSettings later = new SettingsService(service.SettingsPath).Load();
+        yield return ("view: a hidden part stays hidden after a restart", isGraphHidden && later is { ShowLiveGraph: false, ShowLiveCards: true, ShowTopDrain: true });
+        View("Cards");
+        View("List");
+        yield return ("view: the last part cannot be hidden", Shown() == (false, false, true) && !viewModel.CanHideLivePart);
+        View("OnlyGraphs");
+        bool isOnlyGraphs = Shown() == (true, true, false);
+        service.Current.ShowLiveCards = service.Current.ShowLiveGraph = false;
+        yield return ("view: with everything turned off in Settings the list is there", isOnlyGraphs && Shown() == (false, false, true));
+        View("Everything");
+        View("Modes");
+        yield return ("view: everything back, and a tile of the top bar hidden", Shown() == (true, true, true) && !viewModel.IsLivePartHidden && !viewModel.ShowModes);
+        View("Modes");
+
+        // CPU boost, with a power plan that exists only here.
+        var boost = new Dictionary<bool, int> { [false] = 2, [true] = 2 };
+        SetField(viewModel, "_cpuBoost", new HeldSetting((isIn, _) => boost[isIn], (isIn, _, value) => boost[isIn] = value, () => Guid.Empty, () => service.Current.HeldCpuBoost, () => service.Save(service.Current)));
+        Run("ToggleCpuBoostAsync");
+        yield return ("boost: a click turns it off for the battery only", viewModel.IsCpuBoostOff && viewModel.HasCpuBoost && boost is { Count: 2 } && boost[false] == 0 && boost[true] == 2 && service.Current is { NoCpuBoostOnBattery: true, NoCpuBoostOnCharger: false });
+        Run("StartModeAsync", travel with { CpuBoost = true }, second: false);
+        bool wasOnInMode = boost[false] == 2;
+        Run("StopModeAsync");
+        yield return ("boost: a mode has its own choice, and the user's one comes back", wasOnInMode && boost[false] == 0);
+        Run("ToggleCpuBoostAsync");
+        Run("StartModeAsync", travel with { CpuBoost = false }, second: false);
+        bool wasOffInMode = boost[false] == 0 && boost[true] == 0;
+        Run("ToggleCpuBoostAsync");
+        yield return ("boost: a click counts more than the mode", wasOffInMode && boost[false] == 2 && viewModel is { HasMode: true, IsCpuBoostOff: false });
+        Run("StopModeAsync");
+        Run("ToggleCpuBoostAsync");
+        RunTask(viewModel.PutEverythingBackAsync());
+        yield return ("boost: everything put back turns it on again", boost[false] == 2 && !service.Current.NoCpuBoostOnBattery);
+        Run("ToggleCpuBoostAsync");
         service.Current.Shortcuts = [new AppShortcut(ShortcutAction.DimmerDarker, "Ctrl+Alt+D"), new AppShortcut(ShortcutAction.SaveBattery, "")];
         service.Current.Modes = [travel with { Keys = "Ctrl+Alt+T" }, new WorkMode("No keys")];
         var shortcuts = viewModel.Shortcuts().ToArray();
@@ -508,6 +565,7 @@ internal static class Program
         yield return ("shortcut: only those with keys, and the dimmer moves", shortcuts.Length == 2 && shortcuts[1].Name == "Travel" && dimmer.DimLevel == 75);
         dimmer.SetDimLevel(0);
         viewModel.Stop();
+        yield return ("boost: back when PowerTray closes, and the choice stays for the next start", boost[false] == 2 && service.Current is { NoCpuBoostOnBattery: true, HeldCpuBoost.Count: 0 });
 
         void Plug(bool isIn)
         {

@@ -72,6 +72,8 @@ public sealed class SettingsService
         settings.EfficiencyModeAppsOnBattery ??= [];
         settings.AppRules ??= [];
         settings.AppTestResults ??= [];
+        settings.HeldCpuBoost ??= [];
+        settings.HeldScreenSaving ??= [];
     }
 
     // The settings for another PC, without what belongs only to this one.
@@ -141,6 +143,8 @@ public sealed class SettingsService
         settings.LastNightReport = own.LastNightReport;
         settings.DriveProblem = own.DriveProblem;
         settings.FullDrives = own.FullDrives;
+        settings.HeldCpuBoost = own.HeldCpuBoost;
+        settings.HeldScreenSaving = own.HeldScreenSaving;
     }
 
     public void Save(AppSettings settings)

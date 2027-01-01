@@ -6,7 +6,7 @@ namespace PowerTray.ViewModels;
 // Everything PowerTray changes now, on the System tab, and the way back.
 public sealed partial class MainViewModel
 {
-    private const string SlowedKind = "slowed", PausedKind = "paused", LimitKind = "limit", PriorityKind = "priority", PlanKind = "plan", SavingKind = "saving", AwakeKind = "awake", ModeKind = "mode";
+    private const string SlowedKind = "slowed", PausedKind = "paused", LimitKind = "limit", PriorityKind = "priority", PlanKind = "plan", SavingKind = "saving", AwakeKind = "awake", ModeKind = "mode", BoostKind = "boost", ScreenSavingKind = "screen";
     private const string ChangesNote = "What PowerTray changes on this PC. When PowerTray closes, all of it goes back by itself, and what you set for an app comes back at the next start. \"Put back\" ends it for good.";
 
     public bool IsChangesView => _systemView == SystemView.Changes;
@@ -22,6 +22,19 @@ public sealed partial class MainViewModel
         if (CurrentMode is { } mode)
         {
             Add(ModeKind, mode.Name, $"Mode: {TextOf(mode)}", "Until you end it");
+        }
+
+        foreach (bool pluggedIn in new[] { false, true })
+        {
+            if (pluggedIn ? _settingsService.Current.NoCpuBoostOnCharger : _settingsService.Current.NoCpuBoostOnBattery)
+            {
+                Add(BoostKind, $"CPU boost {PowerText(pluggedIn)}", "Off", "Until you turn it on", CurrentMode?.CpuBoost != true);
+            }
+
+            if (WantedScreenSaving(pluggedIn) is { } level)
+            {
+                Add(ScreenSavingKind, $"Screen {PowerText(pluggedIn)}", $"Power saving of the graphics driver: {(level == ScreenPowerSaving.Off ? "off" : $"level {level}")}", "Until you change it in Settings");
+            }
         }
 
         foreach (string app in _efficiencyMode.Apps.Union(_settingsService.Current.EfficiencyModeAppsOnBattery, StringComparer.OrdinalIgnoreCase))
@@ -64,6 +77,8 @@ public sealed partial class MainViewModel
             rows.Add(new SystemRow($"{kind} {app}", app, what, until, string.Empty, string.Empty, isOn ? "Now" : "Waiting", isOn) { Icon = _icons.Find(app), Action = "Put back" });
     }
 
+    private static string PowerText(bool pluggedIn) => pluggedIn ? "with the charger" : "on battery";
+
     private async Task PutBackAsync(SystemRow row)
     {
         string app = row.Name;
@@ -75,6 +90,16 @@ public sealed partial class MainViewModel
                 break;
             case ModeKind:
                 await StopModeAsync();
+                break;
+            case BoostKind:
+                SetNoBoost(app.EndsWith(PowerText(true), StringComparison.Ordinal), isOff: false);
+                _settingsService.Save(_settingsService.Current);
+                await UpdatePowerSettingsAsync();
+                break;
+            case ScreenSavingKind:
+                _ = app.EndsWith(PowerText(true), StringComparison.Ordinal) ? _settingsService.Current.ScreenSavingOnCharger = -1 : _settingsService.Current.ScreenSavingOnBattery = -1;
+                _settingsService.Save(_settingsService.Current);
+                await UpdatePowerSettingsAsync();
                 break;
             case SlowedKind:
                 _slowedByHand.Remove(app);

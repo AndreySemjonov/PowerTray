@@ -30,7 +30,7 @@ public sealed partial class MainViewModel
     public bool IsSavingBattery => _settingsService.Current.BeforeSavingBattery is not null;
     // On the charger it would do nothing.
     public bool IsSaveBatteryVisible => _settingsService.Current.ShowSaveBattery && (IsSavingBattery || !Battery.IsPluggedIn);
-    public string SaveBatteryText => IsSavingBattery ? "Saving battery" : "Save battery";
+    public string SaveBatteryText => IsSavingBattery ? "On" : "Off";
     public string SaveBatteryToolTip => (IsSavingBattery ? "On. Click to put everything back; plugging in the charger does that too." : "For use on battery. One more click puts everything back.") +
         string.Concat(new[]
         {

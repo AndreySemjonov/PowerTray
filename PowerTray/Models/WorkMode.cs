@@ -1,7 +1,7 @@
 namespace PowerTray.Models;
 
 // Several settings with one click. What is null or empty stays as it is.
-public sealed record WorkMode(string Name, WindowsPowerMode? Plan = null, int? Dimmer = null, int RefreshRate = 0, string SlowApps = "", string Wifi = "", string Keys = "", DimmerColors? Colors = null)
+public sealed record WorkMode(string Name, WindowsPowerMode? Plan = null, int? Dimmer = null, int RefreshRate = 0, string SlowApps = "", string Wifi = "", string Keys = "", DimmerColors? Colors = null, bool? CpuBoost = null)
 {
     public IReadOnlyList<string> Slowed => SlowApps.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(app => app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app[..^4] : app).ToArray();
@@ -25,7 +25,8 @@ public enum ShortcutAction
     NextPowerPlan,
     SaveBattery,
     SlowAppInFront,
-    SmallWindow
+    SmallWindow,
+    CpuBoost
 }
 
 public sealed record AppShortcut(ShortcutAction Action, string Keys);

@@ -18,7 +18,7 @@ public sealed partial class MainViewModel
         }
 
         var state = new PcState(CurrentWindowsPowerMode, (int?)ScreenBrightness.Percent, _screenDimmerService is { IsDimming: true, PausedFor: null } dimmer ? (int)dimmer.OverlayLevel : 0,
-            IsSavingBattery, _slowedByHand.Concat(_settingsService.Current.EfficiencyModeAppsOnBattery).ToHashSet(StringComparer.OrdinalIgnoreCase));
+            IsSavingBattery, _slowedByHand.Concat(_settingsService.Current.EfficiencyModeAppsOnBattery).ToHashSet(StringComparer.OrdinalIgnoreCase), IsCpuBoostOff, WantedScreenSaving(pluggedIn: false));
         if (_changeWatch.Observe(now, state, _processStatsService.UsageHistory.GetSlices) is not { } result)
         {
             return;

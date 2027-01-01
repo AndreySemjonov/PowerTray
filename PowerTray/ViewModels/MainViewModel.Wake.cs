@@ -28,7 +28,7 @@ public sealed partial class MainViewModel
         return (rows, $"{rows.Count(row => row.IsOn && row.Key is not (BatteryTimers or ChargerTimers))} may wake this PC");
     }
 
-    public static SystemRow[] WakeRows(uint? onBattery, uint? onCharger, IReadOnlyList<WakeTimer> timers, IReadOnlyList<WakeTask> tasks, IReadOnlyList<WakeDevice> devices)
+    public static SystemRow[] WakeRows(int? onBattery, int? onCharger, IReadOnlyList<WakeTimer> timers, IReadOnlyList<WakeTask> tasks, IReadOnlyList<WakeDevice> devices)
     {
         return
         [
@@ -47,7 +47,7 @@ public sealed partial class MainViewModel
         static string ActionFor(bool isOn) => isOn ? "Turn off" : "Turn on";
 
         // No row when Windows does not tell.
-        static SystemRow? Setting(string key, string name, uint? value) => value is not { } setting ? null
+        static SystemRow? Setting(string key, string name, int? value) => value is not { } setting ? null
             : new SystemRow(key, name, string.Empty, "Power plan", string.Empty, string.Empty, setting switch { 0 => "Off", 1 => "Allowed", _ => "Important only" }, setting > 0) { Action = ActionFor(setting > 0) };
     }
 

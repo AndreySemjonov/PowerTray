@@ -62,6 +62,13 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showTopDrain;
     private bool _showSaveBattery;
     private bool _showModes;
+    private bool _showCpuBoost;
+    private bool _showLiveCards;
+    private bool _showLiveGraph;
+    private bool _noCpuBoostOnBattery;
+    private bool _noCpuBoostOnCharger;
+    private int _screenSavingOnBattery;
+    private int _screenSavingOnCharger;
     private bool _showDellControls;
     private bool _showWindowBehaviorButton;
     private bool _showSmallWindowButton;
@@ -164,6 +171,15 @@ public sealed class SettingsViewModel : ObservableObject
         _showTopDrain = settings.ShowTopDrain;
         _showSaveBattery = settings.ShowSaveBattery;
         _showModes = settings.ShowModes;
+        _showCpuBoost = settings.ShowCpuBoost;
+        _showLiveCards = settings.ShowLiveCards;
+        _showLiveGraph = settings.ShowLiveGraph;
+        _noCpuBoostOnBattery = settings.NoCpuBoostOnBattery;
+        _noCpuBoostOnCharger = settings.NoCpuBoostOnCharger;
+        _screenSavingOnBattery = settings.ScreenSavingOnBattery;
+        _screenSavingOnCharger = settings.ScreenSavingOnCharger;
+        ScreenSavingsOnBattery = ScreenSavings(pluggedIn: false, _screenSavingOnBattery);
+        ScreenSavingsOnCharger = ScreenSavings(pluggedIn: true, _screenSavingOnCharger);
         _showDellControls = settings.ShowDellControls;
         _showWindowBehaviorButton = settings.ShowWindowBehaviorButton;
         _showSmallWindowButton = settings.ShowSmallWindowButton;
@@ -259,6 +275,17 @@ public sealed class SettingsViewModel : ObservableObject
         EveningMinutes = Minutes([0, 15, 30, 60], _dimmerEveningMinutes, "At once");
         AwayMinutes = Minutes([0, 1, 2, 3, 5, 10], _dimmerAwayMinutes, "Never");
         _asShown = AsText(CollectSettings(settings.EncryptedBiosSetupPassword));
+
+        IReadOnlyList<ModeRow.Choice<int>> ScreenSavings(bool pluggedIn, int chosen)
+        {
+            if ((settings.HeldScreenSaving.Find(held => held.PluggedIn == pluggedIn)?.Before ?? ScreenPowerSaving.Read(pluggedIn)) is not { } own || ScreenPowerSaving.Highest() is not { } highest)
+            {
+                return [];
+            }
+
+            return Enumerable.Range(0, highest + 1).Append(chosen).Where(level => level >= 0).Distinct().Order().Select(level => new ModeRow.Choice<int>(level, ScreenPowerSaving.NameOf(level, highest)))
+                .Prepend(new(-1, $"Do not change ({ScreenPowerSaving.NameOf(own, highest).ToLowerInvariant()})")).ToArray();
+        }
 
         static IReadOnlyList<TimeOption> Minutes(int[] values, int now, string zero) =>
             values.Append(now).Distinct().Order().Select(value => new TimeOption(value, value == 0 ? zero : value == 1 ? "1 minute" : $"{value} minutes")).ToArray();
@@ -628,6 +655,54 @@ public sealed class SettingsViewModel : ObservableObject
     public ICommand AddModeCommand { get; }
     public ICommand RemoveModeCommand { get; }
     public IReadOnlyList<ShortcutRow> Shortcuts { get; }
+
+    public bool ShowLiveCards
+    {
+        get => _showLiveCards;
+        set => SetProperty(ref _showLiveCards, value);
+    }
+
+    public bool ShowLiveGraph
+    {
+        get => _showLiveGraph;
+        set => SetProperty(ref _showLiveGraph, value);
+    }
+
+    public bool ShowCpuBoost
+    {
+        get => _showCpuBoost;
+        set => SetProperty(ref _showCpuBoost, value);
+    }
+
+    public bool NoCpuBoostOnBattery
+    {
+        get => _noCpuBoostOnBattery;
+        set => SetProperty(ref _noCpuBoostOnBattery, value);
+    }
+
+    public bool NoCpuBoostOnCharger
+    {
+        get => _noCpuBoostOnCharger;
+        set => SetProperty(ref _noCpuBoostOnCharger, value);
+    }
+
+    public int ScreenSavingOnBattery
+    {
+        get => _screenSavingOnBattery;
+        set => SetProperty(ref _screenSavingOnBattery, value);
+    }
+
+    public int ScreenSavingOnCharger
+    {
+        get => _screenSavingOnCharger;
+        set => SetProperty(ref _screenSavingOnCharger, value);
+    }
+
+    // Empty without Intel's driver and a screen that can do it.
+    public IReadOnlyList<ModeRow.Choice<int>> ScreenSavingsOnBattery { get; }
+    public IReadOnlyList<ModeRow.Choice<int>> ScreenSavingsOnCharger { get; }
+    public bool HasScreenSavingOnBattery => ScreenSavingsOnBattery.Count > 0;
+    public bool HasScreenSavingOnCharger => ScreenSavingsOnCharger.Count > 0;
 
     public bool ShowSaveBattery
     {
@@ -1174,6 +1249,13 @@ public sealed class SettingsViewModel : ObservableObject
             ShowTopDrain = ShowTopDrain,
             ShowSaveBattery = ShowSaveBattery,
             ShowModes = ShowModes,
+            ShowCpuBoost = ShowCpuBoost,
+            ShowLiveCards = ShowLiveCards,
+            ShowLiveGraph = ShowLiveGraph,
+            NoCpuBoostOnBattery = NoCpuBoostOnBattery,
+            NoCpuBoostOnCharger = NoCpuBoostOnCharger,
+            ScreenSavingOnBattery = ScreenSavingOnBattery,
+            ScreenSavingOnCharger = ScreenSavingOnCharger,
             Modes = Modes.Select(row => row.ToMode()).ToList(),
             Shortcuts = Shortcuts.Where(row => row.Keys.Length > 0).Select(row => new AppShortcut(row.Action, row.Keys)).ToList(),
             ShowDellControls = ShowDellControls,

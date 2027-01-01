@@ -19,10 +19,10 @@ public sealed partial class MainViewModel
     public WorkMode? CurrentMode => _settingsService.Current.BeforeMode?.Mode;
     public bool HasMode => CurrentMode is not null;
     public bool ShowModes => _settingsService.Current.ShowModes;
-    public string ModeButtonText => CurrentMode?.Name ?? "Modes";
+    public string ModeButtonText => CurrentMode?.Name ?? "None";
     public string ModeButtonToolTip => CurrentMode is { } mode
         ? $"{mode.Name} is on: {TextOf(mode)}.{Environment.NewLine}Click to end it, which puts everything back, or to choose another one."
-        : "Power plan, dimmer, colors, refresh rate and slowed apps with one click.";
+        : "Power plan, CPU boost, dimmer, colors, refresh rate and slowed apps with one click.";
 
     public ICommand ToggleModeCommand => _toggleModeCommand ??= new RelayCommand(async parameter =>
     {
@@ -37,7 +37,7 @@ public sealed partial class MainViewModel
     {
         string name = Enumerable.Range(1, 100).Select(number => $"My mode {number}").First(free => Modes.All(mode => mode.Name != free));
         _settingsService.Current.Modes.Add(new WorkMode(name, CurrentWindowsPowerMode, _screenDimmerService.IsFeatureEnabled ? (int)_screenDimmerService.DimLevel : null,
-            ScreenRefreshRate.Current is { } rate && ScreenRefreshRate.LowerRates().Contains(rate) ? rate : 0, string.Join(", ", _slowedByHand.Order()), Colors: _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.Colors : null));
+            ScreenRefreshRate.Current is { } rate && ScreenRefreshRate.LowerRates().Contains(rate) ? rate : 0, string.Join(", ", _slowedByHand.Order()), Colors: _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.Colors : null, CpuBoost: HasCpuBoost ? !IsCpuBoostOff : null));
         _settingsService.Save(_settingsService.Current);
         NotifyModeChanged();
         OpenSettingsRequested?.Invoke(this, "Modes");
@@ -50,6 +50,7 @@ public sealed partial class MainViewModel
         string text = string.Join(", ", new[]
         {
             mode.Plan is { } plan ? WindowsPowerModeService.ToDisplayName(plan) : null,
+            mode.CpuBoost is { } boost ? $"CPU boost {(boost ? "on" : "off")}" : null,
             mode.Dimmer is { } level ? $"dimmer {level}%" : null,
             mode.Colors is { } colors ? ModeRow.NameOf(colors).ToLowerInvariant() : null,
             mode.RefreshRate > 0 ? $"{mode.RefreshRate} Hz" : null,
@@ -89,6 +90,7 @@ public sealed partial class MainViewModel
 
             UpdateRefreshRate(Battery.IsPluggedIn, force: true);
             UpdateEfficiencyMode(Battery.IsPluggedIn);
+            await UpdatePowerSettingsAsync();
         }
         catch (Exception ex)
         {
@@ -150,6 +152,7 @@ public sealed partial class MainViewModel
             }
 
             UpdateEfficiencyMode(Battery.IsPluggedIn);
+            await UpdatePowerSettingsAsync();
         }
         catch (Exception ex)
         {
@@ -205,6 +208,7 @@ public sealed partial class MainViewModel
         ShortcutAction.DimmerOnOff => "Dimmer on or off",
         ShortcutAction.NextPowerPlan => "Next power plan",
         ShortcutAction.SaveBattery => "Save battery on or off",
+        ShortcutAction.CpuBoost => "CPU boost on or off",
         ShortcutAction.SlowAppInFront => "Slow down the app in front, or make it fast again",
         _ => "Small window on or off"
     };
@@ -239,6 +243,10 @@ public sealed partial class MainViewModel
                 break;
             case ShortcutAction.SlowAppInFront when _foreground?.InFront.Select(_processStatsService.ReadName).OfType<string>().LastOrDefault(name => !ProcessUsageInfo.IsSystemName(name)) is { } app:
                 ToggleSlowCommand.Execute(new AppUsageRow(app, 0, 0, TimeSpan.Zero, 0, 0, true));
+                break;
+            case ShortcutAction.CpuBoost when HasCpuBoost:
+                await ToggleCpuBoostAsync();
+                Notify($"CPU boost is {(IsCpuBoostOff ? "off" : "on")} {BoostTarget}.");
                 break;
             case ShortcutAction.SmallWindow:
                 ToggleSmallWindowCommand.Execute(null);

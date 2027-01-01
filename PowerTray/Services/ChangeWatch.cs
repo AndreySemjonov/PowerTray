@@ -3,7 +3,7 @@ using PowerTray.Models;
 namespace PowerTray.Services;
 
 // What the user can change to save battery.
-public sealed record PcState(WindowsPowerMode? Plan, int? Brightness, int Dimmer, bool IsSaving, IReadOnlySet<string> Slowed);
+public sealed record PcState(WindowsPowerMode? Plan, int? Brightness, int Dimmer, bool IsSaving, IReadOnlySet<string> Slowed, bool IsBoostOff = false, int? ScreenSaving = null);
 
 public sealed record ChangeResult(string Name, string Text, double Watts, bool IsScreenOnly, IReadOnlyList<string> Slowed);
 
@@ -73,11 +73,11 @@ public sealed class ChangeWatch
         double watts = Math.Abs(saved) <= error ? 0 : saved;
         _text = $"{name}: {(watts == 0 ? "no clear difference" : $"{Math.Abs(watts):N1} W {(watts > 0 ? "less" : "more")}")}";
         return new ChangeResult(name, $"{_text}. {before.Watts:N1} W before, {after.Watts:N1} W after (± {error:N1} W).", watts,
-            state.Plan == change.Before.Plan && state.IsSaving == change.Before.IsSaving && slowed.Length == 0, slowed);
+            state.Plan == change.Before.Plan && state.IsSaving == change.Before.IsSaving && state.IsBoostOff == change.Before.IsBoostOff && state.ScreenSaving == change.Before.ScreenSaving && slowed.Length == 0, slowed);
     }
 
     // An app that is no longer slowed mostly just ended, so that is no change.
-    private static bool IsSame(PcState a, PcState b) => a.Plan == b.Plan && a.IsSaving == b.IsSaving && !IsOther(a.Brightness, b.Brightness) && a.Dimmer == b.Dimmer && b.Slowed.IsSubsetOf(a.Slowed);
+    private static bool IsSame(PcState a, PcState b) => a.Plan == b.Plan && a.IsSaving == b.IsSaving && !IsOther(a.Brightness, b.Brightness) && a.Dimmer == b.Dimmer && a.IsBoostOff == b.IsBoostOff && a.ScreenSaving == b.ScreenSaving && b.Slowed.IsSubsetOf(a.Slowed);
 
     private static bool IsOther(int? before, int? after) => before is { } was && after is { } now && Math.Abs(now - was) > BrightnessNoise;
 
@@ -93,6 +93,16 @@ public sealed class ChangeWatch
         if (after.Plan is { } plan && plan != before.Plan)
         {
             parts.Add($"{WindowsPowerModeService.ToDisplayName(plan)} plan");
+        }
+
+        if (before.IsBoostOff != after.IsBoostOff)
+        {
+            parts.Add($"CPU boost {(after.IsBoostOff ? "off" : "on")}");
+        }
+
+        if (before.ScreenSaving != after.ScreenSaving)
+        {
+            parts.Add("Power saving of the screen changed");
         }
 
         if (IsOther(before.Brightness, after.Brightness))

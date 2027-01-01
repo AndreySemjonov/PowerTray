@@ -662,6 +662,7 @@ Expect("CPU limit: a signal from outside only without heat", CpuTemperature.Find
 string Limit(double? cpu, bool? heat = false, CpuBrake? brake = CpuBrake.None, double? limit = 100, bool plan = false, int full = 0) => CpuLimits.Describe(cpu, Enumerable.Range(0, 16).Select(i => i < full ? 100d : 5).ToArray(), heat, brake, 27.4, limit, plan);
 Expect("CPU limit: the hardest one is told", Limit(100, heat: true, brake: CpuBrake.Power) == "Heat" && Limit(100, brake: CpuBrake.Power, plan: true) == "The power limit, at 27 W" && Limit(100, brake: CpuBrake.Signal).Contains("charger")
     && Limit(100, limit: 80, plan: true).Contains("80%") && Limit(100, plan: true).Contains("plan"));
+Expect("CPU limit: boost that is off is told before what Windows allows", CpuLimits.Describe(100, [], false, CpuBrake.None, null, 40, true, isBoostOff: true) == "CPU boost is off" && CpuLimits.Describe(100, [], false, CpuBrake.Power, null, 40, true, isBoostOff: true).StartsWith("The power limit"));
 Expect("CPU limit: with little to do nothing holds it back, and an old helper does not know", Limit(20, brake: CpuBrake.Power).StartsWith("Nothing") && Limit(20, full: 2).Contains("only 2 of 16") && Limit(100) == "Nothing" && Limit(100, brake: null) == "Unknown" && Limit(null) == "");
 
 // Search everything.
@@ -858,6 +859,67 @@ CheckProblems();
 CheckFolders();
 CheckOtherStart();
 
+CheckHeldSetting();
+
+// A setting of Windows or a driver that PowerTray changes and puts back, with one that exists only here.
+void CheckHeldSetting()
+{
+    var values = new Dictionary<bool, int> { [false] = 2, [true] = 2 };
+    var kept = new List<HeldValue>();
+    Guid plan = Guid.NewGuid();
+    bool isRefused = false, wasSavedFirst = true;
+    int saves = 0;
+    HeldSetting Create() => new((pluggedIn, _) => values[pluggedIn], (pluggedIn, _, value) =>
+    {
+        wasSavedFirst &= value == 2 || kept.Exists(held => held.PluggedIn == pluggedIn);
+        values[pluggedIn] = isRefused ? throw new InvalidOperationException("refused") : value;
+    }, () => plan, () => kept, () => saves++);
+    HeldSetting setting = Create();
+    void Update(int? onBattery, int? onCharger = null) => setting.UpdateAsync(pluggedIn => pluggedIn ? onCharger : onBattery).GetAwaiter().GetResult();
+
+    Update(null);
+    Expect("held setting: left alone nothing is even saved", saves == 0 && kept.Count == 0);
+    Update(0);
+    Expect("held setting: only for the battery, and the old value is saved first", values[false] == 0 && values[true] == 2 && wasSavedFirst && kept is [{ PluggedIn: false, Before: 2, Now: 0 }] && setting.Own(false) == 2 && setting.Own(true) == 2);
+    setting = Create(); // After a crash: the real value is still known.
+    Update(0);
+    Update(null);
+    Expect("held setting: comes back, also after a crash", values[false] == 2 && kept.Count == 0);
+    Update(0);
+    Update(1);
+    Expect("held setting: another level keeps the user's own one", values[false] == 1 && kept is [{ Before: 2, Now: 1 }]);
+    values[false] = 3;
+    Update(1);
+    Update(null);
+    Expect("held setting: what the user chose elsewhere stays", values[false] == 3 && kept.Count == 0);
+    values[false] = 2;
+    isRefused = true;
+    bool isTold = false;
+    try { Update(0); } catch (InvalidOperationException) { isTold = true; }
+    Expect("held setting: a refused change is told and not remembered", isTold && values[false] == 2 && kept.Count == 0);
+    isRefused = false;
+    Update(0, 0);
+    plan = Guid.NewGuid();
+    Update(0, 0);
+    Expect("held setting: another power plan gets it too", kept.Count == 2 && kept.TrueForAll(held => held.Plan == plan && held.Before == 2));
+    setting.Close();
+    Update(0, 0);
+    Expect("held setting: all back at the end, and nothing changes after it", values[false] == 2 && values[true] == 2 && kept.Count == 0);
+
+    // Reading the real ones changes nothing. Not every PC has them.
+    int? highest = ScreenPowerSaving.Highest(), now = ScreenPowerSaving.Read(pluggedIn: false);
+    Expect($"screen power saving: the level of the driver ({now?.ToString() ?? "none"} of {highest?.ToString() ?? "none"})", (highest is null) == (now is null) && !(now > highest));
+    Expect("screen power saving: levels have names", ScreenPowerSaving.NameOf(0, 3) == "Off" && ScreenPowerSaving.NameOf(2, 3) == "Medium" && ScreenPowerSaving.NameOf(5, 6) == "Level 5 of 6");
+}
+
+// Which mode makes the battery last longest.
+UsageSlice InMode(string? mode, double minutes, double watts, double screen = 50, bool isOnBattery = true, bool isAway = false) =>
+    new(minute0, minutes * 60, isOnBattery, 10, 0, watts * minutes / 60, [], Brightness: screen, Away: isAway, Mode: mode);
+IReadOnlyList<ModeUse> perMode = BatteryHistory.PerMode([InMode("Work", 60, 20, 80), InMode("Travel", 30, 5, 20), InMode("Travel", 30, 7, 40), InMode("Travel", 600, 2, isAway: true), InMode("Work", 600, 1, isOnBattery: false), InMode("Short", 29, 1), InMode(null, 90, 1)], 60);
+Expect("per mode: the longest first, without the time away, on the charger or too short", perMode is [{ Name: "Travel", Watts: > 5.99 and < 6.01, Brightness: 30, BarPercent: 100 }, { Name: "Work", Watts: 20, BarPercent: > 29.9 and < 30.1 }] && perMode[0].Lasts == TimeSpan.FromHours(10) && perMode[0].Measured == TimeSpan.FromHours(1));
+Expect("per mode: without the size of the battery the watts are still there", BatteryHistory.PerMode([InMode("Work", 60, 20)], null) is [{ Lasts: null, LastsText: "" }]);
+Expect("per mode: a part with two modes belongs to none", AppUsageHistoryService.Merge(InMode("Work", 1, 5), InMode("Work", 1, 5)).Mode == "Work" && AppUsageHistoryService.Merge(InMode("Work", 1, 5), InMode("Travel", 1, 5)).Mode is null);
+
 // Did it help? 10 W and 5% CPU; from the change on what the test says.
 ChangeResult? HelpOf(Func<int, PcState> stateAt, Func<int, double> wattsAt, Func<int, double> cpuAt, out ChangeWatch watch, int seconds = 900)
 {
@@ -886,6 +948,7 @@ Expect("did it help: it says how long it takes", HelpOf(at => at < 300 ? usualSt
 Expect("did it help: changes close together count as one", HelpOf(at => at < 300 ? usualState : at < 320 ? saverState : saverState with { Dimmer = 40 }, at => at < 300 ? 10 : 6, _ => 5, out _) is { Name: "Power efficiency plan and Dimmer stronger", Watts: > 3.9 });
 Expect("did it help: Save battery stands for all it changes, and an app that ended is no change", ChangeWatch.Name(usualState, saverState with { IsSaving = true, Brightness = 50 }) == "Save battery on"
     && ChangeWatch.Name(usualState, usualState with { Slowed = new HashSet<string> { "Work" } }) == "Work slowed" && ChangeWatch.Name(usualState with { Slowed = new HashSet<string> { "Work" } }, usualState) == "");
+Expect("did it help: CPU boost counts too", HelpOf(at => at < 300 ? usualState : usualState with { IsBoostOff = true }, at => at < 300 ? 10 : 8, _ => 5, out _) is { Name: "CPU boost off", IsScreenOnly: false, Watts: > 1.9 });
 Expect("did it help: shown with its sign", new AppTestResult("x", DateTime.Today, "", -1.2) { IsChange = true } is { } changed && changed.WattsText == $"{1.2:N1} W more" && changed.WhenText.StartsWith("Changed"));
 
 Expect("heat: bit 0 of the package status, not the log bit beside it", CpuTemperature.IsSlowedByHeat(0x88000003) && !CpuTemperature.IsSlowedByHeat(0x88000002));
