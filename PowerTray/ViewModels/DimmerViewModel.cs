@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using PowerTray.Models;
 using PowerTray.Services;
 
 namespace PowerTray.ViewModels;
@@ -31,6 +32,18 @@ public sealed class DimmerViewModel : ObservableObject
             _screenDimmerService.SetDimLevel(value);
             NotifyStateChanged();
         }
+    }
+
+    public bool IsWarm
+    {
+        get => _screenDimmerService.Colors == DimmerColors.Warm;
+        set => _screenDimmerService.SetColors(value ? DimmerColors.Warm : DimmerColors.Normal);
+    }
+
+    public bool IsGrey
+    {
+        get => _screenDimmerService.Colors == DimmerColors.Grey;
+        set => _screenDimmerService.SetColors(value ? DimmerColors.Grey : DimmerColors.Normal);
     }
 
     public bool ExtendBrightnessKeys
@@ -94,5 +107,7 @@ public sealed class DimmerViewModel : ObservableObject
         OnPropertyChanged(nameof(ExtendBrightnessKeys));
         OnPropertyChanged(nameof(HasLevelPerPower));
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(IsWarm));
+        OnPropertyChanged(nameof(IsGrey));
     }
 }

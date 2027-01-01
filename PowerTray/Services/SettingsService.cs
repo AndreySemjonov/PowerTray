@@ -65,6 +65,8 @@ public sealed class SettingsService
         settings.DimmerEveningLevel = Math.Clamp(settings.DimmerEveningLevel, 5, 90);
         settings.DimmerEveningStart = Math.Clamp(settings.DimmerEveningStart, 0, 24 * 60 - 1);
         settings.DimmerEveningEnd = Math.Clamp(settings.DimmerEveningEnd, 0, 24 * 60 - 1);
+        settings.DimmerEveningMinutes = Math.Clamp(settings.DimmerEveningMinutes, 0, 240);
+        settings.DimmerAwayMinutes = Math.Clamp(settings.DimmerAwayMinutes, 0, 60);
         settings.WindowsThemeWifiRules ??= [];
         settings.CardOrder ??= [];
         settings.EfficiencyModeAppsOnBattery ??= [];
@@ -132,6 +134,10 @@ public sealed class SettingsService
         settings.DimmerLevelOnBattery = own.DimmerLevelOnBattery;
         settings.DimmerLevelOnCharger = own.DimmerLevelOnCharger;
         settings.DimmerPluggedIn = own.DimmerPluggedIn;
+        settings.DimmerColors = own.DimmerColors;
+        settings.DimmerColorsBeforeEvening = own.DimmerColorsBeforeEvening;
+        settings.DimmerFadeLevel = own.DimmerFadeLevel;
+        settings.IsDimmerAway = own.IsDimmerAway;
         settings.LastNightReport = own.LastNightReport;
         settings.DriveProblem = own.DriveProblem;
         settings.FullDrives = own.FullDrives;

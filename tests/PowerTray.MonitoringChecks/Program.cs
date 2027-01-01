@@ -133,7 +133,7 @@ internal static class Program
 
             Check("saving from Settings keeps every setting", SettingsSurviveSave());
             Check("Settings saves what was changed in it, and only that", OnlyChangesAreSaved());
-            foreach ((string name, bool passed) in SaveBatteryChecks())
+            foreach ((string name, bool passed) in SaveBatteryChecks().Concat(DimmerByItselfChecks()))
             {
                 Check(name, passed);
             }
@@ -307,6 +307,115 @@ internal static class Program
         return keepsOthers && notSaved.Count == 0;
     }
 
+    // The evening and the dark when nobody is there, with a clock, a screen and a user that exist only here.
+    private static IEnumerable<(string, bool)> DimmerByItselfChecks()
+    {
+        var service = new SettingsService(Path.Combine(LogService.AppDataRoot, "dimmer", "settings.json"));
+        AppSettings settings = service.Current;
+        (settings.EnableScreenDimmer, settings.EnableDimmerSchedule, settings.DimmerEveningColors, settings.DimmerEveningLevel) = (true, true, DimmerColors.Warm, 50);
+        double? brightness = 80;
+        bool pluggedIn = false;
+        TimeSpan idle = TimeSpan.FromSeconds(1);
+        float[] picture = ScreenColorEffect.None;
+        var clock = new DateTime(2027, 1, 1, 19, 59, 0);
+        var dimmer = new ScreenDimmerService(service, () => brightness, percent =>
+        {
+            brightness = percent;
+            return true;
+        }, () => pluggedIn, shown =>
+        {
+            picture = shown;
+            return true;
+        }, () => idle);
+        SetField(dimmer, "_now", () => clock);
+        dimmer.ApplySettings();
+        yield return ("dimmer: starts at the brightness of the screen", Wait(() => dimmer.LowersScreen && dimmer.DimLevel == 10));
+        clock = clock.AddMinutes(1);
+        Tick("FollowSchedule");
+        bool startsSlowly = Math.Abs(dimmer.DimLevel - 10) < 0.1;
+        for (int i = 0; i < 15; i++)
+        {
+            clock = clock.AddMinutes(1);
+            Tick("FollowSchedule");
+        }
+
+        yield return ("evening: half dark and half warm after half of the time", startsSlowly && Math.Abs(dimmer.DimLevel - 30) < 0.1 && Wait(() => brightness == 40 && Math.Abs(picture[12] - 0.775) < 0.01));
+        dimmer.SetDimLevel(20);
+        clock = clock.AddMinutes(20);
+        Tick("FollowSchedule");
+        yield return ("evening: a level the user chooses meanwhile stays, the colors go on", dimmer.DimLevel == 20 && Wait(() => brightness == 60 && Math.Abs(picture[12] - 0.55) < 0.01));
+        clock = clock.AddHours(11);
+        Tick("FollowSchedule");
+        yield return ("evening: the morning brings back the level and the colors", dimmer.DimLevel == 10 && dimmer.Colors == DimmerColors.Normal && Wait(() => brightness == 80 && picture[12] == 1));
+        clock = clock.Date.AddHours(23);
+        Tick("FollowSchedule");
+        yield return ("evening: a PC started later is dark at once", dimmer.DimLevel == 50 && dimmer.Colors == DimmerColors.Warm && Wait(() => brightness == 0));
+        clock = clock.Date.AddDays(1).AddHours(8);
+        Tick("FollowSchedule");
+        Wait(() => brightness == 80);
+
+        SetField(dimmer, "_neededAt", DateTime.UtcNow.AddHours(-1));
+        idle = TimeSpan.FromSeconds(119);
+        Tick("CheckAway");
+        bool waits = !dimmer.IsAway;
+        idle = TimeSpan.FromSeconds(121);
+        Tick("CheckAway");
+        yield return ("away: very dark after the time, and the level stays as it was", waits && dimmer.IsAway && Wait(() => brightness == 0 && Math.Abs(picture[0] - 0.55) < 0.01)
+            && dimmer.DimLevel == 10 && dimmer.BrightnessAfterAway == 80 && new SettingsService(service.SettingsPath).Load().IsDimmerAway);
+        dimmer.AcceptBrightness(60); // "Save battery" lowers it meanwhile.
+        brightness = 60;
+        dimmer.FollowScreen();
+        yield return ("away: a brightness that PowerTray sets meanwhile is for later", Wait(() => dimmer.DimLevel == 20 && brightness == 0));
+        idle = TimeSpan.Zero;
+        Tick("CheckAway");
+        yield return ("away: the first touch brings it back", !dimmer.IsAway && Wait(() => brightness == 60 && picture[0] == 1) && dimmer.BrightnessAfterAway is null);
+        idle = TimeSpan.FromHours(1);
+        Tick("CheckAway");
+        bool waitsAfterFilm = !dimmer.IsAway;
+        SetField(dimmer, "_neededAt", DateTime.UtcNow.AddHours(-1));
+        pluggedIn = true;
+        Tick("CheckAway");
+        yield return ("away: not right after a film and not on the charger", waitsAfterFilm && !dimmer.IsAway);
+        pluggedIn = false;
+        SetField(dimmer, "_neededAt", DateTime.UtcNow.AddHours(-1));
+        Tick("CheckAway");
+        bool isDark = dimmer.IsAway && Wait(() => brightness == 0);
+        dimmer.ComeBack();
+        yield return ("away: a screen that turns on again is bright", isDark && !dimmer.IsAway && Wait(() => brightness == 60));
+        SetField(dimmer, "_neededAt", DateTime.UtcNow.AddHours(-1));
+        Tick("CheckAway");
+        Wait(() => brightness == 0);
+        dimmer.Dispose();
+        yield return ("away: closing PowerTray leaves the screen bright", brightness == 60 && picture[0] == 1 && !new SettingsService(service.SettingsPath).Load().IsDimmerAway);
+
+        // As after a crash in the dark.
+        (settings.IsDimmerAway, brightness) = (true, 0);
+        using var restarted = new ScreenDimmerService(service, () => brightness, percent =>
+        {
+            brightness = percent;
+            return true;
+        }, () => pluggedIn);
+        SetField(restarted, "_now", () => clock);
+        restarted.PausedFor = "this test";
+        restarted.ApplySettings();
+        yield return ("away: so does the next start after a crash", Wait(() => brightness == 60) && restarted.DimLevel == 20 && !settings.IsDimmerAway);
+
+        void Tick(string method) => typeof(ScreenDimmerService).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(dimmer, null);
+
+        // Lets the timers of the dimmer run.
+        static bool Wait(Func<bool> isDone)
+        {
+            var frame = new DispatcherFrame();
+            var end = DateTime.UtcNow.AddSeconds(4);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            timer.Tick += (_, _) => frame.Continue = !isDone() && DateTime.UtcNow < end;
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+            timer.Stop();
+            return isDone();
+        }
+    }
+
     // The whole on and off of "Save battery", with a screen and power plans that exist only here.
     private static IEnumerable<(string, bool)> SaveBatteryChecks()
     {
@@ -374,14 +483,14 @@ internal static class Program
         dimmer.PausedFor = "this test"; // No dark screen for whoever sits here.
         dimmer.SetDimLevel(20);
         plans.PluggedIn = WindowsPowerMode.Balanced;
-        var travel = new WorkMode("Travel", WindowsPowerMode.BestPowerEfficiency, 40, 60, "Slow app.exe, Other app");
+        var travel = new WorkMode("Travel", WindowsPowerMode.BestPowerEfficiency, 40, 60, "Slow app.exe, Other app", Colors: DimmerColors.Grey);
         Run("StartModeAsync", travel, second: false);
         SpinWait.SpinUntil(() => !rates.IsEmpty, 2000);
-        yield return ("mode: on sets both power plans, the dimmer and the refresh rate, and remembers them", viewModel.HasMode && dimmer.DimLevel == 40 && plans is { OnBattery: WindowsPowerMode.BestPowerEfficiency, PluggedIn: WindowsPowerMode.BestPowerEfficiency }
+        yield return ("mode: on sets both power plans, the dimmer and the refresh rate, and remembers them", viewModel.HasMode && dimmer.DimLevel == 40 && dimmer.Colors == DimmerColors.Grey && plans is { OnBattery: WindowsPowerMode.BestPowerEfficiency, PluggedIn: WindowsPowerMode.BestPowerEfficiency }
             && rates.Contains((false, 60)) && new SettingsService(service.SettingsPath).Load().BeforeMode is { Dimmer: 20, BatteryPlan: WindowsPowerMode.BestPerformance, PluggedInPlan: WindowsPowerMode.Balanced });
         yield return ("mode: its apps are named as in the lists", travel.Slowed is ["Slow app", "Other app"]);
         Run("StartModeAsync", new WorkMode("Meeting", WindowsPowerMode.Balanced, 0), second: false);
-        yield return ("mode: another one starts from what was there before the first", viewModel.CurrentMode?.Name == "Meeting" && service.Current.BeforeMode is { Dimmer: 20, BatteryPlan: WindowsPowerMode.BestPerformance });
+        yield return ("mode: another one starts from what was there before the first", viewModel.CurrentMode?.Name == "Meeting" && dimmer.Colors == DimmerColors.Normal && service.Current.BeforeMode is { Dimmer: 20, BatteryPlan: WindowsPowerMode.BestPerformance });
         dimmer.SetDimLevel(70);
         Run("StopModeAsync");
         yield return ("mode: off puts the plans back, and keeps the level the user chose meanwhile", !viewModel.HasMode && dimmer.DimLevel == 70 && plans is { OnBattery: WindowsPowerMode.BestPerformance, PluggedIn: WindowsPowerMode.Balanced });

@@ -99,6 +99,11 @@ public sealed class AppSettings
     public bool DimmerLowersScreenFirst { get; set; } = true;
     // The levels below are saved in that scale. False without a built-in screen: then all of it makes the picture darker.
     public bool IsDimmerScreenFirst { get; set; }
+    public DimmerColors DimmerColors { get; set; }
+    // On battery, after so long without mouse and keyboard. 0 = never.
+    public int DimmerAwayMinutes { get; set; } = 2;
+    // Set while it is that dark: after a crash the brightness has to come back.
+    public bool IsDimmerAway { get; set; }
     // The last level before the mark, for the way back from the dark.
     public double DimmerLightLevel { get; set; } = 20;
     public bool EnableDimmerSchedule { get; set; }
@@ -106,6 +111,12 @@ public sealed class AppSettings
     public int DimmerEveningStart { get; set; } = 20 * 60;
     public int DimmerEveningEnd { get; set; } = 7 * 60;
     public int DimmerEveningLevel { get; set; } = 45;
+    public DimmerColors DimmerEveningColors { get; set; }
+    // How long the evening takes to get dark. 0 = at once.
+    public int DimmerEveningMinutes { get; set; } = 30;
+    // Where the evening has got to on its way. Null when it is there, or when the user chose another level meanwhile.
+    public double? DimmerFadeLevel { get; set; }
+    public DimmerColors? DimmerColorsBeforeEvening { get; set; }
     // Set while the schedule dims: what comes back in the morning.
     public double? DimmerLevelBeforeEvening { get; set; }
     // Another level on battery than with the charger. The last one of each comes back when the charger is plugged in or out.

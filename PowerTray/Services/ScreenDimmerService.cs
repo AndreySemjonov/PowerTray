@@ -19,6 +19,8 @@ public sealed class ScreenDimmerService : IDisposable
     private const double OverlayPerLevel = MaximumDimLevel / (MaximumDimLevel - ScreenPart);
     private const double DarkLevel = 70;
     private const int BrightnessTolerance = 2;
+    private const int SmallestStep = 8;
+    private const double GlideShare = 0.25; // Of what is left, 66 times a second: about a third of a second in all.
     private static readonly TimeSpan BrightnessSettles = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan PowerChangeLasts = TimeSpan.FromSeconds(5);
     // Long enough to be chosen, not only passed while dragging.
@@ -53,7 +55,8 @@ public sealed class ScreenDimmerService : IDisposable
     private readonly SettingsService _settingsService;
     private readonly List<DimmerOverlayWindow> _overlays = [];
     private readonly DispatcherTimer _topmostTimer;
-    private static readonly TimeSpan OverlayCheck = TimeSpan.FromMilliseconds(400), EffectCheck = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan OverlayCheck = TimeSpan.FromMilliseconds(400), EffectCheck = TimeSpan.FromSeconds(2), AwayCheck = TimeSpan.FromSeconds(5), BackCheck = TimeSpan.FromMilliseconds(200);
+    private DimmerColors _eveningColors;
     private HwndSource? _rawInputSource;
     private bool _rawInputRegistered;
     private readonly DispatcherTimer _scheduleTimer;
@@ -62,7 +65,16 @@ public sealed class ScreenDimmerService : IDisposable
     private readonly Func<double?>? _readBrightness;
     private readonly Func<int, bool>? _setBrightness;
     private readonly Func<bool> _readPluggedIn;
-    private readonly Func<double, bool>? _dimPicture;
+    private readonly Func<float[], bool>? _showPicture;
+    private readonly Func<TimeSpan>? _readIdle;
+    private readonly DispatcherTimer _glideTimer = new() { Interval = TimeSpan.FromMilliseconds(15) };
+    private readonly DispatcherTimer _awayTimer = new() { Interval = AwayCheck };
+    // A field, so that the checks can choose the time.
+    private Func<DateTime> _now = () => DateTime.Now;
+    private float[] _shown = ScreenColorEffect.None, _wanted = ScreenColorEffect.None;
+    private double _wantedOverlay;
+    private bool _isRefused, _isAway, _colorsFade;
+    private DateTime _fadedAt = DateTime.Now, _neededAt;
     private int _eveningLevel;
     private int _wantedBrightness;
     private bool _isWriting, _hasNoScreen, _hasFollowed;
@@ -72,15 +84,18 @@ public sealed class ScreenDimmerService : IDisposable
     private bool _disposed;
 
     // Without the two functions for the brightness the dimmer leaves the screen itself alone and only makes the picture darker.
-    // dimPicture does that for a percentage; without it, or when it says no, a black window over everything does. That one cannot reach the mouse pointer and Alt+Tab.
-    public ScreenDimmerService(SettingsService settingsService, Func<double?>? readBrightness = null, Func<int, bool>? setBrightness = null, Func<bool>? readPluggedIn = null, Func<double, bool>? dimPicture = null)
+    // showPicture does that with a color matrix; without it, or when it says no, a black window over everything does. That one cannot reach the mouse pointer and Alt+Tab, and has no colors.
+    // readIdle tells how long nobody used the PC, zero while a program needs the screen. Without it the screen never gets dark for that.
+    public ScreenDimmerService(SettingsService settingsService, Func<double?>? readBrightness = null, Func<int, bool>? setBrightness = null, Func<bool>? readPluggedIn = null, Func<float[], bool>? showPicture = null, Func<TimeSpan>? readIdle = null)
     {
         _settingsService = settingsService;
         (_readBrightness, _setBrightness) = (readBrightness, setBrightness);
         _readPluggedIn = readPluggedIn ?? (() => WinForms.SystemInformation.PowerStatus.PowerLineStatus == WinForms.PowerLineStatus.Online);
         _saveTimer.Tick += (_, _) => SaveNow();
         _followTimer.Tick += (_, _) => FollowNow();
-        _dimPicture = dimPicture;
+        (_showPicture, _readIdle) = (showPicture, readIdle);
+        _glideTimer.Tick += (_, _) => Glide();
+        _awayTimer.Tick += (_, _) => CheckAway();
         _topmostTimer = new DispatcherTimer();
         _topmostTimer.Tick += TopmostTimer_Tick;
         _scheduleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
@@ -95,11 +110,21 @@ public sealed class ScreenDimmerService : IDisposable
     public double DimLevel => Math.Clamp(_settingsService.Current.ScreenDimmerLevel, 0, MaximumDimLevel);
     // The first part of the scale is the brightness of the screen.
     public bool LowersScreen => _settingsService.Current.IsDimmerScreenFirst;
-    public double OverlayLevel => LowersScreen ? Math.Max(0, DimLevel - ScreenPart) * OverlayPerLevel : DimLevel;
+    public double OverlayLevel => DarkerPicture(DimLevel);
+    public DimmerColors Colors => _settingsService.Current.DimmerColors;
+    // Nobody is there: darker than the level says, until somebody comes back.
+    public bool IsAway => _isAway;
+    // What the screen has again when somebody comes back.
+    public double? BrightnessAfterAway => _isAway && LowersScreen ? BrightnessFor(DimLevel) : null;
+    private double ShownLevel => _isAway ? Math.Max(DimLevel, DarkLevel) : DimLevel;
+    private double DarkerPicture(double level) => LowersScreen ? Math.Max(0, level - ScreenPart) * OverlayPerLevel : level;
     public bool IsDimming => IsFeatureEnabled && OverlayLevel > 0.1;
     public string StatusText => !IsFeatureEnabled ? "Screen dimmer is disabled in Settings."
-        : IsDimming && PausedFor is { } app ? $"Off while {app} is in front."
-        : $"{(IsDimming ? $"{(LowersScreen ? "Screen at its lowest, and the picture darker by" : "Screen dimmed by")} {OverlayLevel:N0}%." : LowersScreen ? $"Screen brightness {BrightnessFor(DimLevel)}%." : "Screen dimmer is ready.")}{(_settingsService.Current.EnableDimmerSchedule ? $" By itself from {TimeText(_settingsService.Current.DimmerEveningStart)} to {TimeText(_settingsService.Current.DimmerEveningEnd)}." : "")}";
+        : (IsDimming || Colors != DimmerColors.Normal) && PausedFor is { } app ? $"Off while {app} is in front."
+        : $"{(IsDimming ? $"{(LowersScreen ? "Screen at its lowest, and the picture darker by" : "Screen dimmed by")} {OverlayLevel:N0}%." : LowersScreen ? $"Screen brightness {BrightnessFor(DimLevel)}%." : "Screen dimmer is ready.")}{ColorText}{(_settingsService.Current.EnableDimmerSchedule ? $" By itself from {TimeText(_settingsService.Current.DimmerEveningStart)} to {TimeText(_settingsService.Current.DimmerEveningEnd)}." : "")}";
+
+    private string ColorText => Colors == DimmerColors.Normal ? string.Empty
+        : _isRefused ? " No other colors now: the Magnifier, a color filter or another program uses them." : Colors == DimmerColors.Warm ? " Warm colors." : " Grey picture.";
 
     // The app in front that is not to be dimmed. The level stays as it is meanwhile.
     public string? PausedFor
@@ -121,13 +146,14 @@ public sealed class ScreenDimmerService : IDisposable
     // Over midnight as well.
     public static bool IsEvening(int minuteOfDay, int start, int end) => start <= end ? minuteOfDay >= start && minuteOfDay < end : minuteOfDay >= start || minuteOfDay < end;
 
-    // Changes the level only in the evening and in the morning, so what the user sets in between stays.
+    // Changes the level and the colors only in the evening and in the morning, so what the user sets in between stays.
     private void FollowSchedule()
     {
         AppSettings settings = _settingsService.Current;
-        bool isEvening = IsFeatureEnabled && settings.EnableDimmerSchedule && IsEvening((int)DateTime.Now.TimeOfDay.TotalMinutes, settings.DimmerEveningStart, settings.DimmerEveningEnd);
+        bool isEvening = IsFeatureEnabled && settings.EnableDimmerSchedule && IsEvening((int)_now().TimeOfDay.TotalMinutes, settings.DimmerEveningStart, settings.DimmerEveningEnd);
         bool isOtherLevel = isEvening && _eveningLevel > 0 && _eveningLevel != settings.DimmerEveningLevel;
-        _eveningLevel = isEvening ? settings.DimmerEveningLevel : 0;
+        bool isOtherColor = isEvening && _eveningLevel > 0 && _eveningColors != settings.DimmerEveningColors;
+        (_eveningLevel, _eveningColors) = (isEvening ? settings.DimmerEveningLevel : 0, settings.DimmerEveningColors);
         if (isEvening == (settings.DimmerLevelBeforeEvening is not null))
         {
             if (isOtherLevel)
@@ -135,14 +161,130 @@ public sealed class ScreenDimmerService : IDisposable
                 SetDimLevel(settings.DimmerEveningLevel);
             }
 
+            if (isOtherColor)
+            {
+                SetColors(settings.DimmerEveningColors);
+            }
+
+            if (isEvening)
+            {
+                GetDarker();
+            }
+
             return;
         }
 
-        double level = isEvening ? Math.Max(DimLevel, settings.DimmerEveningLevel) : settings.DimmerLevelBeforeEvening!.Value;
-        settings.DimmerLevelBeforeEvening = isEvening ? DimLevel : null;
-        settings.ScreenDimmerLevel = level;
+        if (isEvening)
+        {
+            (settings.DimmerLevelBeforeEvening, settings.DimmerColorsBeforeEvening, settings.DimmerFadeLevel) = (DimLevel, Colors, DimLevel);
+            if (settings.DimmerEveningColors != DimmerColors.Normal)
+            {
+                (settings.DimmerColors, _colorsFade) = (settings.DimmerEveningColors, true);
+            }
+
+            _fadedAt = _now();
+            GetDarker();
+        }
+        else
+        {
+            settings.ScreenDimmerLevel = settings.DimmerLevelBeforeEvening!.Value;
+            settings.DimmerColors = settings.DimmerColorsBeforeEvening ?? Colors;
+            (settings.DimmerLevelBeforeEvening, settings.DimmerColorsBeforeEvening, settings.DimmerFadeLevel) = (null, null, null);
+        }
+
         WriteBrightness();
         SaveAndApply();
+    }
+
+    // One step on the way to the level of the evening, by the time that is left.
+    private void GetDarker()
+    {
+        AppSettings settings = _settingsService.Current;
+        double since = SinceEvening, left = settings.DimmerEveningMinutes - since, passed = Math.Max(0, (_now() - _fadedAt).TotalMinutes);
+        _fadedAt = _now();
+        bool hadColors = _colorsFade;
+        _colorsFade &= left > 0;
+        if (settings.DimmerFadeLevel is { } reached && Math.Abs(reached - DimLevel) < 0.5)
+        {
+            double target = Math.Max(DimLevel, settings.DimmerEveningLevel);
+            settings.ScreenDimmerLevel = left <= 0 ? target : DimLevel + (target - DimLevel) * passed / (passed + left);
+            settings.DimmerFadeLevel = left <= 0 ? null : DimLevel;
+            WriteBrightness();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        }
+        else
+        {
+            settings.DimmerFadeLevel = null; // The user has chosen.
+            if (!hadColors)
+            {
+                return;
+            }
+        }
+
+        UpdateDimming();
+    }
+
+    private double SinceEvening => (_now().TimeOfDay.TotalMinutes - _settingsService.Current.DimmerEveningStart + 24 * 60) % (24 * 60);
+
+    public void SetColors(DimmerColors colors)
+    {
+        if (!IsFeatureEnabled || colors == Colors)
+        {
+            return;
+        }
+
+        _settingsService.Current.DimmerColors = colors;
+        _colorsFade = false;
+        UpdateDimming();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    // The screen was off and is on again, also after sleep: whoever is there now has the whole time again.
+    public void ComeBack()
+    {
+        _neededAt = DateTime.UtcNow;
+        CheckAway();
+    }
+
+    // Dark on battery when nobody is there.
+    private void CheckAway()
+    {
+        if (_disposed || _readIdle is not { } readIdle)
+        {
+            return;
+        }
+
+        TimeSpan idle = readIdle(), wait = TimeSpan.FromMinutes(_settingsService.Current.DimmerAwayMinutes);
+        bool isOff = LowersScreen && _readBrightness?.Invoke() is null, mayBe = IsFeatureEnabled && wait > TimeSpan.Zero && !_readPluggedIn();
+        if (idle == TimeSpan.Zero || isOff || !mayBe)
+        {
+            _neededAt = DateTime.UtcNow; // After a film or a screen that was off the time starts again.
+        }
+
+        if (!isOff) // Its brightness cannot be set now.
+        {
+            SetAway(mayBe && idle >= wait && DateTime.UtcNow - _neededAt >= wait);
+        }
+
+        _awayTimer.Interval = _isAway && !isOff ? BackCheck : AwayCheck;
+    }
+
+    private void SetAway(bool isAway)
+    {
+        if (_isAway == isAway)
+        {
+            return;
+        }
+
+        _isAway = isAway;
+        _settingsService.Current.IsDimmerAway = isAway;
+        SaveNow();
+        WriteBrightness();
+        UpdateDimming();
     }
 
     public static int BrightnessFor(double level) => (int)Math.Round(100 - Math.Clamp(level, 0, ScreenPart) * 100 / ScreenPart);
@@ -211,7 +353,14 @@ public sealed class ScreenDimmerService : IDisposable
             return;
         }
 
-        if (Math.Abs(brightness - BrightnessFor(DimLevel)) <= BrightnessTolerance)
+        if (isStart && _settingsService.Current.IsDimmerAway && !_isAway)
+        {
+            _settingsService.Current.IsDimmerAway = false; // PowerTray was ended while nobody was there.
+            WriteBrightness();
+            return;
+        }
+
+        if (Math.Abs(brightness - BrightnessFor(ShownLevel)) <= BrightnessTolerance)
         {
             _acceptedBrightness = -1;
             return;
@@ -225,9 +374,19 @@ public sealed class ScreenDimmerService : IDisposable
             return;
         }
 
+        if (_isAway && !isAccepted)
+        {
+            return;
+        }
+
         _acceptedBrightness = -1;
         _settingsService.Current.ScreenDimmerLevel = (100 - brightness) * ScreenPart / 100;
         _levelSince = DateTime.UtcNow;
+        if (_isAway)
+        {
+            WriteBrightness();
+        }
+
         UpdateDimming();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -243,7 +402,7 @@ public sealed class ScreenDimmerService : IDisposable
         }
     }
 
-    // Only the last level counts while the slider moves: Windows needs a moment for each one.
+    // In steps that get smaller, so that the eye does not see a jump. Only the last level counts while the slider moves: Windows needs a moment for each one.
     private async void WriteBrightness()
     {
         if (_setBrightness is not { } set || !IsFeatureEnabled || !LowersScreen)
@@ -251,8 +410,9 @@ public sealed class ScreenDimmerService : IDisposable
             return;
         }
 
-        _wantedBrightness = BrightnessFor(DimLevel);
-        if (_isWriting || !_followTimer.IsEnabled && _readBrightness?.Invoke() == _wantedBrightness)
+        _wantedBrightness = BrightnessFor(ShownLevel);
+        int? now = (int?)_readBrightness?.Invoke();
+        if (_isWriting || !_followTimer.IsEnabled && now == _wantedBrightness)
         {
             return;
         }
@@ -262,10 +422,11 @@ public sealed class ScreenDimmerService : IDisposable
         bool isSet;
         do
         {
-            written = _wantedBrightness;
+            int way = _wantedBrightness - (now ?? _wantedBrightness), step = Math.Max(SmallestStep, Math.Abs(way) / 3);
+            now = written = _wantedBrightness - way + Math.Clamp(way, -step, step);
             isSet = await Task.Run(() => set(written));
         }
-        while (written != _wantedBrightness);
+        while (isSet && written != _wantedBrightness && !_disposed);
         _isWriting = false;
         _hasNoScreen = !isSet; // The lid is closed: the other screens have only the overlay.
         if (!_disposed)
@@ -336,6 +497,12 @@ public sealed class ScreenDimmerService : IDisposable
         _settingsService.Current.ScreenDimmerLevel = Math.Clamp(_settingsService.Current.ScreenDimmerLevel, 0, MaximumDimLevel);
         FollowSchedule();
         _scheduleTimer.IsEnabled = IsFeatureEnabled && _settingsService.Current.EnableDimmerSchedule;
+        _awayTimer.IsEnabled = _readIdle is not null && IsFeatureEnabled && _settingsService.Current.DimmerAwayMinutes > 0;
+        if (!_awayTimer.IsEnabled)
+        {
+            SetAway(false);
+        }
+
         UpdateDimming();
         UpdateKeyboardHook();
         if (_readBrightness?.Invoke() is not null) // Asking for it also starts the reports of Windows.
@@ -421,6 +588,15 @@ public sealed class ScreenDimmerService : IDisposable
         _topmostTimer.Stop();
         _scheduleTimer.Stop();
         _followTimer.Stop();
+        _glideTimer.Stop();
+        _awayTimer.Stop();
+        if (BrightnessAfterAway is { } brightness)
+        {
+            _setBrightness?.Invoke((int)brightness);
+            _settingsService.Current.IsDimmerAway = false;
+            _saveTimer.Start();
+        }
+
         if (_saveTimer.IsEnabled)
         {
             SaveNow();
@@ -428,7 +604,7 @@ public sealed class ScreenDimmerService : IDisposable
 
         DisposeRawInputSource();
         CloseOverlays();
-        _dimPicture?.Invoke(0);
+        _showPicture?.Invoke(ScreenColorEffect.None);
     }
 
     private void SaveNow()
@@ -453,22 +629,47 @@ public sealed class ScreenDimmerService : IDisposable
             return;
         }
 
-        if (!IsDimming || PausedFor is not null)
+        bool isPaused = !IsFeatureEnabled || PausedFor is not null && !_isAway;
+        _wantedOverlay = isPaused ? 0 : DarkerPicture(ShownLevel);
+        _wanted = isPaused ? ScreenColorEffect.None
+            : ScreenColorEffect.Picture(1 - _wantedOverlay / 100, Colors, _colorsFade ? Math.Clamp(SinceEvening / Math.Max(1, _settingsService.Current.DimmerEveningMinutes), 0, 1) : 1);
+        Glide();
+    }
+
+    // One step to the picture that is wanted. The overlay is only the way out, and jumps.
+    private void Glide()
+    {
+        float[] next = ScreenColorEffect.Mix(_shown, _wanted, GlideShare);
+        bool isThere = _isRefused || next.Zip(_wanted, (a, b) => Math.Abs(a - b)).Max() < 0.004;
+        _shown = isThere ? _wanted : next;
+        _glideTimer.IsEnabled = !isThere && _showPicture is not null;
+        bool wasRefused = _isRefused;
+        _isRefused = _showPicture is not { } show || !show(_shown);
+        if (_isRefused)
+        {
+            _glideTimer.Stop();
+        }
+
+        if (_isRefused != wasRefused && Colors != DimmerColors.Normal)
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty); // The text says why there are no colors.
+        }
+
+        if (_isRefused && _wantedOverlay > 0.1)
+        {
+            UpdateOverlay(_wantedOverlay);
+            return;
+        }
+
+        CloseOverlays();
+        if (ScreenColorEffect.IsSame(_wanted, ScreenColorEffect.None))
         {
             _topmostTimer.Stop();
-            CloseOverlays();
-            _dimPicture?.Invoke(0);
-            return;
         }
-
-        if (_dimPicture?.Invoke(OverlayLevel) == true)
+        else
         {
-            CloseOverlays();
             StartTimer(EffectCheck);
-            return;
         }
-
-        UpdateOverlay(OverlayLevel);
     }
 
     private void UpdateOverlay(double overlayLevel)
@@ -524,13 +725,7 @@ public sealed class ScreenDimmerService : IDisposable
 
     private void TopmostTimer_Tick(object? sender, EventArgs e)
     {
-        if (!IsDimming)
-        {
-            _topmostTimer.Stop();
-            return;
-        }
-
-        if (_dimPicture is null)
+        if (_showPicture is null)
         {
             ReassertOverlayTopmost();
             return;

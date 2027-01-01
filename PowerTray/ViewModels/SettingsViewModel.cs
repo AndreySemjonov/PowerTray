@@ -78,6 +78,9 @@ public sealed class SettingsViewModel : ObservableObject
     private int _dimmerEveningStart;
     private int _dimmerEveningEnd;
     private int _dimmerEveningLevel;
+    private int _dimmerEveningMinutes;
+    private DimmerColors _dimmerEveningColors;
+    private int _dimmerAwayMinutes;
     private int _drainAlertWatts;
     private int _appDrainAlertPercent;
     private int _forgottenAppMinutes;
@@ -179,6 +182,9 @@ public sealed class SettingsViewModel : ObservableObject
         _dimmerEveningStart = settings.DimmerEveningStart;
         _dimmerEveningEnd = settings.DimmerEveningEnd;
         _dimmerEveningLevel = settings.DimmerEveningLevel;
+        _dimmerEveningMinutes = settings.DimmerEveningMinutes;
+        _dimmerEveningColors = settings.DimmerEveningColors;
+        _dimmerAwayMinutes = settings.DimmerAwayMinutes;
         _drainAlertWatts = settings.DrainAlertWatts;
         _appDrainAlertPercent = settings.AppDrainAlertPercent;
         _forgottenAppMinutes = settings.ForgottenAppMinutes;
@@ -250,8 +256,17 @@ public sealed class SettingsViewModel : ObservableObject
         ImportCommand = new RelayCommand(Import);
         TimesOfDay = Enumerable.Range(0, 48).Select(half => half * 30).Append(_dimmerEveningStart).Append(_dimmerEveningEnd).Distinct().Order()
             .Select(minute => new TimeOption(minute, ScreenDimmerService.TimeText(minute))).ToArray();
+        EveningMinutes = Minutes([0, 15, 30, 60], _dimmerEveningMinutes, "At once");
+        AwayMinutes = Minutes([0, 1, 2, 3, 5, 10], _dimmerAwayMinutes, "Never");
         _asShown = AsText(CollectSettings(settings.EncryptedBiosSetupPassword));
+
+        static IReadOnlyList<TimeOption> Minutes(int[] values, int now, string zero) =>
+            values.Append(now).Distinct().Order().Select(value => new TimeOption(value, value == 0 ? zero : value == 1 ? "1 minute" : $"{value} minutes")).ToArray();
     }
+
+    public IReadOnlyList<TimeOption> EveningMinutes { get; }
+    public IReadOnlyList<TimeOption> AwayMinutes { get; }
+    public IReadOnlyList<ModeRow.Choice<DimmerColors>> EveningColors { get; } = Enum.GetValues<DimmerColors>().Select(colors => new ModeRow.Choice<DimmerColors>(colors, ModeRow.NameOf(colors))).ToArray();
 
     public event EventHandler? Saved;
 
@@ -672,6 +687,24 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => _dimmerEveningLevel;
         set => SetProperty(ref _dimmerEveningLevel, value);
+    }
+
+    public int DimmerEveningMinutes
+    {
+        get => _dimmerEveningMinutes;
+        set => SetProperty(ref _dimmerEveningMinutes, value);
+    }
+
+    public DimmerColors DimmerEveningColors
+    {
+        get => _dimmerEveningColors;
+        set => SetProperty(ref _dimmerEveningColors, value);
+    }
+
+    public int DimmerAwayMinutes
+    {
+        get => _dimmerAwayMinutes;
+        set => SetProperty(ref _dimmerAwayMinutes, value);
     }
 
     public int DimmerEveningEnd
@@ -1160,6 +1193,9 @@ public sealed class SettingsViewModel : ObservableObject
             DimmerEveningStart = DimmerEveningStart,
             DimmerEveningEnd = DimmerEveningEnd,
             DimmerEveningLevel = DimmerEveningLevel,
+            DimmerEveningMinutes = DimmerEveningMinutes,
+            DimmerEveningColors = DimmerEveningColors,
+            DimmerAwayMinutes = DimmerAwayMinutes,
             DrainAlertWatts = DrainAlertWatts,
             AppDrainAlertPercent = AppDrainAlertPercent,
             ForgottenAppMinutes = ForgottenAppMinutes,

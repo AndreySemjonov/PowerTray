@@ -1,21 +1,22 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
+using PowerTray.Models;
 
 namespace PowerTray.Services;
 
-// Makes everything on all screens darker, the mouse pointer, Alt+Tab and Start too. Windows made it for its Magnifier.
+// Makes everything on all screens darker, warmer or grey, the mouse pointer, Alt+Tab and Start too. Windows made it for its Magnifier.
 // There is one effect for the whole PC, and Windows takes it away by itself when this process ends, also after a crash.
 public static class ScreenColorEffect
 {
-    private static readonly float[] None = Matrix(1);
+    public static readonly float[] None = Picture(1);
     private static float[]? _own;
 
-    // Percent darker, 0 to end it. False: Windows refuses, or another program or a color filter uses it and keeps it.
-    public static bool Dim(double percent)
+    // None ends it. False: Windows refuses, or another program or a color filter uses it and keeps it.
+    public static bool Show(float[] effect)
     {
         try
         {
-            return percent > 0 ? Set(Matrix((float)(1 - percent / 100))) : End();
+            return IsSame(effect, None) ? End() : Set(effect);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
@@ -74,15 +75,27 @@ public static class ScreenColorEffect
 
     public static bool IsSame(float[] one, float[] other) => one.Zip(other, (a, b) => Math.Abs(a - b)).All(difference => difference < 0.001f);
 
-    // Red, green and blue times this; transparency and the fixed part stay.
-    public static float[] Matrix(float brightness) =>
-    [
-        brightness, 0, 0, 0, 0,
-        0, brightness, 0, 0, 0,
-        0, 0, brightness, 0, 0,
-        0, 0, 0, 1, 0,
-        0, 0, 0, 0, 1
-    ];
+    public static float[] Mix(float[] one, float[] other, double share) => one.Zip(other, (a, b) => (float)(a + (b - a) * share)).ToArray();
+
+    // Each line says how much red, green and blue one of the three gives; transparency and the fixed part stay.
+    public static float[] Picture(double brightness, DimmerColors colors = DimmerColors.Normal, double share = 1)
+    {
+        (float R, float G, float B) = colors == DimmerColors.Warm ? (1f, 0.8f, 0.55f) : (1f, 1f, 1f);
+        float[] wanted = colors == DimmerColors.Grey
+            ? [0.3f, 0.3f, 0.3f, 0, 0, 0.59f, 0.59f, 0.59f, 0, 0, 0.11f, 0.11f, 0.11f, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]
+            : [R, 0, 0, 0, 0, 0, G, 0, 0, 0, 0, 0, B, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+        if (share < 1)
+        {
+            wanted = Mix(Picture(1), wanted, share);
+        }
+
+        for (int i = 0; i < 15; i++)
+        {
+            wanted[i] *= (float)brightness;
+        }
+
+        return wanted;
+    }
 
     [DllImport("magnification.dll")]
     private static extern bool MagInitialize();

@@ -22,7 +22,7 @@ public sealed partial class MainViewModel
     public string ModeButtonText => CurrentMode?.Name ?? "Modes";
     public string ModeButtonToolTip => CurrentMode is { } mode
         ? $"{mode.Name} is on: {TextOf(mode)}.{Environment.NewLine}Click to end it, which puts everything back, or to choose another one."
-        : "Power plan, dimmer, refresh rate and slowed apps with one click.";
+        : "Power plan, dimmer, colors, refresh rate and slowed apps with one click.";
 
     public ICommand ToggleModeCommand => _toggleModeCommand ??= new RelayCommand(async parameter =>
     {
@@ -37,7 +37,7 @@ public sealed partial class MainViewModel
     {
         string name = Enumerable.Range(1, 100).Select(number => $"My mode {number}").First(free => Modes.All(mode => mode.Name != free));
         _settingsService.Current.Modes.Add(new WorkMode(name, CurrentWindowsPowerMode, _screenDimmerService.IsFeatureEnabled ? (int)_screenDimmerService.DimLevel : null,
-            ScreenRefreshRate.Current is { } rate && ScreenRefreshRate.LowerRates().Contains(rate) ? rate : 0, string.Join(", ", _slowedByHand.Order())));
+            ScreenRefreshRate.Current is { } rate && ScreenRefreshRate.LowerRates().Contains(rate) ? rate : 0, string.Join(", ", _slowedByHand.Order()), Colors: _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.Colors : null));
         _settingsService.Save(_settingsService.Current);
         NotifyModeChanged();
         OpenSettingsRequested?.Invoke(this, "Modes");
@@ -51,6 +51,7 @@ public sealed partial class MainViewModel
         {
             mode.Plan is { } plan ? WindowsPowerModeService.ToDisplayName(plan) : null,
             mode.Dimmer is { } level ? $"dimmer {level}%" : null,
+            mode.Colors is { } colors ? ModeRow.NameOf(colors).ToLowerInvariant() : null,
             mode.RefreshRate > 0 ? $"{mode.RefreshRate} Hz" : null,
             mode.Slowed.Count > 0 ? $"slows {string.Join(", ", mode.Slowed)}" : null
         }.Where(part => part is not null));
@@ -68,7 +69,8 @@ public sealed partial class MainViewModel
             _fastInMode.Clear();
             // Saved before anything changes, so it can be put back after a restart too.
             SaveBeforeMode(new BeforeMode(mode, mode.Plan is null ? null : ReadWindowsPowerMode(true), mode.Plan is null ? null : ReadWindowsPowerMode(false),
-                mode.Dimmer is not null && _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.DimLevel : null, byWifi));
+                mode.Dimmer is not null && _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.DimLevel : null, byWifi,
+                mode.Colors is not null && _screenDimmerService.IsFeatureEnabled ? _screenDimmerService.Colors : null));
             if (mode.Plan is { } plan)
             {
                 await SetPlanAsync(!Battery.IsPluggedIn, plan); // The charger can change while the mode is on.
@@ -78,6 +80,11 @@ public sealed partial class MainViewModel
             if (mode.Dimmer is { } level && _screenDimmerService.IsFeatureEnabled)
             {
                 _screenDimmerService.SetDimLevel(level);
+            }
+
+            if (mode.Colors is { } colors)
+            {
+                _screenDimmerService.SetColors(colors);
             }
 
             UpdateRefreshRate(Battery.IsPluggedIn, force: true);
@@ -129,6 +136,11 @@ public sealed partial class MainViewModel
             if (before.Dimmer is { } level && Math.Abs(_screenDimmerService.DimLevel - before.Mode.Dimmer.GetValueOrDefault()) < 1)
             {
                 _screenDimmerService.SetDimLevel(level);
+            }
+
+            if (before.Colors is { } colors && _screenDimmerService.Colors == before.Mode.Colors)
+            {
+                _screenDimmerService.SetColors(colors);
             }
 
             if (before.Mode.RefreshRate > 0)

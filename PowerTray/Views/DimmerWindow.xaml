@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PowerTray Dimmer"
         Width="420"
-        Height="390"
+        Height="420"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         WindowStyle="None"
@@ -64,6 +64,7 @@
                                FontSize="18"
                                FontWeight="SemiBold" />
                     <TextBlock Text="{Binding StatusText}"
+                               TextWrapping="Wrap"
                                Foreground="{DynamicResource MutedTextBrush}"
                                FontSize="11"
                                Margin="0,1,0,0" />
@@ -72,6 +73,7 @@
                 <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="12">
                     <Grid>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -129,11 +131,15 @@
                             <Button Content="Dark" Command="{Binding SetPresetCommand}" CommandParameter="Dark" />
                         </UniformGrid>
 
-                        <CheckBox Grid.Row="3"
+                        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,16,0,0" IsEnabled="{Binding IsFeatureEnabled}">
+                            <CheckBox Content="Warm colors" IsChecked="{Binding IsWarm}" ToolTip="Less blue, for the evening." Margin="0,0,20,0" />
+                            <CheckBox Content="Grey picture" IsChecked="{Binding IsGrey}" ToolTip="No colors at all, for reading." Margin="0" />
+                        </StackPanel>
+                        <CheckBox Grid.Row="4"
                                   Content="Extend brightness keys below hardware minimum"
                                   IsChecked="{Binding ExtendBrightnessKeys}"
-                                  Margin="0,16,0,0" />
-                        <CheckBox Grid.Row="4"
+                                  Margin="0,8,0,0" />
+                        <CheckBox Grid.Row="5"
                                   Content="Own level for battery and charger"
                                   IsChecked="{Binding HasLevelPerPower}"
                                   IsEnabled="{Binding IsFeatureEnabled}"

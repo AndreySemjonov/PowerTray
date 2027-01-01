@@ -1,3 +1,4 @@
+using PowerTray.Models;
 using System.Collections;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -159,19 +160,21 @@ internal static class Program
     {
         int failures = 0;
         bool isFree = true;
-        var asked = new List<double>();
+        var asked = new List<float[]>();
         var settings = new SettingsService();
         settings.Current.EnableScreenDimmer = true;
         settings.Current.ScreenDimmerLevel = 2;
-        using (var service = new ScreenDimmerService(settings, dimPicture: percent =>
+        using (var service = new ScreenDimmerService(settings, showPicture: shown =>
         {
-            asked.Add(percent);
+            asked.Add(shown);
             return isFree;
         }))
         {
             int Overlays() => ((ICollection)typeof(ScreenDimmerService).GetField("_overlays", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(service)!).Count;
             service.ApplySettings();
-            Check("the color effect dims without an overlay", asked[^1] == 2 && Overlays() == 0);
+            bool isSoft = asked[^1][0] is > 0.98f and < 1;
+            Wait();
+            Check("the color effect glides to the level, without an overlay", isSoft && Math.Abs(asked[^1][0] - 0.98) < 0.001 && Overlays() == 0);
             isFree = false;
             typeof(ScreenDimmerService).GetMethod("TopmostTimer_Tick", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(service, [null, EventArgs.Empty]);
             Check("the overlay takes over when another program has the effect", Overlays() == screens);
@@ -179,16 +182,34 @@ internal static class Program
             typeof(ScreenDimmerService).GetMethod("TopmostTimer_Tick", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(service, [null, EventArgs.Empty]);
             Check("and goes when the effect is free again", Overlays() == 0);
             service.PausedFor = "an app";
-            Check("the effect ends for an app without dimmer", asked[^1] == 0);
+            Wait();
+            Check("the effect ends for an app without dimmer", ScreenColorEffect.IsSame(asked[^1], ScreenColorEffect.None));
             service.PausedFor = null;
         }
 
-        Check("the effect ends with PowerTray", asked[^1] == 0);
+        Check("the effect ends with PowerTray", ScreenColorEffect.IsSame(asked[^1], ScreenColorEffect.None));
 
-        // The real one, hardly visible and only for a moment.
-        bool isOn = ScreenColorEffect.Dim(1), isSetTwice = ScreenColorEffect.Dim(2), isOff = ScreenColorEffect.Dim(0);
+        // The real one, hardly visible and only for a moment. A PowerTray that dims this screen now keeps it.
+        var now = new float[25];
+        if (MagInitialize() && MagGetFullscreenColorEffect(now) && MagUninitialize() && !ScreenColorEffect.IsSame(now, ScreenColorEffect.None))
+        {
+            Check("Windows leaves the real effect to the program that has it", !ScreenColorEffect.Show(ScreenColorEffect.Picture(0.99)));
+            return failures;
+        }
+
+        bool isOn = ScreenColorEffect.Show(ScreenColorEffect.Picture(0.99)), isSetTwice = ScreenColorEffect.Show(ScreenColorEffect.Picture(1, DimmerColors.Warm, 0.05)), isOff = ScreenColorEffect.Show(ScreenColorEffect.None);
         Check("Windows takes the real effect and gives it back", isOn && isSetTwice && isOff);
         return failures;
+
+        static void Wait()
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.7) };
+            timer.Tick += (_, _) => frame.Continue = false;
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+            timer.Stop();
+        }
 
         void Check(string name, bool isRight)
         {
@@ -304,6 +325,15 @@ internal static class Program
     private record struct NativeRect(int Left, int Top, int Right, int Bottom);
     private delegate bool MonitorCallback(nint monitor, nint dc, ref NativeRect rect, nint data);
     private delegate bool WindowCallback(nint hwnd, nint data);
+    [DllImport("magnification.dll")]
+    private static extern bool MagInitialize();
+
+    [DllImport("magnification.dll")]
+    private static extern bool MagUninitialize();
+
+    [DllImport("magnification.dll")]
+    private static extern bool MagGetFullscreenColorEffect([Out] float[] effect);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint GetProp(nint hwnd, string name);
 

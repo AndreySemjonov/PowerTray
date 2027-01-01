@@ -19,6 +19,8 @@ public sealed partial class MainViewModel
     // Fields, so that the checks leave the real screen alone.
     private Func<bool> _readPluggedIn;
     private Func<double?> _readBrightness = () => ScreenBrightness.IsOff ? null : ScreenBrightness.Percent;
+    // Not the dark one while nobody is there.
+    private double? ReadBrightness() => _screenDimmerService.BrightnessAfterAway ?? _readBrightness();
     private Action<int> _setBrightness;
     private Action<bool, int, bool> _applyRefreshRate = ScreenRefreshRate.Apply;
     // shortcut: forgotten when PowerTray restarts on battery, save it in the settings if that bothers anyone.
@@ -83,7 +85,7 @@ public sealed partial class MainViewModel
                 return;
             }
 
-            int? brightness = (int?)_readBrightness();
+            int? brightness = (int?)ReadBrightness();
             if (_settingsService.Current.BrightnessToPutBack is { } waiting)
             {
                 // Still dark from the last time: that is not what has to come back later.
@@ -134,7 +136,7 @@ public sealed partial class MainViewModel
             }
 
             if (!_isSwitchingSaveBattery && _settingsService.Current.BrightnessToPutBack is { } waiting &&
-                ShouldPutBack(waiting, _readBrightness(), _readPluggedIn()) is { } putBack)
+                ShouldPutBack(waiting, ReadBrightness(), _readPluggedIn()) is { } putBack)
             {
                 _settingsService.Current.BrightnessToPutBack = null;
                 _settingsService.Save(_settingsService.Current);
@@ -201,7 +203,11 @@ public sealed partial class MainViewModel
         await PutBrightnessBackAsync(atOnce: !pluggedIn);
     }
 
-    private void OnScreenTurnedOn() => _timer.Dispatcher.BeginInvoke(() => _ = PutBrightnessBackAsync());
+    private void OnScreenTurnedOn() => _timer.Dispatcher.BeginInvoke(() =>
+    {
+        _screenDimmerService.ComeBack();
+        _ = PutBrightnessBackAsync();
+    });
 
     private void OnBrightnessChanged() => _timer.Dispatcher.BeginInvoke(() =>
     {

@@ -752,6 +752,9 @@
                                         <MenuItem Header="Low (20%)" Command="{Binding SetPresetCommand}" CommandParameter="Low" />
                                         <MenuItem Header="Night (45%)" Command="{Binding SetPresetCommand}" CommandParameter="Night" />
                                         <MenuItem Header="Dark (70%)" Command="{Binding SetPresetCommand}" CommandParameter="Dark" />
+                                        <Separator />
+                                        <MenuItem Header="Warm colors" IsCheckable="True" IsChecked="{Binding IsWarm}" />
+                                        <MenuItem Header="Grey picture" IsCheckable="True" IsChecked="{Binding IsGrey}" />
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>

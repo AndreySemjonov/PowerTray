@@ -281,6 +281,7 @@
                                                     <UniformGrid Columns="2" Margin="0,0,-6,0">
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Plans}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Plan}" AutomationProperties.Name="Power plan" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Dimmers}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Dimmer}" AutomationProperties.Name="Dimmer level" />
+                                                        <ComboBox Margin="0,0,6,6" ItemsSource="{Binding ColorChoices}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Colors}" ToolTip="Needs the screen dimmer (see What to show)." AutomationProperties.Name="Colors" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding RefreshRates}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding RefreshRate}" AutomationProperties.Name="Refresh rate" />
                                                         <ComboBox Margin="0,0,6,6" ItemsSource="{Binding Networks}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding Wifi}" ToolTip="Starts by itself when the PC joins this Wi-Fi network, and ends when it leaves. The network now and the ones from the Wi-Fi profiles are in the list." AutomationProperties.Name="Start with a Wi-Fi network" />
                                                     </UniformGrid>
@@ -436,6 +437,18 @@
                                 <DockPanel Margin="22,0,0,8" IsEnabled="{Binding EnableDimmerSchedule}" ToolTip="In the morning the dimmer goes back to the level it had before.">
                                     <TextBox DockPanel.Dock="Right" Width="64" Style="{StaticResource CompactNumberTextBoxStyle}" Text="{Binding DimmerEveningLevel}" AutomationProperties.Name="Dimmer in the evening, %" />
                                     <TextBlock Text="Dimmer in the evening, %" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="22,0,0,8" IsEnabled="{Binding EnableDimmerSchedule}" ToolTip="It gets darker little by little. When you move the dimmer meanwhile, it stays where you put it.">
+                                    <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding EveningMinutes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding DimmerEveningMinutes}" AutomationProperties.Name="How long the evening takes to get dark" />
+                                    <TextBlock Text="Gets dark over" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="22,0,0,8" IsEnabled="{Binding EnableDimmerSchedule}" ToolTip="Warm colors have less blue. In the morning the colors from before come back. Better not together with Night light of Windows: that makes the picture warm too.">
+                                    <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding EveningColors}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding DimmerEveningColors}" AutomationProperties.Name="Colors in the evening" />
+                                    <TextBlock Text="Colors in the evening" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="0,0,0,8" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show). On battery the screen gets very dark when nobody touches the mouse or keyboard, and comes back at the first touch. Not during a film, a call or a presentation.">
+                                    <ComboBox DockPanel.Dock="Right" Width="156" ItemsSource="{Binding AwayMinutes}" DisplayMemberPath="DisplayName" SelectedValuePath="Value" SelectedValue="{Binding DimmerAwayMinutes}" AutomationProperties.Name="Dark when you are away" />
+                                    <TextBlock Text="Dark when you are away" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <CheckBox Content="Dimmer lowers the screen brightness first" IsChecked="{Binding DimmerLowersScreenFirst}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Up to the mark on the slider the screen itself gets darker, which saves battery. Only behind it the picture is made darker too. Off: the dimmer only makes the picture darker, as on screens whose brightness Windows cannot set." />
                                 <CheckBox Content="Own dimmer level for battery and charger" IsChecked="{Binding EnableDimmerPerPower}" IsEnabled="{Binding CanExtendBrightnessKeysWithDimmer}" ToolTipService.ShowOnDisabled="True" ToolTip="Needs the screen dimmer (see What to show). The last level you used on battery comes back when you unplug the charger, and the other one when you plug it in." />
