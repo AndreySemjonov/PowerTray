@@ -202,6 +202,7 @@ public sealed partial class MainViewModel
         ProcessHeaders = Enum.GetValues<ProcessColumn>().ToDictionary(column => column.ToString(), column => Header(column, sort, totals));
         int running = usage.Count(process => process.Started != default);
         ProcessListText = _lesson is { } lesson ? $"Learning this PC: {AppUsageRow.FormatMinutes(lesson.Left(now) + TimeSpan.FromMinutes(1))} left. Leave it alone."
+            : _cpuTest is { } test ? $"Testing the CPU: {AppUsageRow.FormatMinutes(test.Left(now) + TimeSpan.FromMinutes(1))} left. Leave the PC alone."
             : usage.Count == 0 ? "Reading the processes..." : $"{running:N0} processes";
         ProcessWattsToolTip = learned is not null ? "What the CPU and GPU work of the app costs on battery right now, by what PowerTray learned about this PC."
             : $"What the CPU work of the app costs right now, {(perPercent is null ? "by a rule of thumb" : "by the power reading of the CPU")}. It gets better on battery: {history.DrainModel.LearningText}.";

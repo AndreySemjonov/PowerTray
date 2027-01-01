@@ -74,9 +74,9 @@ public sealed partial class MainViewModel
         }
         else if (_selectedUsageApp is { } app)
         {
-            if (IsLessonRunning || Battery.IsPluggedIn || _processStatsService.FindProcesses(app).Count == 0)
+            if (IsPcTestRunning || Battery.IsPluggedIn || _processStatsService.FindProcesses(app).Count == 0)
             {
-                Notify(IsLessonRunning ? "Wait until PowerTray has learned this PC." : Battery.IsPluggedIn ? "Unplug the charger first: the test needs the PC on battery." : $"{app} is not running now.");
+                Notify(IsPcTestRunning ? "Wait until the other test is done." : Battery.IsPluggedIn ? "Unplug the charger first: the test needs the PC on battery." : $"{app} is not running now.");
                 return;
             }
 
@@ -93,7 +93,7 @@ public sealed partial class MainViewModel
     {
         if (!IsAppTestRunning)
         {
-            if (pluggedIn || IsLessonRunning || !IsOn(Feature.CloseMeasuring))
+            if (pluggedIn || IsPcTestRunning || !IsOn(Feature.CloseMeasuring))
             {
                 _closeWatch.Reset();
             }

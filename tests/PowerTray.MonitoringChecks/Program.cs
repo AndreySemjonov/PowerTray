@@ -615,11 +615,77 @@ internal static class Program
         // Screen, sleep and CPU, in a plan that exists only here.
         var inPlan = new Dictionary<bool, int> { [false] = 0, [true] = 0 };
         SetField(viewModel, "_powerControls", new (PowerControl, HeldSetting)[] { (PowerControl.ScreenOff, new HeldSetting((isIn, _) => inPlan[isIn], (isIn, _, value) => inPlan[isIn] = value, _ => [Guid.Empty], () => service.Current.HeldPower.TryGetValue("screen", out var held) ? held : service.Current.HeldPower["screen"] = [], () => service.Save(service.Current))) });
+        bool isCharging = false;
+        int? stronger = null;
+        double topSpeed = 2;
+        var told = new List<string>();
+        void Hear(object? sender, string message) => told.Add(message);
+        void HearAlert(object? sender, Alert alert) => told.Add(alert.Message);
+        viewModel.NotificationRequested += Hear;
+        viewModel.AlertRequested += HearAlert;
+        SetField(viewModel, "_powerCheckWait", TimeSpan.Zero);
+        SetField(viewModel, "_readPluggedIn", (Func<bool>)(() => isCharging));
+        SetField(viewModel, "_readPowerInEffect", (Func<PowerControl, IReadOnlyList<int>>)(control => [stronger ?? (control == PowerControl.CpuSpeed ? 2000 : inPlan[isCharging])]));
+        SetField(viewModel, "_readTopGigahertz", (Func<Task<double?>>)(() => Task.FromResult<double?>(topSpeed)));
+        Run("CheckPowerAsync");
         service.Current.PowerChoices = [new PowerChoice(PowerControl.ScreenOff, false, 300)];
         Run("UpdatePowerSettingsAsync");
         yield return ("power: the screen turns off on battery only, and the old time is remembered", inPlan is { Count: 2 } && inPlan[false] == 300 && inPlan[true] == 0 && new SettingsService(service.SettingsPath).Load().HeldPower["screen"] is [{ PluggedIn: false, Before: 0, Now: 300 }]);
+        RunTask(Task.Delay(500)); // The change looks by itself.
+        Run("CheckPowerAsync");
+        yield return ("power check: a new choice that works is told once", told is [var works] && works.StartsWith("Checked: Windows uses what you chose on battery."));
+        stronger = 600;
+        service.Current.PowerChoices.Add(new PowerChoice(PowerControl.CpuSpeed, true, 2000));
+        Run("CheckPowerAsync");
+        yield return ("power check: a value that something else set is told", told.Count == 2 && told[1].StartsWith("\"Turn the screen off after\" is \"10 minutes\", not \"5 minutes\"."));
+        isCharging = true;
+        stronger = null;
+        topSpeed = 3.1;
+        Run("CheckPowerAsync");
+        yield return ("power check: a CPU that runs faster than it may", told.Count == 3 && told[2].StartsWith("The CPU still runs at ") && told[2].Contains("not at most 2 GHz"));
+        isCharging = false;
+        Run("CheckPowerAsync");
+        yield return ("power check: the charger alone tells nothing while all is well", told.Count == 3);
         RunTask(viewModel.PutEverythingBackAsync());
         yield return ("power: put back from the list of changes", inPlan[false] == 0 && service.Current.PowerChoices.Count == 0);
+
+        // Keep awake, with a sleep time that exists only here.
+        HeldSetting inScreen = (((PowerControl, HeldSetting Setting)[])Field(viewModel, "_powerControls")!)[0].Setting;
+        SetField(viewModel, "_powerControls", new (PowerControl, HeldSetting)[] { (PowerControl.Sleep, inScreen) });
+        inPlan[false] = inPlan[true] = 900;
+        Run("KeepAwakeAsync", new AwakeChoice(2));
+        bool isAwake = viewModel.IsKeptAwake && inPlan[false] == 0 && inPlan[true] == 0 && viewModel.IsAwakeChoice(new AwakeChoice(2)) && viewModel.KeepAwakeToolTip.Contains("Until");
+        RunTask(viewModel.PutEverythingBackAsync());
+        yield return ("keep awake: no sleep time meanwhile, and the old one comes back", isAwake && !viewModel.IsKeptAwake && inPlan[false] == 900 && inPlan[true] == 900);
+        Run("KeepAwakeAsync", new AwakeChoice(0));
+        service.Current.FeaturesOff = [Feature.KeepAwake];
+        Call("ApplyFeatures");
+        RunTask(Task.Delay(500));
+        yield return ("keep awake: turning the feature off ends it", viewModel is { IsKeptAwake: false, HasKeepAwake: false } && inPlan[false] == 900);
+        service.Current.FeaturesOff = [];
+
+        // The CPU test, with a CPU setting that exists only here.
+        SetField(viewModel, "_powerControls", new (PowerControl, HeldSetting)[] { (PowerControl.CpuPreference, inScreen) });
+        inPlan[false] = inPlan[true] = 50;
+        var start = DateTimeOffset.Now;
+        var cpuTest = new CpuTest([75], start);
+        SetField(viewModel, "_cpuTest", cpuTest);
+        for (int i = 1; i <= 40; i++)
+        {
+            cpuTest.Observe(start.AddSeconds(i * 2), false, "me", _ => Enumerable.Range(0, i).Select(second => new UsageSlice(start.AddSeconds(second * 2), 2, true, 10, 0, 7 * 2 / 3600d, [], null, 60)).ToArray(), _ => 40);
+        }
+
+        Run("UpdatePowerSettingsAsync");
+        bool isTesting = viewModel.IsCpuTestRunning && viewModel.IsMeasuring && inPlan[false] == 75 && inPlan[true] == 50;
+        Run("EndCpuTestAsync", "stopped");
+        yield return ("CPU test: sets its values on battery only, and the old one comes back", isTesting && !viewModel.IsMeasuring && inPlan[false] == 50);
+        Run("UseCpuPreferenceAsync", 75);
+        yield return ("CPU test: the one it found is kept", inPlan[false] == 75 && service.Current.PowerChoices is [{ Control: PowerControl.CpuPreference, PluggedIn: false, Value: 75 }]);
+        RunTask(viewModel.PutEverythingBackAsync());
+        viewModel.NotificationRequested -= Hear;
+        viewModel.AlertRequested -= HearAlert;
+        SetField(viewModel, "_powerControls", new (PowerControl, HeldSetting)[] { (PowerControl.ScreenOff, inScreen) });
+        inPlan[false] = inPlan[true] = 0;
         service.Current.PowerChoices = [new PowerChoice(PowerControl.ScreenOff, true, 600)];
         Run("UpdatePowerSettingsAsync");
         Run("ToggleCpuBoostAsync");

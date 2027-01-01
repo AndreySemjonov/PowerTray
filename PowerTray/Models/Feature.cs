@@ -30,7 +30,9 @@ public enum Feature
     TrayThermal,
     TraySmallWindow,
     TrayDimmer,
-    TrayWifi
+    TrayWifi,
+    KeepAwake,
+    TrayKeepAwake
 }
 
 public sealed record FeatureInfo(Feature Feature, string Name, string Text)
@@ -63,6 +65,8 @@ public sealed record FeatureInfo(Feature Feature, string Name, string Text)
         new(Feature.TrayThermal, "Cooling (Dell)", ""),
         new(Feature.TraySmallWindow, "Small window", ""),
         new(Feature.TrayDimmer, "Screen dimmer", ""),
-        new(Feature.TrayWifi, "Wi-Fi profiles", "")
+        new(Feature.TrayWifi, "Wi-Fi profiles", ""),
+        new(Feature.KeepAwake, "Keep awake", "The PC does not fall asleep by itself for some hours, with a click in the top bar"),
+        new(Feature.TrayKeepAwake, "Keep awake", "")
     ];
 }

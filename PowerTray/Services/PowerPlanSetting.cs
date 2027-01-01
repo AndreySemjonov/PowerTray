@@ -60,6 +60,66 @@ public sealed class PowerPlanSetting(string group, string setting)
         }
     }
 
+    // What Windows really uses now, whatever the plan says. Null when it does not tell.
+    public int? InEffect()
+    {
+        int? value = null;
+        using var told = new ManualResetEventSlim();
+        PowerChanged onChanged = (_, _, setting) =>
+        {
+            // The id of the setting, the length of the value, the value.
+            if (Marshal.ReadInt32(setting, 16) == sizeof(int))
+            {
+                value = Marshal.ReadInt32(setting, 20);
+            }
+
+            told.Set();
+            return 0;
+        };
+        var target = new ChangeTarget { OnChanged = Marshal.GetFunctionPointerForDelegate(onChanged) };
+        if (PowerSettingRegisterNotification(_setting, CallFunction, ref target, out IntPtr registration) != 0)
+        {
+            return null;
+        }
+
+        told.Wait(TimeSpan.FromSeconds(1));
+        _ = PowerSettingUnregisterNotification(registration); // Waits until no call is under way.
+        GC.KeepAlive(onChanged);
+        return value is { } known ? FromWindows(known) : null;
+    }
+
+    // For the lid Windows tells the number of the action, not its place in the list.
+    private int FromWindows(int value)
+    {
+        using RegistryKey? setting = Registry.LocalMachine.OpenSubKey($@"{PowerKey}\PowerSettings\{_group}\{_setting}");
+        foreach (string name in setting?.GetSubKeyNames() ?? [])
+        {
+            using RegistryKey? choice = int.TryParse(name, out _) ? setting!.OpenSubKey(name) : null;
+            if (choice?.GetValue("SettingValue") is int number && number == value)
+            {
+                return int.Parse(name);
+            }
+        }
+
+        return value;
+    }
+
+    private const int CallFunction = 2;
+
+    private delegate uint PowerChanged(IntPtr context, uint type, IntPtr setting);
+
+    private struct ChangeTarget
+    {
+        public IntPtr OnChanged;
+        public IntPtr Context;
+    }
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerSettingRegisterNotification(in Guid setting, int flags, ref ChangeTarget target, out IntPtr registration);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerSettingUnregisterNotification(IntPtr registration);
+
     [DllImport("powrprof.dll")]
     private static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
 

@@ -1093,6 +1093,42 @@ var lessonNoise = new Random(5);
     return (lesson.IsStopped ? null : lesson.Teach(DrainModel.Empty), changes);
 }
 
+// A PC on which saving helps down to 75, and more than that only makes it slower. It gets warmer all the time.
+(CpuTest Test, CpuTestResult? Result, int Changes) RunCpuTest(Func<int?, double> wattsOf, double othersAtEnd = 3, double pluggedAfterSeconds = double.MaxValue, double noise = 0.2)
+{
+    var test = new CpuTest([0, 25, 50, 75, 100], minute0);
+    var random = new Random(7);
+    var readings = new List<UsageSlice>();
+    int changes = 0;
+    for (double second = 2; test.IsRunning; second += 2)
+    {
+        double watts = wattsOf(test.Value) + second * 0.0005 + (random.NextDouble() - 0.5) * noise;
+        readings.Add(new UsageSlice(minute0.AddSeconds(second - 2), 2, true, 10, 0, watts * 2 / 3600, new() { ["Me"] = 8 * 2, ["B"] = (second > 800 ? othersAtEnd : 3) * 2 }, null, 60));
+        changes += test.Observe(minute0.AddSeconds(second), second > pluggedAfterSeconds, "me", _ => readings, _ => 40 + (test.Value ?? 50) * 0.2) ? 1 : 0;
+    }
+
+    return (test, test.Judge(), changes);
+}
+
+double SavingWatts(int? value) => value switch { null => 7, 0 => 8, 25 => 7.5, 50 => 7, _ => 5.5 };
+(CpuTest cpuTest, CpuTestResult? cpuResult, int cpuChanges) = RunCpuTest(SavingWatts);
+Expect("CPU test: the fastest of those that save the most, although the PC gets warmer", cpuResult is { Best.Value: 75, Rows.Count: 6 } && cpuChanges == 12 && Math.Abs(cpuResult.Before.Watts - cpuResult.Best.Watts - 1.5) < 0.1 && cpuResult.Error < 0.5
+    && cpuResult.Text.StartsWith("\"More saving (75)\" needs ") && cpuResult.Text.Contains("10% longer"));
+Expect("CPU test: nothing to change when all need about the same", RunCpuTest(_ => 7).Result is { Best: null } same && same.Text.StartsWith("No choice saves clearly more"));
+Expect("CPU test: no claim when the watts jump around", RunCpuTest(SavingWatts, noise: 60).Result is null or { Best: null } or { Error: > 1.5 });
+Expect("CPU test: no claim when other apps got busy, and none with the charger", RunCpuTest(SavingWatts, othersAtEnd: 20) is { Result: null, Test.Problem: { } cpuBusy } && cpuBusy.Contains("other apps were busy")
+    && RunCpuTest(SavingWatts, pluggedAfterSeconds: 200) is { Result: null, Test: { Value: null, Problem: { } cpuCharger } } && cpuCharger.Contains("on battery"));
+using (var cpuWork = new CpuWork())
+{
+    cpuWork.Start();
+    Thread.Sleep(1200);
+    Expect("CPU work: real jobs of about 40 ms, and none from the future", cpuWork.MillisecondsSince(DateTimeOffset.Now.AddSeconds(-1)) is > 5 and < 300 && cpuWork.MillisecondsSince(DateTimeOffset.Now.AddMinutes(1)) is null);
+}
+
+double? topSpeed = CpuWork.ReadTopGigahertzAsync().Result;
+Expect($"CPU speed at full work: sensible where Windows tells it ({topSpeed:0.0} GHz)", topSpeed is null or (> 0.3 and < 8));
+Expect($"power in effect: what Windows uses is one of the values it has, for every setting ({PowerControlInfo.All.Sum(info => info.Settings.Count(id => info.Setting(id).InEffect() is not null))} told)", PowerControlInfo.All.All(info => info.Settings.All(id => info.Setting(id) is var setting
+    && (setting.InEffect() is not { } used || PowerPlanSetting.ActivePlan() is var plan && setting.Plans(true).Concat(setting.Plans(false)).Append(plan).SelectMany(each => new[] { setting.Read(true, each), setting.Read(false, each) }).OfType<int>().Any(value => info.NameOf(value) == info.NameOf(used))))));
 Expect("lesson: 15 minutes are enough to learn the watts", RunLesson(double.MaxValue, 0.5) is { Changes: 12, Model: { } taught } && taught.Learned() is { } lessonWatts && Math.Abs(lessonWatts.WattsPerCpuPercent - 0.5) < 0.05 && Math.Abs(lessonWatts.WattsPerBrightnessPercent - 0.04) < 0.01);
 Expect("lesson: stopped by the charger, and nothing learned from nonsense", RunLesson(100, 0.5).Model is null && RunLesson(double.MaxValue, -0.1).Model is null);
 Expect("lesson: the 12 steps do not change brightness and load together", DrainLesson.Steps.Count == 12 && DrainLesson.Steps.Zip(DrainLesson.Steps.Skip(1)).All(pair => pair.First != pair.Second));

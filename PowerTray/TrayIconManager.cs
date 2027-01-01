@@ -314,6 +314,13 @@ public sealed class TrayIconManager : IDisposable
         contextMenu.Items.Add(modesMenu);
         var devicesMenu = new ToolStripMenuItem("Devices") { ToolTipText = "Wi-Fi, Bluetooth, touch screen and camera" };
         contextMenu.Items.Add(devicesMenu);
+        var awakeMenu = new ToolStripMenuItem("Keep Awake");
+        foreach (AwakeChoice choice in MainViewModel.AwakeChoices)
+        {
+            AddItem(awakeMenu.DropDownItems, choice.Name, () => _viewModel.IsAwakeChoice(choice), () => _viewModel.KeepAwakeCommand.Execute(choice)); // Clicking the one that is on ends it.
+        }
+
+        contextMenu.Items.Add(awakeMenu);
         var thermalMenu = new ToolStripMenuItem();
         foreach (DellThermalProfile profile in Enum.GetValues<DellThermalProfile>())
         {
@@ -348,6 +355,8 @@ public sealed class TrayIconManager : IDisposable
             modesMenu.Available = _viewModel.ShowModes && _viewModel.IsOn(Feature.TrayModes) && _viewModel.Modes.Count > 0;
             modesMenu.DropDownItems.Clear(); // The user can change them at any time.
             modesMenu.DropDownItems.AddRange([.. _viewModel.Modes.Select(mode => new ToolStripMenuItem(mode.Name, null, (_, _) => _viewModel.ToggleModeCommand.Execute(mode)) { Checked = mode.Name == _viewModel.CurrentMode?.Name, ToolTipText = MainViewModel.TextOf(mode) })]);
+            awakeMenu.Available = _viewModel.HasKeepAwake && _viewModel.IsOn(Feature.TrayKeepAwake);
+            (awakeMenu.Checked, awakeMenu.ToolTipText) = (_viewModel.IsKeptAwake, _viewModel.KeepAwakeToolTip);
             devicesMenu.Available = _viewModel.HasDeviceSwitches && _viewModel.IsOn(Feature.TrayDevices);
             if (devicesMenu.Available)
             {

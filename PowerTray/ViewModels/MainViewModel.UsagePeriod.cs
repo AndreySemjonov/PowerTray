@@ -880,7 +880,7 @@ public sealed partial class MainViewModel
     private void CheckAppDrainAlert(bool pluggedIn, DateTimeOffset now)
     {
         int threshold = _settingsService.Current.AppDrainAlertPercent;
-        if (threshold <= 0 || pluggedIn || IsLessonRunning)
+        if (threshold <= 0 || pluggedIn || IsPcTestRunning)
         {
             return;
         }

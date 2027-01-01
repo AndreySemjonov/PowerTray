@@ -29,6 +29,10 @@ public partial class SettingsWindow : Window
 
     public event EventHandler? GuideRequested;
 
+    public event EventHandler? CpuTestRequested;
+
+    private void CpuTest_Click(object sender, RoutedEventArgs e) => CpuTestRequested?.Invoke(this, EventArgs.Empty);
+
     private void GuideButton_Click(object sender, RoutedEventArgs e) => GuideRequested?.Invoke(this, EventArgs.Empty);
 
     public void Find(string text) => SearchBox.Text = text;
@@ -69,6 +73,7 @@ public partial class SettingsWindow : Window
     // The words beside or on the control.
     private static string NameOf(DependencyObject element) => element switch
     {
+        TextBlock { Text: "" } link => System.Windows.Automation.AutomationProperties.GetName(link),
         TextBlock block => block.Text,
         System.Windows.Controls.CheckBox { Content: string text } => text,
         System.Windows.Controls.Panel => LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>().Select(NameOf).FirstOrDefault(name => name.Length > 1) ?? string.Empty, // Not the "-" between two boxes.

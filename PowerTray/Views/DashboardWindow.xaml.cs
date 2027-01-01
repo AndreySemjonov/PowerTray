@@ -450,6 +450,24 @@ public partial class DashboardWindow : Window
         OpenContextMenu(button);
     }
 
+    private void AwakeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var button = (FrameworkElement)sender;
+        button.ContextMenu.Items.Clear();
+        foreach (AwakeChoice choice in MainViewModel.AwakeChoices)
+        {
+            button.ContextMenu.Items.Add(new MenuItem { Header = choice.Name, IsCheckable = true, IsChecked = _viewModel.IsAwakeChoice(choice), Command = _viewModel.KeepAwakeCommand, CommandParameter = choice });
+        }
+
+        if (_viewModel.IsKeptAwake)
+        {
+            button.ContextMenu.Items.Add(new Separator());
+            button.ContextMenu.Items.Add(new MenuItem { Header = "Turn off", ToolTip = _viewModel.KeepAwakeToolTip, Command = _viewModel.KeepAwakeCommand });
+        }
+
+        OpenContextMenu(button);
+    }
+
     private async void DevicesButton_Click(object sender, RoutedEventArgs e)
     {
         var button = (FrameworkElement)sender;

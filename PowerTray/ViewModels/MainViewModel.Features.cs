@@ -36,6 +36,11 @@ public sealed partial class MainViewModel
             _ = TurnDevicesOnAsync();
         }
 
+        if (!HasKeepAwake && IsKeptAwake)
+        {
+            _ = KeepAwakeAsync(null);
+        }
+
         if (ShowSystemTab && !IsListOn(_systemView))
         {
             SystemViewIndex = (int)Enum.GetValues<SystemView>().First(IsListOn);
@@ -46,7 +51,7 @@ public sealed partial class MainViewModel
             AppPageView = 0;
         }
 
-        foreach (string property in new[] { nameof(SystemLists), nameof(ShowSystemTab), nameof(IsSearchOn), nameof(HasDeviceSwitches), nameof(HasAppRuns), nameof(Modes), nameof(IsDellChargeModeAvailable) })
+        foreach (string property in new[] { nameof(SystemLists), nameof(ShowSystemTab), nameof(IsSearchOn), nameof(HasDeviceSwitches), nameof(HasKeepAwake), nameof(HasAppRuns), nameof(Modes), nameof(IsDellChargeModeAvailable) })
         {
             OnPropertyChanged(property);
         }

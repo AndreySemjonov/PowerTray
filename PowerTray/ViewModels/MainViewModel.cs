@@ -709,6 +709,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void Stop()
     {
         EndLesson(message: null);
+        _cpuWork.Dispose();
         _started = false;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
@@ -719,6 +720,8 @@ public sealed partial class MainViewModel : ObservableObject
         PutPowerSettingsBack();
         _chargeTopUpTimer.Stop();
         _keepAwake.Dispose();
+        _awakeTimer.Stop();
+        _keptAwake.Dispose();
         _awakeUntilDone.Dispose();
         ConfigureTimer();
         _batteryUsageService.Flush();
@@ -1217,6 +1220,7 @@ public sealed partial class MainViewModel : ObservableObject
                     ObserveChanges(battery.IsPluggedIn, snapshot.Timestamp);
                     _ = AskDriversAsync(snapshot.Timestamp);
                     ObserveLesson(battery.IsPluggedIn, snapshot.Timestamp);
+                    _ = ObserveCpuTestAsync(battery.IsPluggedIn, snapshot.Timestamp);
                     _ = CheckForUpdateAsync(snapshot.Timestamp);
                 }
 

@@ -304,7 +304,7 @@ public sealed partial class MainViewModel
             AppUsageRow? use = watch.Process is not null ? null
                 : AppUsageHistoryService.BuildReport(history.GetSlices(watch.Started), watch.Started, now, batteryOnly: false, history.DrainModel, allApps: true).Rows.FirstOrDefault(row => row.Name.Equals(watch.App, StringComparison.OrdinalIgnoreCase));
             // Another job may still need the PC, and so does a full charge at a time.
-            bool sleeps = watch.Action == DoneAction.ThenSleep && !IsFullBySet && _doneWatches.All(other => other.Action == DoneAction.Tell);
+            bool sleeps = watch.Action == DoneAction.ThenSleep && !IsFullBySet && !IsKeptAwake && _doneWatches.All(other => other.Action == DoneAction.Tell);
             var show = new AlertButton("Show", "Open the Apps tab", () => ShowAppUsage(watch.App), OpensDashboard: true);
             string text = DescribeDone(now - watch.Started, use, FullWattHours);
             ShowAlert(sleeps ? new Alert($"{watch.App} is done", $"{text} The PC goes to sleep in a minute, unless you use it.", TimeToStayAwake, [new("Stay awake", "The PC does not go to sleep now", () => _goingToSleep?.Cancel()), show], IsUrgent: true)
@@ -323,7 +323,7 @@ public sealed partial class MainViewModel
         var going = _goingToSleep = new CancellationTokenSource();
         await Task.Delay(TimeToStayAwake);
         // Somebody at the PC, or a new job that needs it.
-        if (_started && !going.IsCancellationRequested && PcSleep.Idle >= TimeToStayAwake && _doneWatches.All(watch => watch.Action == DoneAction.Tell))
+        if (_started && !going.IsCancellationRequested && !IsKeptAwake && PcSleep.Idle >= TimeToStayAwake && _doneWatches.All(watch => watch.Action == DoneAction.Tell))
         {
             PcSleep.Start();
         }

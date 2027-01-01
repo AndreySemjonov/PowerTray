@@ -192,6 +192,8 @@ public sealed class AppSettings
     public LaptopDevices DevicesOff { get; set; }
     // Screen, sleep, lid and CPU of the power plan: what the user chose, and by the name of the setting in Windows what was there before.
     public List<PowerChoice> PowerChoices { get; set; } = [];
+    // What the last CPU test said, for the Laptop page.
+    public string CpuTestText { get; set; } = string.Empty;
     public Dictionary<string, List<HeldValue>> HeldPower { get; set; } = [];
     public string ChargeTopUpRestoreMode { get; set; } = string.Empty;
     // Set while a charge to full waits for its time.

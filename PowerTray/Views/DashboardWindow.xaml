@@ -690,6 +690,21 @@
                         </Button.ContextMenu>
                     </Button>
                     <Button DockPanel.Dock="Right" Content="&#xE721;" Click="SearchButton_Click" Visibility="{Binding IsSearchOn, Converter={StaticResource Vis}}" Style="{StaticResource TopIconStyle}" ToolTip="Search apps, services, startup items and settings (Ctrl+K)" AutomationProperties.Name="Search" />
+                    <Button DockPanel.Dock="Right" Click="AwakeButton_Click" ToolTip="{Binding KeepAwakeToolTip}" AutomationProperties.Name="Keep awake" Visibility="{Binding HasKeepAwake, Converter={StaticResource Vis}}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource TopIconStyle}">
+                                <Setter Property="Content" Value="&#xEC32;" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsKeptAwake}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Button.ContextMenu>
+                            <ContextMenu />
+                        </Button.ContextMenu>
+                    </Button>
                     <Button DockPanel.Dock="Right" Content="&#xE772;" Click="DevicesButton_Click" Visibility="{Binding HasDeviceSwitches, Converter={StaticResource Vis}}" Style="{StaticResource TopIconStyle}" ToolTip="Wi-Fi, Bluetooth, touch screen and camera on or off" AutomationProperties.Name="Devices">
                         <Button.ContextMenu>
                             <ContextMenu />

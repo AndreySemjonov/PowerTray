@@ -241,6 +241,12 @@
                                     <TextBlock />
                                 </DockPanel>
                                 <ItemsControl ItemsSource="{Binding CpuRows}" ItemTemplate="{StaticResource PowerLine}" Focusable="False" />
+                                <StackPanel Margin="0,0,0,10">
+                                    <TextBlock FontSize="12" AutomationProperties.Name="Find the best &quot;Speed or saving&quot; for this PC" ToolTip="On battery. PowerTray gives the CPU the same work with each choice of &quot;Speed or saving&quot; and measures the watts. It takes about 16 minutes, and the PC has to be left alone.">
+                                        <Hyperlink Click="CpuTest_Click" Foreground="{DynamicResource AccentBrush}" TextDecorations="None">Find the best "Speed or saving" for this PC</Hyperlink>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding CpuTestText}" Style="{StaticResource Note}" Margin="0,4,0,0" />
+                                </StackPanel>
                                 <CheckBox Content="No CPU boost on battery" IsEnabled="{Binding ShowCpuBoost}" IsChecked="{Binding NoCpuBoostOnBattery}" ToolTip="The CPU stays at its basic speed: heavy work takes longer, with less power and heat. The same as the switch beside the power plans. A mode can have its own choice." />
                                 <CheckBox Content="No CPU boost with the charger" IsEnabled="{Binding ShowCpuBoost}" IsChecked="{Binding NoCpuBoostOnCharger}" ToolTip="For a cooler and quieter PC." />
                             </StackPanel>

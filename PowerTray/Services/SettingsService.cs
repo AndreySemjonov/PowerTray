@@ -123,6 +123,7 @@ public sealed class SettingsService
         settings.EnableHwinfoPersonalRecoveryScript = own.EnableHwinfoPersonalRecoveryScript;
         settings.HwinfoPersonalRecoveryScriptPath = own.HwinfoPersonalRecoveryScriptPath;
         settings.AppTestResults = own.AppTestResults;
+        settings.CpuTestText = own.CpuTestText;
         settings.DashboardPlace = own.DashboardPlace;
         settings.DashboardView = own.DashboardView;
         settings.SmallWindowPlace = own.SmallWindowPlace;

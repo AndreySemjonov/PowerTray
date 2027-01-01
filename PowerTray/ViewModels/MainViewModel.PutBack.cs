@@ -6,7 +6,7 @@ namespace PowerTray.ViewModels;
 // Everything PowerTray changes now, on the System tab, and the way back.
 public sealed partial class MainViewModel
 {
-    private const string SlowedKind = "slowed", PausedKind = "paused", LimitKind = "limit", PriorityKind = "priority", PlanKind = "plan", SavingKind = "saving", AwakeKind = "awake", ModeKind = "mode", BoostKind = "boost", ScreenSavingKind = "screen", PowerKind = "power", DeviceKind = "device";
+    private const string SlowedKind = "slowed", PausedKind = "paused", LimitKind = "limit", PriorityKind = "priority", PlanKind = "plan", SavingKind = "saving", AwakeKind = "awake", ModeKind = "mode", BoostKind = "boost", ScreenSavingKind = "screen", PowerKind = "power", DeviceKind = "device", KeepAwakeKind = "awake-all";
     private const string ChangesNote = "What PowerTray changes on this PC. When PowerTray closes, all of it goes back by itself, and what you set for an app comes back at the next start. \"Put back\" ends it for good.";
 
     public bool IsChangesView => _systemView == SystemView.Changes;
@@ -17,6 +17,11 @@ public sealed partial class MainViewModel
         if (IsSavingBattery)
         {
             Add(SavingKind, "Save battery", $"Power efficiency, darker screen{(_settingsService.Current.SaveBatterySlowsApps ? ", apps you are not using are slowed" : "")}", "Until the charger or a click");
+        }
+
+        if (IsKeptAwake)
+        {
+            Add(KeepAwakeKind, "Keep awake", "The PC does not fall asleep by itself", AwakeUntilText);
         }
 
         if (CurrentMode is { } mode)
@@ -45,7 +50,7 @@ public sealed partial class MainViewModel
         foreach (PowerChoice choice in _settingsService.Current.PowerChoices)
         {
             PowerControlInfo info = PowerControlInfo.Of(choice.Control);
-            Add($"{PowerKind} {(int)choice.Control} {choice.PluggedIn}", $"{info.Name} {PowerText(choice.PluggedIn)}", info.NameOf(choice.Value), "Until you change it in Settings");
+            Add($"{PowerKind} {(int)choice.Control} {choice.PluggedIn}", $"{info.Name} {PowerText(choice.PluggedIn)}", $"{info.NameOf(choice.Value)}{(choice.PluggedIn == Battery.IsPluggedIn && _powerChecks.TryGetValue(choice.Control, out string? check) ? $", {check}" : "")}", "Until you change it in Settings");
         }
 
         foreach (string app in _efficiencyMode.Apps.Union(_settingsService.Current.EfficiencyModeAppsOnBattery, StringComparer.OrdinalIgnoreCase))
@@ -98,6 +103,9 @@ public sealed partial class MainViewModel
             case SavingKind:
                 _saveBatteryTurnedOff = true;
                 await StopSavingBatteryAsync(Battery.IsPluggedIn);
+                break;
+            case KeepAwakeKind:
+                await KeepAwakeAsync(null);
                 break;
             case ModeKind:
                 await StopModeAsync();

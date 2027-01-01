@@ -14,12 +14,20 @@ public sealed partial class MainViewModel
 
     public bool IsLessonRunning => _lesson is not null;
     // Both need steady readings, so nothing may change by itself meanwhile.
-    public bool IsMeasuring => IsAppTestRunning || IsLessonRunning;
-    public bool IsLessonVisible => IsLessonRunning || (RemainingWattHours > 0 && _processStatsService.UsageHistory.DrainModel.Learned() is null);
-    public string LessonButtonText => IsLessonRunning ? "Stop" : "Learn now";
+    public bool IsMeasuring => IsAppTestRunning || IsPcTestRunning;
+    // PowerTray itself makes the watts then, not the apps.
+    private bool IsPcTestRunning => IsLessonRunning || IsCpuTestRunning;
+    public bool IsLessonVisible => IsPcTestRunning || (RemainingWattHours > 0 && _processStatsService.UsageHistory.DrainModel.Learned() is null);
+    public string LessonButtonText => IsPcTestRunning ? "Stop" : "Learn now";
 
     public ICommand ToggleLessonCommand => _toggleLessonCommand ??= new RelayCommand(() =>
     {
+        if (IsCpuTestRunning)
+        {
+            _ = EndCpuTestAsync("The CPU test was stopped.");
+            return;
+        }
+
         if (IsLessonRunning)
         {
             EndLesson("Learning stopped.");

@@ -111,6 +111,7 @@ public partial class App : System.Windows.Application
                 guide.Owner = window;
                 guide.ShowDialog();
             };
+            window.CpuTestRequested += (_, _) => _mainViewModel.StartCpuTestCommand.Execute(null);
             return window;
         }, () => new DimmerWindow(new DimmerViewModel(_screenDimmerService)), () =>
         {

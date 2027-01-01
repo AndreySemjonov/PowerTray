@@ -5,6 +5,7 @@ namespace PowerTray.Services;
 // Where Windows keeps it, and the values to choose from. Most are more than one setting: processors with fast and slow cores have one for each kind.
 public sealed record PowerControlInfo(PowerControl Control, string Name, string ToolTip, string Group, string[] Settings, int[] Values, Func<int, string> NameOf)
 {
+    public const int Never = 0;
     private const string Sleep = "238c9fa8-0aad-41ed-83f4-97be242c8f20", Cpu = "54533251-82be-4824-96c1-47b60b740d00";
 
     public static IReadOnlyList<PowerControlInfo> All { get; } =

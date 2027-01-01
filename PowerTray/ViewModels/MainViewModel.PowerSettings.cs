@@ -58,7 +58,10 @@ public sealed partial class MainViewModel
     private HeldSetting HoldInPlan(PowerPlanSetting setting, string id) => new(setting.Read, setting.Write, setting.Plans,
         () => _settingsService.Current.HeldPower.TryGetValue(id, out List<HeldValue>? held) ? held : _settingsService.Current.HeldPower[id] = [], () => _settingsService.Save(_settingsService.Current));
 
-    private int? WantedPower(PowerControl control, bool pluggedIn) => _settingsService.Current.PowerChoices.Find(choice => choice.Control == control && choice.PluggedIn == pluggedIn)?.Value;
+    private int? WantedPower(PowerControl control, bool pluggedIn) =>
+        control == PowerControl.CpuPreference && !pluggedIn && _cpuTest is { } test ? test.Value
+        : control == PowerControl.Sleep && IsKeptAwake ? PowerControlInfo.Never // On battery Windows ends a request to stay awake 5 minutes after this time.
+        : _settingsService.Current.PowerChoices.Find(choice => choice.Control == control && choice.PluggedIn == pluggedIn)?.Value;
 
     // After every change of the settings, the mode or the charger. Costs nothing when both are left alone.
     private async Task UpdatePowerSettingsAsync()
@@ -76,6 +79,8 @@ public sealed partial class MainViewModel
         {
             await Apply(setting, pluggedIn => WantedPower(control, pluggedIn), $"\"{PowerControlInfo.Of(control).Name}\"");
         }
+
+        _ = CheckPowerAsync();
 
         async Task Apply(HeldSetting setting, Func<bool, int?> wanted, string name)
         {

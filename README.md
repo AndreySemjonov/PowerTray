@@ -205,7 +205,7 @@ The **quick bar** stays at the top of every tab. Each tile says what it is and h
   - **Slow evening**: with *Dim by itself in the evening* the screen gets dark little by little, over 30 minutes at first. *Gets dark over* changes that, and *Colors in the evening* makes it warm or grey as well. When you move the dimmer meanwhile, it stays where you put it.
 - **Charging** and **Cooling**: the Dell charge mode and thermal profile. They need Dell Command | Configure.
 
-The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), [small window](#small-window), dark or light Windows, Wi-Fi profiles, [devices](#screen-sleep-cpu-and-devices), search, [View](#hide-and-show-parts), and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
+The **top buttons**, from left to right: window behavior (hide by itself, close by hand, or stay on top), [small window](#small-window), dark or light Windows, Wi-Fi profiles, [devices](#screen-sleep-cpu-and-devices), keep awake, search, [View](#hide-and-show-parts), and Settings. The pin is blue when the window does not hide by itself, the Wi-Fi button when Wi-Fi profiles are on. About is in Settings.
 
 ### Hide and Show Parts
 
@@ -234,6 +234,12 @@ The first opening after a start takes longest. For 10 minutes after you close it
 - The **highest speed** of the CPU in GHz. Lower is slower, cooler and quieter.
 
 At first nothing is changed. What you choose counts in all three power plans while PowerTray runs. When it closes, Windows has its own values again, also after a crash, except what you changed in Windows meanwhile. Lines that this PC does not have are not shown.
+
+**Does it work?** After a change PowerTray asks Windows which value it really uses, and for the highest speed it lets one core work for a second and reads its GHz. If something else is stronger, such as a rule of your company, it tells you. The list *By PowerTray* on the System tab shows the result for each choice.
+
+**Find the best "Speed or saving"** measures it for your PC, on battery, in about 16 minutes. PowerTray gives the CPU the same small jobs with each of the five choices and without any, each one twice, and measures the watts. It then names the fastest choice of those that save the most, and how much longer the work takes, with a button to use it. Leave the PC alone meanwhile. It makes no claim when the difference can be chance, or when other apps were busy. The watts are those of this test, not of your own day.
+
+**Keep awake** (the cup at the top, and in the tray menu): the PC does not fall asleep by itself for 1, 2 or 4 hours, or until you turn it off. The screen may still turn off, and closing the lid works as always. Meanwhile the sleep time of Windows is "never", because on battery Windows otherwise stops listening to programs that want to stay awake. It ends when PowerTray closes.
 
 **Devices** (a button at the top, and in the tray menu) turns Wi-Fi, Bluetooth, the touch screen and the camera off and on. A [mode](#modes-and-shortcuts) can do that too. The touch screen and the camera need the helper service; any user signed in at this PC can switch them through it. They always come back with a restart of the PC; PowerTray then turns them off again until you turn them on.
 
